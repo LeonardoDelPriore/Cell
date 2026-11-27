@@ -155,7 +155,7 @@ No automatic network discovery or successful mutation should imply trust.
 
 ## 11. Illustrative syntax
 
-The following is only a conceptual sketch; the final language may be machine-oriented and may not use this human-readable syntax. Its `neural` role (`candidate-ranking`) and its latency term belong to the earlier draft. They conflict with the decision that the neural network stays inside dream and out of fitness and placement.
+The files in `examples/` use the first compiler's language, the evolved declaration. The block below is an earlier sketch, not one of those examples. Its `neural` role (`candidate-ranking`) and its latency term belong to that draft. They conflict with the decision that the neural network stays inside dream and out of fitness and placement.
 
 ```cell
 cell optimizer {
@@ -195,6 +195,14 @@ The first meaningful prototype should demonstrate:
 6. lineage tracking and rollback;
 7. later, transfer of a checkpointed instance between two peer nodes.
 
+## 14. First compiler, 27 November 2026
+
+Leonardo chose to start here. This slice compiles one cell and runs it locally. It is not the proof list in section 12.
+
+The source uses the manual's declaration: `New Dynamic Cell`, `Begin Executable Code`, `End Executable Code`. A `Communication With` block ends with `End Communication`. The compiler writes the other cells named there into `.CELL`, and writes `Line Input`, `Close`, `ADD STREAM`, `FOR`, `GUI_PRINT`, and `NEXT` into `.CEX`. `.CBK` keeps both texts. The file-split example on the manual's page 5 omits the words `End Communication`; this compiler requires them.
+
+The cells in `examples/` use this language. `examples/hello-cell.cell` prints the input it receives. `examples/contatore.cell` counts: its input is the stimulus, and it prints the integers from 0 through that input, including the limit. That inclusion is a reading of the handwritten note `FOR 0,50`. The basic example is `examples/fattoriale.cell`. `Begin Dream` / `End Dream` and `Begin Fitness Code` / `End Fitness Code` are both optional. The fitness block holds opcode for three commands: `Clean`, `Clone`, and `Mutation`. `Clean` runs when the stimuli diminish, and only if the tissue already holds another cell of the same type. `Clone` runs when stimuli on large numbers arrive quickly, and the copy receives the dream, the code, and the fitness block. The line `numeri grandi 8` is the example's own threshold. `Mutation` in this slice leaves the opcode unchanged. A cell with neither block still runs. A reference to a cell that is not present stops the run. The opcode in `.CEX` is text. The initial dream is kept in `.CBK`. The host is JavaScript on Node, in `src/cellc/`. Quorum, liquidity, mutation, and the editor are not in this slice.
+
 ## 13. Open decisions
 
 - DNA representation: typed IR, bytecode, instruction graph, or another form;
@@ -206,4 +214,4 @@ The first meaningful prototype should demonstrate:
 - memory retention, privacy, and migration policies;
 - runtime implementation language and execution engine;
 - peer identity, protocol, and compatibility strategy;
-- the open collisions in `docs!vision.md` under "Incongruenze ancora aperte". Closed on 17 November 2026: a better mutation against the quorum, and an authored score against emergence. Still open: input against resilience, acceptance before three cells, what "identical" means, what a copy carries, dynamic opcode against a persisting weight, a constant variable against a changing function, macro-group against tissues of tissues, which demonstration comes first, and who can read a dream above the cell. Also unsaid: what counts as sufficient dream, and which clock measures fitness time.
+- the open collisions in `docs!vision.md` under "Incongruenze ancora aperte". Closed on 17 November 2026: a better mutation against the quorum, and an authored score against emergence. Still open: input against resilience, acceptance before three cells, what "identical" means, dynamic opcode against a persisting weight, a constant variable against a changing function, macro-group against tissues of tissues, who can read a dream above the cell. The first demonstration, chosen on 27 November 2026, is the local compiler of one counting cell, recorded in section 14. Also unsaid: what counts as sufficient dream, and which clock measures fitness time.

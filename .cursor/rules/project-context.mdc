@@ -20,12 +20,14 @@ Prima di rispondere, ragionare o toccare il codice:
    - `docs!technical-specification.md`
    - `docs!roadmap.md`
    - `docs!glossary.md`
-   - `examples!hello-cell.cell`
+   - `examples/hello-cell.cell`
+   - `examples/contatore.cell`
+   - `examples/fattoriale.cell`
    - qualunque altro `*.md` o `docs!*.md` presente in root o in `docs/`
 3. Elenca `docs/`, inclusa `docs/Documentazione originale/`.
 4. Prima di una conclusione su origine, visione o intento storico, leggi le immagini in `docs/Documentazione originale/`.
 
-Se un file del README (`docs/vision.md`, `examples/hello-cell.cell`) non esiste, usa il file reale (`docs!vision.md`, `examples!hello-cell.cell`) e non trattare il layout dichiarato come verità.
+Se un file del README (`docs/vision.md`) non esiste, usa il file reale (`docs!vision.md`) e non trattare il layout dichiarato come verità. Gli esempi stanno in `examples/`.
 
 ## Dopo ogni ragionamento di contesto
 

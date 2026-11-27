@@ -124,6 +124,10 @@ What counts as sufficient dream, and which clock measures the time, are unsaid. 
 
 Placement of work across machines stays the resilience equilibrium of 15 November. This fitness is the ranking of a mutation under test.
 
+### First compiler, 27 November 2026
+
+Leonardo chose to start the first compiler without further explanation of the network. The compiler takes one cell written in the evolved declaration from the printed manual and splits it into `.CELL`, `.CEX`, and `.CBK`, as that manual describes. A local runner then executes the `.CEX`. The first cell counts: its input is the stimulus, and it prints the integers from 0 through that input. `examples/hello-cell.cell` is the same language: it prints the input it receives. The basic example is `examples/fattoriale.cell`. Each stimulus is an input, and the task is the factorial of that number. The same day he added `Begin Dream` / `End Dream`: function data written before the first stimulus. `Begin Dream` / `End Dream` and `Begin Fitness Code` / `End Fitness Code` are optional. The same day he added the fitness block: opcode for the phases of shutdown, duplication, and mutation. In the example the three commands are `Clean`, `Clone`, and `Mutation`. `Clean` is shutdown. `Clone` is duplication. `Mutation` is the English word for mutazione. Two fast stimuli on large numbers, as written in the cell by `stimoli veloci` and `numeri grandi 8`, make it clone. The copy receives the dream, the code, and the fitness block. If the stimuli then diminish, the cell may run `Clean`, and only after it has checked that the tissue already holds another cell of the same type. Alone, it stays. `Mutation`, in this slice, leaves the opcode unchanged, because significant mutations hardly occur at the start. A cell without either block still runs. One handwritten sentence says a dream that turns out faster destroys itself. That reading stays unresolved, and this example does not do that. The handwritten sheet's `ADD STREAM`, `FOR [CONTATORE], limite`, `GUI_PRINT`, and `NEXT` are the opcode of this slice. `Line Input #1` is the manual's input instruction. Including the limit in the count is a reading of the note `FOR 0,50` on that sheet. The opcode in the file is still text. Quorum, liquidity, and the editor are outside this slice. The host language is JavaScript on Node, the runtime present on the machine used to build it. The manual's note that a support class would be C++ stays on the papers.
+
 ### Incongruenze ancora aperte, 15 November 2026
 
 These are collisions between decisions already written above, or between those decisions and the papers. Items 1 and 6 were resolved on 17 November 2026. The others stay open.
@@ -136,7 +140,7 @@ These are collisions between decisions already written above, or between those d
 
 4. **Identical.** The CVM compares groups of identical cells. Nothing says whether the word identical means the same genotype or the same output. The test of 17 November 2026 decides by outputs and by time, so a mutant can differ in opcode and still enter that test.
 
-5. **What a copy carries.** Mitosis, in the manual, gives the daughter the mother's executable code. The same day's decision says CELL duplicates the whole, and cytoplasm holds memory and products. Nothing says whether a stimulated copy inherits the dream or only the opcode. An inherited dream continues maturation. A code-only copy starts again from mechanical answers.
+5. **Resolved on 27 November 2026.** When a cell duplicates, it copies the whole of itself: dream, code, and the rest of what it holds. In the factorial example that includes the fitness block. The manual's mitosis already gave the daughter the mother's executable code. This decision adds the dream and the rest.
 
 6. **Resolved on 17 November 2026.** True fitness is time at equal results, and the same outputs at equal input. The multi-factor score still printed in the specification is the earlier draft. The test, by level and on accumulated dream, selects the winner. The measure is stated. The winning opcode is the one the test keeps.
 
@@ -146,7 +150,7 @@ These are collisions between decisions already written above, or between those d
 
 9. **Macro-group and tissues of tissues.** Cells form a tissue, and tissues form a macro-network of macro-groups. Tissues can also contain tissues, and many tissues plus inter-tissues form an organ. Macro-group and tissue-of-tissues are not declared to be the same level.
 
-10. **Three first steps.** The classic first problem is one cell that knows how to count. The nearby-work note proposes one cell, one dream, two machines, and a move toward resilience. The roadmap starts with a local grammar and leaves migration to a later phase. These are not the same first prototype.
+10. **First step, chosen on 27 November 2026.** Leonardo chose to start the first compiler. The slice is one local cell that counts. The nearby-work note still proposes, later, one cell, one dream, two machines, and a move toward resilience. The open network questions stay open.
 
 A public dream, on the sheets, is visible to the processes of one group. Each level now has its own dream. Who can read a dream above the cell is not said.
 
@@ -176,4 +180,4 @@ The part that still looks unoccupied is the stack itself, with resilience rather
 - Which code units can be recombined?
 - Does each operational copy have independent memory, shared lineage memory, or both?
 - Can two DNA lineages combine, and under what compatibility rules?
-- The collisions still open after 17 November 2026 are listed under "Incongruenze ancora aperte". The mutation-against-quorum collision and the authored-score collision were closed that day. Still open: input against resilience, acceptance before three cells, what "identical" means, what a copy carries, dynamic opcode against a persisting weight, a constant variable against a changing function, macro-group against tissues of tissues, and which demonstration comes first. Who can read a dream above the cell is also unsaid. What counts as sufficient dream, and which clock measures fitness time, are unsaid.
+- The collisions still open after 17 November 2026 are listed under "Incongruenze ancora aperte". The mutation-against-quorum collision and the authored-score collision were closed that day. The first demonstration, chosen on 27 November 2026, is the local compiler of one counting cell. Still open: input against resilience, acceptance before three cells, what "identical" means, dynamic opcode against a persisting weight, a constant variable against a changing function, and macro-group against tissues of tissues. Who can read a dream above the cell is also unsaid. What counts as sufficient dream, and which clock measures fitness time, are unsaid.

@@ -1,0 +1,10 @@
+' Prima cellula: conta da 0 fino all'input, estremi compresi.
+New Dynamic Cell cellContatore
+Begin Executable Code
+    Line Input #1, limite
+    ADD STREAM CONTATORE
+    FOR [CONTATORE], limite
+    GUI_PRINT CONTATORE
+    NEXT CONTATORE
+    Close #1
+End Executable Code

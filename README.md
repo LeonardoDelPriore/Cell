@@ -1,6 +1,6 @@
 # CELL — Cellular Evolutionary Language
 
-**Status:** Concept. No interpreter or tests exist. The draft specification is labeled `CELL-0.2` and is not a transcription of the original papers.
+**Status:** Concept, with a first local compiler. It compiles one counting cell and runs it. Dream, quorum, liquidity, and the editor are not implemented. The draft specification is labeled `CELL-0.2` and is not a transcription of the original papers.
 
 CELL is a research project exploring a programming language and runtime in which the unit of computation is a cell:
 
@@ -12,7 +12,17 @@ CELL is a research project exploring a programming language and runtime in which
 
 The concept originated as an earlier design, preserved in photographs under `docs/Documentazione originale/` and in the author's later recollection. One sheet, THE THREAD CELL, refers to Visual Basic and ActiveX; the written date reads 16/10/1998 and the last digit is uncertain. Diplomatic transcriptions sit beside the photographs in `docs/Documentazione originale/trascrizioni/`. This repository aims to keep that record separate from a testable modern specification and prototype.
 
-> CELL is currently a concept and specification project. The syntax and runtime described here are proposals, not a claim that a working implementation already exists.
+> The syntax sketches below are proposals. The basic example is `examples/fattoriale.cell`, compiled by `src/cellc/`. It is not the whole language.
+
+## First compiler
+
+```text
+node src/cellc/cli.mjs compile examples/fattoriale.cell --out build
+node src/cellc/cli.mjs run build/cellFattoriale --input 3 --input 4 --input 4 --input 5
+node --test tests/compiler.test.mjs
+```
+
+The first `3` is already in the dream table, so the answer is `6`. `4` is a neural weight: the opcode runs, the answer is `24`, and the next `4` comes from dream in fewer steps. `5` is absent, so the opcode computes `120` and the network grows.
 
 ## Core idea
 
@@ -27,42 +37,9 @@ A cell's **DNA is the executable code itself**. The runtime can replicate DNA in
 5. **Inspectable behavior** — versions, migrations, and evolution events should be traceable and reproducible where possible.
 6. **Safety first** — remote code is untrusted by default; capabilities and resource limits must be enforced by the runtime.
 
-## Example (illustrative syntax only)
+## Examples
 
-```cell
-cell calculate {
-    dna {
-        representation = "portable-ir"
-        mutation_policy = "bounded"
-        recombination = "validated"
-    }
-
-    memory {
-        scope = "cell"
-        persistence = "checkpointed"
-    }
-
-    neural {
-        model = "small"
-        purpose = "strategy-selection"
-    }
-
-    fn run(input) {
-        return optimize(input)
-    }
-
-    evolution {
-        trigger = "every_n_cycles"
-        promote = "only_if_valid_and_fitter"
-    }
-
-    migrate {
-        policy = "runtime-selected"
-    }
-}
-```
-
-The example is illustrative and is not yet a parser-supported language definition. The `neural` block and the promotion line are an earlier sketch: the decision of 15 November 2026 keeps the neural network inside dream, out of fitness and out of placement.
+`examples/hello-cell.cell`, `examples/contatore.cell`, and `examples/fattoriale.cell` use the same language. `Begin Dream` and `Begin Fitness Code` are optional. The fitness commands are `Clean`, `Clone`, and `Mutation`.
 
 ## Repository layout
 
@@ -76,7 +53,14 @@ The example is illustrative and is not yet a parser-supported language definitio
 ├── docs!technical-specification.md
 ├── docs!roadmap.md
 ├── docs!glossary.md
-├── examples!hello-cell.cell
+├── examples/
+│   ├── hello-cell.cell
+│   ├── contatore.cell
+│   └── fattoriale.cell
+├── src/
+│   └── cellc/                   first compiler: one counting cell
+├── tests/
+│   └── compiler.test.mjs
 ├── assets/
 │   └── logo.svg
 └── docs/
@@ -84,7 +68,7 @@ The example is illustrative and is not yet a parser-supported language definitio
         └── trascrizioni/            one transcription per photograph, each opening with the photo
 ```
 
-There is no `src/` tree and no `tests/` tree. The specification files are in the repository root; their names contain `!`.
+The first compiler is in `src/cellc/`. The specification files are in the repository root; their names contain `!`.
 
 ## Roadmap
 
@@ -92,8 +76,8 @@ There is no `src/` tree and no `tests/` tree. The specification files are in the
 - [x] Photograph the original papers.
 - [x] Transcribe the photographed papers beside the original photos.
 - [ ] Confirm uncertain readings and which names belong to the papers rather than to CELL-0.2.
-- [ ] Define the minimal language grammar.
-- [ ] Build a local interpreter for ordinary CELL functions.
+- [x] Build a local compiler for one counting cell.
+- [ ] Extend that compiler beyond the counting cell.
 - [ ] Add explicit memory and versioned DNA representations.
 - [ ] Prototype controlled evolution in a single process.
 - [ ] Implement a two-node migration proof of concept.

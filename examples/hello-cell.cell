@@ -1,0 +1,7 @@
+' Stesso linguaggio di contatore.cell. Stampa l'input ricevuto.
+New Dynamic Cell cellHello
+Begin Executable Code
+    Line Input #1, nome
+    GUI_PRINT nome
+    Close #1
+End Executable Code
