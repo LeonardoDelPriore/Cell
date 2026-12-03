@@ -73,7 +73,99 @@ export function isFitnessRule(line) {
 }
 
 function known(token, streams) {
-  return /^-?\d+$/.test(token) || streams.has(token);
+  return /^-?\d+$/.test(token) || /^\(-?\d+\)$/.test(token) || streams.has(token);
+}
+
+const LABEL_NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
+
+export function parseLabel(line, lineNo) {
+  if (!line.startsWith("[")) return null;
+  const ordered = new RegExp(
+    `^\\[(${LABEL_NAME})\\]\\(1\\.\\.n\\)((?:\\s*=\\s*\\('[^']*'\\))*)\\s*=\\s*$`,
+  ).exec(line);
+  const bare = new RegExp(
+    `^\\[(${LABEL_NAME})\\]((?:\\s*=\\s*\\('[^']*'\\))*)\\s*=\\s*$`,
+  ).exec(line);
+  if (!ordered && !bare) throw new CellError(`riga ${lineNo}: etichetta non ammessa: ${line}`);
+  if (!ordered) {
+    throw new CellError(`riga ${lineNo}: senza (1..n) i segnali del tessuto non hanno un ordinamento`);
+  }
+  const chars = [...ordered[2].matchAll(/\('([^']*)'\)/g)].map((item) => item[1]);
+  if (!chars.length) throw new CellError(`riga ${lineNo}: etichetta senza caratteri`);
+  return stringTissue(ordered[1], chars);
+}
+
+export function parseForm(line) {
+  const number = /^\((-?\d+)\)$/.exec(line);
+  if (number) return { kind: "number", value: number[1] };
+  const quoted = /^\('([^']*)'\)$/.exec(line);
+  if (!quoted) return null;
+  if ([...quoted[1]].length === 1) return { kind: "char", value: quoted[1] };
+  return { kind: "string", value: quoted[1] };
+}
+
+function holderName(kind, value) {
+  if (kind === "number") {
+    const body = value.startsWith("-") ? `M${value.slice(1)}` : value;
+    return `cellulaNumero${body}`;
+  }
+  if (kind === "char") {
+    const body = /^[A-Za-z0-9]$/.test(value) ? value : String(value.codePointAt(0));
+    return `cellulaCarattere${body}`;
+  }
+  const body = [...value].filter((char) => /[A-Za-z0-9]/.test(char)).join("");
+  return `cellula${body}`;
+}
+
+function leafCell(kind, value) {
+  const name = holderName(kind, value);
+  if (!NAME.test(name)) throw new CellError(`nome di cellula non ammesso: ${name}`);
+  return {
+    name,
+    meta: [],
+    opcode: [`RILASCIO ${value}`],
+    dream: null,
+    fitness: null,
+  };
+}
+
+function stringTissue(name, chars) {
+  if (!NAME.test(name)) throw new CellError(`nome di cellula non ammesso: ${name}`);
+  const meta = [];
+  const seenRefs = new Set();
+  for (const char of chars) {
+    const ref = holderName("char", char);
+    if (seenRefs.has(ref)) continue;
+    seenRefs.add(ref);
+    meta.push(`input ${ref}`);
+  }
+  return {
+    name,
+    meta,
+    opcode: ["(1..n)", ...chars.map((char) => `=('${char}')`)],
+    dream: null,
+    fitness: null,
+  };
+}
+
+function cellFromForm(form) {
+  if (form.kind === "string") return stringTissue(holderName("string", form.value), [...form.value]);
+  return leafCell(form.kind, form.value);
+}
+
+function formsIn(line) {
+  const forms = [];
+  if (line.startsWith("RILASCIO ")) return forms;
+  for (const match of line.matchAll(/\((-?\d+)\)/g)) {
+    if (match[0] === "(1..n)") continue;
+    forms.push({ kind: "number", value: match[1] });
+  }
+  for (const match of line.matchAll(/\('([^']*)'\)/g)) {
+    const chars = [...match[1]];
+    if (chars.length === 1) forms.push({ kind: "char", value: match[1] });
+    else forms.push({ kind: "string", value: match[1] });
+  }
+  return forms;
 }
 
 function pushOpcode(line, lineNo, opcode, streams, fors, state) {
@@ -130,6 +222,25 @@ export function compileSource(source) {
 
   skipBlanks();
   while (i < lines.length) {
+    const form = parseForm(lines[i].trim());
+    if (form) {
+      const cell = cellFromForm(form);
+      if (seen.has(cell.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${cell.name}`);
+      seen.add(cell.name);
+      cells.push(cell);
+      i += 1;
+      skipBlanks();
+      continue;
+    }
+    const label = parseLabel(lines[i].trim(), i + 1);
+    if (label) {
+      if (seen.has(label.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${label.name}`);
+      seen.add(label.name);
+      cells.push(label);
+      i += 1;
+      skipBlanks();
+      continue;
+    }
     const header = /^New Dynamic Cell (\S+)(?: Mitosis (\S+))?$/.exec(lines[i].trim());
     if (!header) throw new CellError(`riga ${i + 1}: attesa una cellula`);
     if (header[2]) throw new CellError(`riga ${i + 1}: la mitosi non è in questo compilatore`);
@@ -249,6 +360,18 @@ export function compileSource(source) {
   }
 
   if (!cells.length) throw new CellError("nessuna cellula");
+  const found = [];
+  for (const cell of cells) {
+    for (const line of [...cell.meta, ...cell.opcode]) {
+      for (const form of formsIn(line)) found.push(form);
+    }
+  }
+  for (const form of found) {
+    const cell = cellFromForm(form);
+    if (seen.has(cell.name)) continue;
+    seen.add(cell.name);
+    cells.push(cell);
+  }
   return cells;
 }
 

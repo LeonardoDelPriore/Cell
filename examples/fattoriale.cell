@@ -14,8 +14,8 @@ Begin Executable Code
     Line Input #1, n
     ADD STREAM i
     ADD STREAM risultato
-    = risultato, 1
-    FOR [i], 1, n
+    = risultato, (1)
+    FOR [i], (1), n
     * risultato, i
     NEXT i
     GUI_PRINT risultato

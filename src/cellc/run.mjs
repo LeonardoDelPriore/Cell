@@ -11,6 +11,8 @@ function referencedCells(cellText) {
 }
 
 function limitOf(token, streams) {
+  const constant = /^\((-?\d+)\)$/.exec(token);
+  if (constant) return Number(constant[1]);
   if (/^-?\d+$/.test(token)) return Number(token);
   const raw = streams[token];
   if (!/^-?\d+$/.test(String(raw))) throw new CellError(`situazione non gestibile: ${token}`);
@@ -31,12 +33,13 @@ function indexOfFor(code, nextAt, name) {
   throw new CellError(`NEXT senza FOR corrispondente`);
 }
 
-export function runCell(cellText, cexText, inputValues = []) {
-  return execute(cellText, cexText, inputValues).output;
+export function runCell(cellText, cexText, inputValues = [], known = []) {
+  return execute(cellText, cexText, inputValues, known).output;
 }
 
-function execute(cellText, cexText, inputValues) {
-  const missing = referencedCells(cellText);
+function execute(cellText, cexText, inputValues, known = []) {
+  const present = new Set(known);
+  const missing = referencedCells(cellText).filter((name) => !present.has(name));
   if (missing.length) throw new CellError(`cellula non trovata: ${missing[0]}`);
 
   const code = cexText
@@ -51,6 +54,8 @@ function execute(cellText, cexText, inputValues) {
 
   const streams = {};
   const output = [];
+  const chars = [];
+  let ordering = false;
   let channelOpen = true;
   let inputAt = 0;
   let pc = 0;
@@ -60,7 +65,17 @@ function execute(cellText, cexText, inputValues) {
     steps += 1;
     if (steps > 100000) throw new CellError("esecuzione troppo lunga");
     const op = code[pc];
-    if (op.op === "add-stream") {
+    if (op.op === "release") {
+      output.push(op.value);
+      pc += 1;
+    } else if (op.op === "ordering") {
+      ordering = true;
+      pc += 1;
+    } else if (op.op === "char") {
+      if (!ordering) throw new CellError("senza (1..n) i segnali del tessuto non hanno un ordinamento");
+      chars.push(op.value);
+      pc += 1;
+    } else if (op.op === "add-stream") {
       streams[op.name] = 0;
       pc += 1;
     } else if (op.op === "line-input") {
@@ -96,6 +111,7 @@ function execute(cellText, cexText, inputValues) {
     }
   }
 
+  if (ordering) output.push(chars.join(""));
   return { output, steps };
 }
 

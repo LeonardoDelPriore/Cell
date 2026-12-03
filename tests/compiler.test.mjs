@@ -66,17 +66,38 @@ test("un input non numerico è una situazione non gestibile", () => {
   );
 });
 
-test("hello-cell usa lo stesso linguaggio e stampa l'input", () => {
+test("('Hello') è la stringa e ogni simbolo è una cellula", () => {
   const source = fs.readFileSync(path.join(root, "examples", "hello-cell.cell"), "utf8");
-  const [cell] = compileSource(source);
+  const cells = compileSource(source);
+  const cell = cells[0];
   const files = filesFor(cell);
-  assert.equal(files["cellHello.CELL"], "");
-  assert.deepEqual(runCell(files["cellHello.CELL"], files["cellHello.CEX"], ["Leonardo"]), ["Leonardo"]);
+  assert.equal(cell.name, "cellulaHello");
+  assert.match(files["cellulaHello.CELL"], /input cellulaCarattereH/);
+  assert.match(files["cellulaHello.CEX"], /\(1\.\.n\)/);
+  assert.match(files["cellulaHello.CBK"], /CEX/);
+  assert.deepEqual(
+    runCell(files["cellulaHello.CELL"], files["cellulaHello.CEX"], [], cells.map((item) => item.name)),
+    ["Hello"],
+  );
+  for (const symbol of ["H", "e", "l", "o"]) {
+    const leaf = cells.find((item) => item.name === `cellulaCarattere${symbol}`);
+    assert.ok(leaf);
+    assert.equal(filesFor(leaf)[`${leaf.name}.CEX`], `RILASCIO ${symbol}\n`);
+  }
+  assert.equal(cells.filter((item) => item.name === "cellulaCaratterel").length, 1);
+  assert.throws(
+    () => compileSource("[STRINGAHELLO] = ('h') = ('e') ="),
+    /non hanno un ordinamento/,
+  );
 });
 
 test("il fattoriale parte con un dream scritto e poi sceglie", () => {
   const source = fs.readFileSync(path.join(root, "examples", "fattoriale.cell"), "utf8");
-  const [cell] = compileSource(source);
+  const cells = compileSource(source);
+  const cell = cells[0];
+  const constant = cells.find((item) => item.name === "cellulaNumero1");
+  assert.ok(constant);
+  assert.equal(filesFor(constant)["cellulaNumero1.CEX"], "RILASCIO 1\n");
   const files = filesFor(cell);
   const initial = dreamFromBackup(files["cellFattoriale.CBK"]);
   assert.deepEqual(

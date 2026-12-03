@@ -1,5 +1,6 @@
 const NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
-const VALUE = `${NAME}|-?\\d+`;
+const CONSTANT = "\\(-?\\d+\\)";
+const VALUE = `${NAME}|-?\\d+|${CONSTANT}`;
 
 const ADD_STREAM = new RegExp(`^ADD STREAM (${NAME})$`);
 const LINE_INPUT = new RegExp(`^Line Input #1, (${NAME})$`);
@@ -11,6 +12,9 @@ const MUL = new RegExp(`^\\* (${NAME}), (${NAME})$`);
 
 export function parseOpcode(line) {
   let match;
+  if ((match = /^RILASCIO (.*)$/.exec(line))) return { op: "release", value: match[1] };
+  if (line === "(1..n)") return { op: "ordering" };
+  if ((match = /^=\s*\('([^']*)'\)$/.exec(line))) return { op: "char", value: match[1] };
   if (line === "ADD DREAM") return { op: "add-dream" };
   if ((match = ADD_STREAM.exec(line))) return { op: "add-stream", name: match[1] };
   if ((match = LINE_INPUT.exec(line))) return { op: "line-input", name: match[1] };
