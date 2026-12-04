@@ -1,6 +1,16 @@
 # CELL — Cellular Evolutionary Language
 
-**Status:** Concept, with a first local compiler. It compiles one counting cell and runs it. Dream, quorum, liquidity, and the editor are not implemented. The draft specification is labeled `CELL-0.2` and is not a transcription of the original papers.
+**Status, 4 December 2026.** Concept, with a first local compiler. The draft specification is `CELL-0.2`. It is not a transcription of the original papers.
+
+| | |
+|---|---|
+| Runs locally | `examples/fattoriale.cell`, `examples/hello-cell.cell`, `examples/contatore.cell`, and `tests/compiler.test.mjs` |
+| Host | JavaScript on Node, chosen 27 November 2026 |
+| 3 December 2026 | A cell compiles to opcode. The native program is the CVM interpreter. The compiler is later written in Cell. A symbol is a cell. `('Hello')` is an ordered tissue. The bootstrap accepts `(1..n)` and does not yet compile the other ordinatori. |
+| Not in this compiler | Dream as a network, quorum, liquidity, the editor |
+| Next | A text stream, then one cell that reads a source and writes `.CELL`, `.CEX`, and `.CBK` |
+
+The dated record is [PROGRESS.md](PROGRESS.md). The same state is on the public page [umainnovation.com/cell](https://www.umainnovation.com/cell.html). The model below is the language, not a claim that the compiler already does all of it.
 
 CELL is a research project exploring a programming language and runtime in which the unit of computation is a cell:
 
@@ -46,6 +56,7 @@ A cell's **DNA is the executable code itself**. The runtime can replicate DNA in
 ```text
 .
 ├── README.md
+├── PROGRESS.md
 ├── LICENSE
 ├── CONTRIBUTING.md
 ├── CODE_OF_CONDUCT.md
