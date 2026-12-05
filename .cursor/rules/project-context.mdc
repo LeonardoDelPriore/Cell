@@ -7,6 +7,8 @@ alwaysApply: true
 
 Questa regola vale in ogni chat, prima di qualsiasi altra analisi o modifica.
 
+Qui si costruisce il compilatore. Deve eseguire i programmi scritti in Cell. I file in `examples/` sono programmi. Il compilatore non contiene l'argomento di un esempio: crea le cellule di quel programma, scrive i legami, manda lo stimolo, e ogni cellula esegue il proprio codice.
+
 ## All'avvio della chat
 
 Prima di rispondere, ragionare o toccare il codice:
@@ -20,12 +22,12 @@ Prima di rispondere, ragionare o toccare il codice:
    - `docs!technical-specification.md`
    - `docs!roadmap.md`
    - `docs!glossary.md`
+   - `docs!syntax.md`
    - `examples/hello-cell.cell`
    - `examples/contatore.cell`
    - `examples/fattoriale.cell`
    - qualunque altro `*.md` o `docs!*.md` presente in root o in `docs/`
-3. Elenca `docs/`, inclusa `docs/Documentazione originale/`.
-4. Prima di una conclusione su origine, visione o intento storico, leggi le immagini in `docs/Documentazione originale/`.
+3. Elenca `docs/`. Le foto in `docs/Documentazione originale/` non si rileggono per la sintassi. Si aprono solo se Leonardo chiede la lettura di un foglio.
 
 Se un file del README (`docs/vision.md`) non esiste, usa il file reale (`docs!vision.md`) e non trattare il layout dichiarato come verità. Gli esempi stanno in `examples/`.
 
@@ -39,6 +41,7 @@ Se il turno produce o rivede una comprensione del progetto, scrivila nel documen
 | Componenti, semantica, DNA, memoria, evoluzione, migrazione | `docs!technical-specification.md` |
 | Fasi, milestone, stato del lavoro | `docs!roadmap.md` e, se cambia lo stato pubblico, la checklist in `README.md` |
 | Definizione di un termine | `docs!glossary.md` e ogni altro documento che usa quel termine |
+| Sintassi del linguaggio | solo `docs!syntax.md` |
 | Processo di contributo | `CONTRIBUTING.md` |
 
 Regole di scrittura:

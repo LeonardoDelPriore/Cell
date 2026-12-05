@@ -1,4 +1,7 @@
-import { CellError, isFitnessRule } from "./compile.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { connect, createCell, noteDream, openDream, openThreads, releaseFixed, runLiving, stimulate } from "./cell.mjs";
+import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, isFitnessRule } from "./compile.mjs";
 import { parseOpcode } from "./opcode.mjs";
 
 function referencedCells(cellText) {
@@ -65,7 +68,16 @@ function execute(cellText, cexText, inputValues, known = []) {
     steps += 1;
     if (steps > 100000) throw new CellError("esecuzione troppo lunga");
     const op = code[pc];
-    if (op.op === "release") {
+    if (op.op === "sound") {
+      if (op.hz !== "0") output.push(op.hz);
+      pc += 1;
+    } else if (op.op === "close") {
+      pc += 1;
+    } else if (op.op === "delay") {
+      pc += 1;
+    } else if (op.op === "send") {
+      pc += 1;
+    } else if (op.op === "release") {
       output.push(op.value);
       pc += 1;
     } else if (op.op === "ordering") {
@@ -106,6 +118,8 @@ function execute(cellText, cexText, inputValues, known = []) {
     } else if (op.op === "mul") {
       streams[op.name] = limitOf(op.name, streams) * limitOf(op.source, streams);
       pc += 1;
+    } else if (op.op === "write" || op.op === "write-dream") {
+      pc += 1;
     } else if (op.op === "add-dream") {
       pc += 1;
     }
@@ -138,7 +152,8 @@ function fitnessLines(fitness, phase) {
 }
 
 export function runSession(cell, inputValues) {
-  const dream = (cell.dream ?? []).map((item) => ({ ...item }));
+  const dream = openDream((cell.dream ?? []).map((item) => ({ ...item })));
+  const host = { areas: { Dream: dream } };
   const tipo = cell.tipo ?? cell.name;
   const tissue = [{ name: cell.name, tipo, opcode: cell.opcode.slice(), dream, fitness: cell.fitness }];
   const traces = [];
@@ -160,23 +175,21 @@ export function runSession(cell, inputValues) {
       history.push(dream.map((item) => ({ ...item })));
       continue;
     }
-    const knownItem = dream.find((item) => item.input === String(input));
+    const knownItem = dream.find((item) => item.input === String(input) && !item.memoria);
+    const wasEmpty = Boolean(knownItem && knownItem.output === null);
     let trace;
-    if (knownItem && knownItem.output !== null) {
-      trace = { stimolo: String(input), scelta: "dream", output: knownItem.output, passi: 1 };
-    } else if (knownItem) {
-      const ran = execute("", `${cell.opcode.join("\n")}\n`, [input]);
-      const output = ran.output.at(-1);
-      if (output === undefined) throw new CellError("output assente");
-      knownItem.output = output;
-      knownItem.passi = ran.steps;
-      trace = { stimolo: String(input), scelta: "peso", output, passi: ran.steps };
+    const fixed = releaseFixed(host, input);
+    if (fixed !== null) {
+      trace = { stimolo: String(input), scelta: "dream", output: fixed, passi: 1 };
     } else {
+      const mark = performance.now();
       const ran = execute("", `${cell.opcode.join("\n")}\n`, [input]);
       const output = ran.output.at(-1);
       if (output === undefined) throw new CellError("output assente");
-      dream.push({ input: String(input), output, passi: ran.steps, peso: "opcode" });
-      trace = { stimolo: String(input), scelta: "genotipo", output, passi: ran.steps };
+      const tempo = Number((performance.now() - mark).toFixed(3));
+      const row = noteDream(host, input, output, tempo);
+      row.passi = ran.steps;
+      trace = { stimolo: String(input), scelta: wasEmpty ? "peso" : "genotipo", output, passi: ran.steps };
     }
 
     const value = Number(input);
@@ -225,6 +238,95 @@ export function runPhase(cell, phase) {
     return { fase: phase, output: ran.output, opcode: cell.opcode.slice(), mutazione: "nessuna" };
   }
   throw new CellError(`fase non ammessa: ${phase}`);
+}
+
+export function loadProgram(source, dir) {
+  const compiled = compileSource(source);
+  const exists = compiled.every((cell) => fs.existsSync(path.join(dir, `${cell.name}.CEX`)));
+  if (!exists) {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const cell of compiled) {
+      for (const [name, text] of Object.entries(filesFor(cell))) {
+        fs.writeFileSync(path.join(dir, name), text);
+      }
+    }
+  }
+  const cells = openThreads(connect(
+    compiled.map((cell) => {
+      const backup = fs.readFileSync(path.join(dir, `${cell.name}.CBK`), "utf8");
+      return createCell({
+        name: cell.name,
+        meta: fs.readFileSync(path.join(dir, `${cell.name}.CELL`), "utf8").split(/\r?\n/).filter(Boolean),
+        opcode: fs.readFileSync(path.join(dir, `${cell.name}.CEX`), "utf8").split(/\r?\n/).filter(Boolean),
+        dream: dreamFromBackup(backup),
+        fitness: fitnessFromBackup(backup),
+      });
+    }),
+    compiled.entry ?? null,
+  ));
+  return {
+    exists,
+    created: exists ? [] : compiled.map((cell) => cell.name),
+    cells,
+    entry: compiled.entry ?? null,
+  };
+}
+
+function persistCount(cells, dir) {
+  for (const cell of cells) {
+    if (!cell.areas?.Kernel?.some((instruction) => instruction.function === "SCRIVI DREAM")) continue;
+    const record = {
+      name: cell.name,
+      meta: [],
+      opcode: cell.genotype ?? [],
+      dream: cell.areas.Dream,
+      fitness: cell.areas.Fitness ?? null,
+    };
+    fs.writeFileSync(path.join(dir, `${cell.name}.CBK`), filesFor(record)[`${cell.name}.CBK`]);
+  }
+}
+
+function togetherOf(cells) {
+  return cells.some((cell) => cell.order?.length && (cell.placeCells ?? []).some((place) => place.areas.Cuore.input.some((bond) => bond.open === "input" && bond.tissue === cell.name && bond.together)));
+}
+
+export function activateProgram(source, dir) {
+  const loaded = loadProgram(source, dir);
+  const chain = stimulate(loaded.cells, null, loaded.entry);
+  persistCount(loaded.cells, dir);
+  return {
+    ...loaded,
+    chain,
+    order: loaded.cells.flatMap((cell) => cell.order ?? []),
+    together: togetherOf(loaded.cells),
+  };
+}
+
+export async function runProgram(source, dir, execute) {
+  const loaded = loadProgram(source, dir);
+  const chain = await runLiving(loaded.cells, null, execute, loaded.entry);
+  persistCount(loaded.cells, dir);
+  return {
+    ...loaded,
+    chain,
+    order: loaded.cells.flatMap((cell) => cell.order ?? []),
+    together: togetherOf(loaded.cells),
+  };
+}
+
+export function formatLiving(result) {
+  const lines = result.exists ? ["NULL"] : result.created.map((name) => `cellula ${name}`);
+  const sounds = result.chain.map((step) => (typeof step === "string" ? step : step.hz));
+  const dreamLines = [];
+  for (const cell of result.cells ?? []) {
+    for (const row of cell.areas?.Dream ?? []) {
+      if (row.tempo == null && !row.memoria) continue;
+      const tempo = row.tempo == null ? "" : ` tempo ${row.tempo}`;
+      const fisso = row.fissato ? " fissato" : "";
+      dreamLines.push(`dream ${row.input} -> ${row.output ?? ""}${tempo} frequenza ${row.frequenza ?? 0}${fisso}`);
+    }
+  }
+  return [...lines, ...sounds, ...dreamLines].join("\n");
 }
 
 export function formatPhase(result) {

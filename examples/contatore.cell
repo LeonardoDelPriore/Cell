@@ -1,10 +1,10 @@
-' Prima cellula: conta da 0 fino all'input, estremi compresi.
-New Dynamic Cell cellContatore
-Begin Executable Code
-    Line Input #1, limite
-    ADD STREAM CONTATORE
-    FOR [CONTATORE], limite
-    GUI_PRINT CONTATORE
-    NEXT CONTATORE
-    Close #1
-End Executable Code
+' Dream è la memoria interna della cellula.
+' SCRIVI DREAM scrive il conto direttamente nel dream.
+' Dream tiene la tabella degli stimoli, il tempo tra input e output e la frequenza.
+' Se lo stesso stimolo dà lo stesso output più volte, la cellula fissa quel legame e rilascia l'output senza eseguire il kernel.
+
+[cellContatore]( {Dream: 0 = 0;}{Kernel:
+SCRIVI DREAM;
+WRITE;
+} )
+= [cellContatore]

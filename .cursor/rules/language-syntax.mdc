@@ -1,0 +1,14 @@
+---
+description: La sintassi di Cell sta solo in docs!syntax.md; non si ricostruisce dalle foto
+alwaysApply: true
+---
+
+# Sintassi di Cell
+
+La sintassi corrente del linguaggio è un solo file: `docs!syntax.md`.
+
+- Per una domanda sulla lingua, leggi quel file e rispondi da lì.
+- Se Leonardo estende la sintassi, aggiorna quello stesso file nello stesso turno. Non aprire un secondo documento di sintassi.
+- Non riscrivere in `docs!vision.md`, `docs!glossary.md`, `docs!technical-specification.md`, `docs!roadmap.md`, `README.md` o `PROGRESS.md` una regola già scritta in `docs!syntax.md`.
+- Non rileggere `docs/Documentazione originale/` per ricostruire o rispiegare la sintassi. Quelle foto sono l'archivio. Si aprono solo se Leonardo chiede una lettura di un foglio.
+- Non ripresentare una regola già in `docs!syntax.md` come decisione nuova, e non chiedere di nuovo una spiegazione che il file contiene.

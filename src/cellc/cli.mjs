@@ -1,12 +1,191 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CellError, compileSource, dreamFromBackup, fitnessFromBackup, filesFor } from "./compile.mjs";
-import { formatPhase, formatSession, runCell, runPhase, runSession } from "./run.mjs";
+import { formatLiving, formatPhase, formatSession, runCell, runPhase, runProgram, runSession } from "./run.mjs";
 
 function fail(error) {
   const message = error instanceof CellError ? error.message : String(error);
   process.stderr.write(`${message}\n`);
   process.exit(1);
+}
+
+const voiceScript = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public class OpenVoice {
+  const int Rate = 44100;
+  const int Chunk = 441;
+  [StructLayout(LayoutKind.Sequential)]
+  struct WAVEFORMATEX {
+    public short wFormatTag; public short nChannels; public int nSamplesPerSec;
+    public int nAvgBytesPerSec; public short nBlockAlign; public short wBitsPerSample; public short cbSize;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct WAVEHDR {
+    public IntPtr lpData; public int dwBufferLength; public int dwBytesRecorded; public IntPtr dwUser;
+    public int dwFlags; public int dwLoops; public IntPtr lpNext; public IntPtr reserved;
+  }
+  [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, int device, ref WAVEFORMATEX fmt, IntPtr cb, IntPtr inst, int flags);
+  [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int size);
+  [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
+  [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+  [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+  [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
+  static IntPtr wave;
+  static int flagOffset;
+  static bool alive = true;
+  static readonly object Gate = new object();
+  class Part { public float Target; public float Heard; public double Phase; public int Ramp; }
+  static readonly Dictionary<string, Part> parts = new Dictionary<string, Part>();
+  class Slot { public byte[] Pcm; public GCHandle Pin; public IntPtr Header; public bool Used; }
+  public static void Start() {
+    var fmt = new WAVEFORMATEX();
+    fmt.wFormatTag = 1; fmt.nChannels = 1; fmt.nSamplesPerSec = Rate;
+    fmt.wBitsPerSample = 16; fmt.nBlockAlign = 2; fmt.nAvgBytesPerSec = Rate * 2;
+    waveOutOpen(out wave, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0);
+    flagOffset = (int)Marshal.OffsetOf(typeof(WAVEHDR), "dwFlags");
+    new Thread(Pump) { IsBackground = true }.Start();
+  }
+  public static void Set(string id, double hz) {
+    lock (Gate) {
+      Part part;
+      if (!parts.TryGetValue(id, out part)) { part = new Part(); parts[id] = part; }
+      part.Target = (float)hz;
+      part.Ramp = Rate / 100;
+    }
+  }
+  public static void Stop() { alive = false; Thread.Sleep(30); waveOutReset(wave); waveOutClose(wave); }
+  static void Pump() {
+    var slots = new Slot[4];
+    int next = 0;
+    while (alive) {
+      var slot = slots[next];
+      if (slot != null && slot.Used && (Marshal.ReadInt32(slot.Header, flagOffset) & 1) == 0) { Thread.Sleep(1); continue; }
+      if (slot != null && slot.Used) Release(slot);
+      slot = new Slot();
+      slot.Pcm = new byte[Chunk * 2];
+      Fill(slot.Pcm);
+      slot.Pin = GCHandle.Alloc(slot.Pcm, GCHandleType.Pinned);
+      var hdr = new WAVEHDR();
+      hdr.lpData = slot.Pin.AddrOfPinnedObject();
+      hdr.dwBufferLength = slot.Pcm.Length;
+      int size = Marshal.SizeOf(typeof(WAVEHDR));
+      slot.Header = Marshal.AllocHGlobal(size);
+      Marshal.StructureToPtr(hdr, slot.Header, false);
+      waveOutPrepareHeader(wave, slot.Header, size);
+      waveOutWrite(wave, slot.Header, size);
+      slot.Used = true;
+      slots[next] = slot;
+      next = (next + 1) % slots.Length;
+    }
+  }
+  static void Fill(byte[] pcm) {
+    Part[] current;
+    lock (Gate) {
+      current = new Part[parts.Count];
+      parts.Values.CopyTo(current, 0);
+    }
+    int samples = pcm.Length / 2;
+    for (int i = 0; i < samples; i++) {
+      double mixed = 0;
+      int active = 0;
+      foreach (var part in current) {
+        float to = part.Target;
+        float hz = to;
+        if (part.Ramp > 0) {
+          hz = part.Heard + (to - part.Heard) * (1f - part.Ramp / (float)(Rate / 100));
+          part.Ramp--;
+          if (part.Ramp == 0) part.Heard = to;
+        } else part.Heard = to;
+        if (hz >= 1f) {
+          part.Phase += 2 * Math.PI * hz / Rate;
+          if (part.Phase > 2 * Math.PI) part.Phase -= 2 * Math.PI;
+          mixed += Math.Sin(part.Phase);
+          active++;
+        }
+      }
+      if (active > 0) mixed /= active;
+      short sample = (short)(mixed * 12000);
+      pcm[i * 2] = (byte)(sample & 0xff);
+      pcm[i * 2 + 1] = (byte)((sample >> 8) & 0xff);
+    }
+  }
+  static void Release(Slot slot) {
+    int size = Marshal.SizeOf(typeof(WAVEHDR));
+    waveOutUnprepareHeader(wave, slot.Header, size);
+    Marshal.FreeHGlobal(slot.Header);
+    if (slot.Pin.IsAllocated) slot.Pin.Free();
+    slot.Used = false;
+  }
+}
+"@
+[OpenVoice]::Start()
+$reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput())
+while ($null -ne ($line = $reader.ReadLine())) {
+  if ($line -eq '') { break }
+  $p = $line.Split(' ')
+  if ($p[0] -eq 'F') { [OpenVoice]::Set($p[1], [double]$p[2]) }
+  elseif ($p[0] -eq 'C') { [OpenVoice]::Set($p[1], 0) }
+  [Console]::Out.WriteLine('ok')
+  [Console]::Out.Flush()
+}
+[OpenVoice]::Stop()
+`;
+
+function openVoice() {
+  const scriptPath = path.join(process.env.TEMP ?? ".", "cell-voice.ps1");
+  fs.writeFileSync(scriptPath, voiceScript);
+  const child = spawn("powershell.exe", ["-NoProfile", "-File", scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
+  let buffer = "";
+  const pending = [];
+  let tail = Promise.resolve();
+  child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk.toString();
+    let nl;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      buffer = buffer.slice(nl + 1);
+      const resolve = pending.shift();
+      if (resolve) resolve();
+    }
+  });
+  child.on("exit", () => {
+    while (pending.length) pending.shift()();
+  });
+  return {
+    command(command) {
+      const job = tail.then(() => new Promise((resolve) => {
+        pending.push(resolve);
+        child.stdin.write(`${command}\n`);
+      }));
+      tail = job.then(() => {}, () => {});
+      return job;
+    },
+    close() {
+      child.stdin.end();
+    },
+  };
+}
+
+let voice = null;
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, Number(ms)));
+}
+
+async function executeCell(cell, line, stimulus) {
+  for (const instruction of cell.areas.Kernel) {
+    if (instruction.function === "SOUND") await voice.command(`F ${line} ${instruction.hz}`);
+    else if (instruction.function === "CLOSE") await voice.command(`C ${line}`);
+    else if (instruction.function === "DELAY") await wait(instruction.time);
+    else if (instruction.function === "SCRIVI DREAM") continue;
+    else if (instruction.function === "WRITE") process.stdout.write(`${stimulus ?? ""}\n`);
+  }
 }
 
 function argValues(args, flag) {
@@ -34,6 +213,17 @@ try {
     }
   } else if (command === "run") {
     if (!file) fail(new CellError("manca la cellula"));
+    if (file.endsWith(".cell")) {
+      const outDir = argValues(rest, "--out")[0] ?? "build";
+      const source = fs.readFileSync(file, "utf8");
+      voice = source.includes("SOUND") ? openVoice() : null;
+      try {
+        const result = await runProgram(source, outDir, executeCell);
+        process.stdout.write(`${formatLiving(result)}\n`);
+      } finally {
+        voice?.close();
+      }
+    } else {
     const values = argValues(rest, "--input");
     const fase = argValues(rest, "--fase")[0];
     const known = fs.existsSync(path.dirname(path.resolve(file)))
@@ -72,6 +262,7 @@ try {
       const lines = runCell(cellText, cexText, [], known);
       if (!lines.length) fail(new CellError("manca l'input"));
       for (const line of lines) process.stdout.write(`${line}\n`);
+    }
     }
   } else {
     fail(new CellError("uso: compile <sorgente> --out <cartella> | run <cellula> --input <valore>"));

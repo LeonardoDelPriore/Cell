@@ -1,2 +1,6 @@
-' ('Hello') è la stringa. In Cell ogni simbolo è una cellula.
+' ('Hello') è i legami in sequenza: ogni cellula contiene un solo carattere.
+' Video è la cellula che stampa quei caratteri. WRITE, per ora, scrive la stringa a video.
+
 ('Hello')
+[Video]( {Kernel: WRITE;} )
+= ('Hello') = [Video]

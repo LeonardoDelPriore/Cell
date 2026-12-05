@@ -1,0 +1,23 @@
+' Brilla Brilla la Stellina. Prima le note, una cellula ciascuna.
+' SOUND modula la frequenza e la cellula continua a suonarla. DELAY trattiene il rilascio dello stimolo: è la durata.
+' CLOSE chiude il suono. Se non si chiude, la nota resta finché un'altra frequenza la modula: il legato.
+' (Si) è definita e non riceve stimolo. Do e Sol restano una cellula sola, quindi la fine frase è la nota e poi Pausa.
+
+[Do]( {Kernel: SOUND 261.63; DELAY 450;} )
+[Re]( {Kernel: SOUND 293.66; DELAY 450;} )
+[Mi]( {Kernel: SOUND 329.63; DELAY 450;} )
+[Fa]( {Kernel: SOUND 349.23; DELAY 450;} )
+[Sol]( {Kernel: SOUND 392; DELAY 450;} )
+[La]( {Kernel: SOUND 440; DELAY 450;} )
+[Si]( {Kernel: SOUND 493.88; DELAY 450;} )
+[Pausa]( {Kernel: CLOSE; DELAY 450;} )
+
+[MELODIA](1..n) = (Do)(Do)(Sol)(Sol)(La)(La)(Sol)(Pausa)(Fa)(Fa)(Mi)(Mi)(Re)(Re)(Do)(Pausa)(Sol)(Sol)(Fa)(Fa)(Mi)(Mi)(Pausa) =
+
+[BassoDo]( {Kernel: SOUND 130.81; DELAY 3600;} )
+[BassoFa]( {Kernel: SOUND 174.61; DELAY 1800;} )
+[BassoDo2]( {Kernel: SOUND 130.81; DELAY 1800;} )
+[BassoSol]( {Kernel: SOUND 196; DELAY 1800;} )
+[BassoDo3]( {Kernel: SOUND 130.81; DELAY 1350; CLOSE;} )
+
+[ACCOMPAGNAMENTO](1..n) = (BassoDo)(BassoFa)(BassoDo2)(BassoSol)(BassoDo3) =

@@ -1,4 +1,4 @@
-import { parseOpcode } from "./opcode.mjs";
+import { ORDINATORE_SRC, parseOpcode } from "./opcode.mjs";
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,19}$/;
 
@@ -9,15 +9,24 @@ export class CellError extends Error {
   }
 }
 
-const TABLE = /^(-?\d+) = (-?\d+)$/;
+const TABLE = /^(?:(-?\d+)|'([^']*)') = (-?\d+)(?: tempo (\d+(?:\.\d+)?) frequenza (\d+))?( fissato)?$/;
 const WEIGHT = /^peso (-?\d+) = opcode$/;
 
 export function parseDreamLine(line, lineNo, seen) {
   let match;
   if ((match = TABLE.exec(line))) {
-    if (seen.has(match[1])) throw new CellError(`riga ${lineNo}: input dream già presente: ${match[1]}`);
-    seen.add(match[1]);
-    return { input: match[1], output: match[2], passi: null, peso: "tabella" };
+    const input = match[1] !== undefined ? match[1] : match[2];
+    if (seen.has(input)) throw new CellError(`riga ${lineNo}: input dream già presente: ${input}`);
+    seen.add(input);
+    return {
+      input,
+      output: match[3],
+      passi: null,
+      peso: "tabella",
+      tempo: match[4] === undefined ? null : Number(match[4]),
+      frequenza: match[5] === undefined ? undefined : Number(match[5]),
+      fissato: match[6] ? true : undefined,
+    };
   }
   if ((match = WEIGHT.exec(line))) {
     if (seen.has(match[1])) throw new CellError(`riga ${lineNo}: input dream già presente: ${match[1]}`);
@@ -78,6 +87,147 @@ function known(token, streams) {
 
 const LABEL_NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
 
+const CELL_NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
+
+function kernelFromSchema(body, lineNo) {
+  const opcode = [];
+  const streams = new Set();
+  const fors = [];
+  const state = { dream: false };
+  for (const part of body.split(";")) {
+    const item = part.trim();
+    if (item === "") continue;
+    pushOpcode(item, lineNo, opcode, streams, fors, state);
+  }
+  if (!opcode.length) throw new CellError(`riga ${lineNo}: kernel vuoto`);
+  if (fors.length) throw new CellError(`riga ${lineNo}: FOR senza NEXT: ${fors[0].name}`);
+  return opcode;
+}
+
+function dreamFromSchema(body, lineNo) {
+  const dream = [];
+  const seen = new Set();
+  for (const part of body.split(";")) {
+    const item = part.trim();
+    if (item === "") continue;
+    dream.push(parseDreamLine(item, lineNo, seen));
+  }
+  return dream;
+}
+
+function fitnessFromSchema(body, lineNo) {
+  const fitness = { Clean: [], Clone: [], Mutation: [] };
+  let phase = null;
+  let streams = new Set();
+  let fors = [];
+  for (const part of body.split(";")) {
+    const item = part.trim();
+    if (item === "") continue;
+    if (item === "Clean" || item === "Clone" || item === "Mutation") {
+      if (fors.length) throw new CellError(`riga ${lineNo}: FOR senza NEXT: ${fors[0].name}`);
+      phase = item;
+      streams = new Set();
+      fors = [];
+      continue;
+    }
+    if (!phase) throw new CellError(`riga ${lineNo}: attesa una fase`);
+    if (isFitnessRule(item)) fitness[phase].push(item);
+    else pushOpcode(item, lineNo, fitness[phase], streams, fors, { dream: false });
+  }
+  if (fors.length) throw new CellError(`riga ${lineNo}: FOR senza NEXT: ${fors[0].name}`);
+  return fitness;
+}
+
+export function parseCellInit(line, lineNo) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("[")) return null;
+  const head = new RegExp(`^\\[(${CELL_NAME})\\]\\(\\s*`).exec(trimmed);
+  if (!head) return null;
+  const rest = trimmed.slice(head[0].length).trim();
+  if (!rest.startsWith("{")) return null;
+  if (!rest.endsWith(")")) throw new CellError(`riga ${lineNo}: schema non chiuso`);
+  const body = rest.slice(0, -1).trim();
+  const areas = {};
+  const area = /\{(Dream|Fitness|Kernel):\s*([^}]*)\}/g;
+  let match;
+  let cursor = 0;
+  while ((match = area.exec(body))) {
+    if (body.slice(cursor, match.index).trim() !== "") throw new CellError(`riga ${lineNo}: area non ammessa`);
+    if (areas[match[1]]) throw new CellError(`riga ${lineNo}: area già presente: ${match[1]}`);
+    areas[match[1]] = match[2];
+    cursor = area.lastIndex;
+  }
+  if (body.slice(cursor).trim() !== "") throw new CellError(`riga ${lineNo}: area non ammessa`);
+  if (!areas.Kernel) throw new CellError(`riga ${lineNo}: kernel vuoto`);
+  const name = head[1];
+  if (!NAME.test(name)) throw new CellError(`riga ${lineNo}: nome di cellula non ammesso: ${name}`);
+  return {
+    name,
+    meta: [],
+    opcode: kernelFromSchema(areas.Kernel, lineNo),
+    dream: areas.Dream === undefined ? null : dreamFromSchema(areas.Dream, lineNo),
+    fitness: areas.Fitness === undefined ? null : fitnessFromSchema(areas.Fitness, lineNo),
+  };
+}
+
+function entryName(part, known, lineNo) {
+  const label = new RegExp(`^\\[(${CELL_NAME})\\]$`).exec(part);
+  if (label) {
+    if (!known.has(label[1])) throw new CellError(`riga ${lineNo}: etichetta non dichiarata: ${label[1]}`);
+    return label[1];
+  }
+  const text = /^\('([^']*)'\)$/.exec(part);
+  if (text && [...text[1]].length > 1) {
+    const name = holderName("string", text[1]);
+    if (!known.has(name)) throw new CellError(`riga ${lineNo}: etichetta non dichiarata: ${name}`);
+    return name;
+  }
+  return null;
+}
+
+export function parseEntry(line, lineNo, known) {
+  const trimmed = line.trim();
+  if (!/^=\s*(\[|\(')/.test(trimmed)) return null;
+  const groups = trimmed.split("=").map((part) => part.trim()).filter(Boolean);
+  if (!groups.length) return null;
+  const names = groups.map((group) => group.split(",").map((part) => part.trim()).map((part) => {
+    const name = entryName(part, known, lineNo);
+    if (!name) throw new CellError(`riga ${lineNo}: invio non ammesso: ${trimmed}`);
+    return name;
+  }));
+  return names;
+}
+
+export function parseChainLabel(line, lineNo, knownNames) {
+  if (!line.startsWith("[")) return null;
+  const match = new RegExp(
+    `^\\[(${CELL_NAME})\\]\\((${ORDINATORE_SRC})\\)\\s*=\\s*((?:\\(${CELL_NAME}\\))+)\\s*=\\s*$`,
+  ).exec(line);
+  if (!match) return null;
+  const name = match[1];
+  const ordinatore = match[2];
+  if (!NAME.test(name)) throw new CellError(`riga ${lineNo}: nome di cellula non ammesso: ${name}`);
+  const cells = [...match[3].matchAll(new RegExp(`\\((${CELL_NAME})\\)`, "g"))].map((item) => item[1]);
+  if (!cells.length) throw new CellError(`riga ${lineNo}: etichetta senza cellule`);
+  for (const cell of cells) {
+    if (!knownNames.has(cell)) throw new CellError(`riga ${lineNo}: cellula non creata: ${cell}`);
+  }
+  const meta = [];
+  const seenRefs = new Set();
+  for (const cell of cells) {
+    if (seenRefs.has(cell)) continue;
+    seenRefs.add(cell);
+    meta.push(`input ${cell}`);
+  }
+  return {
+    name,
+    meta,
+    opcode: [`(${ordinatore})`, ...cells.map((cell) => `=(${cell})`)],
+    dream: null,
+    fitness: null,
+  };
+}
+
 export function parseLabel(line, lineNo) {
   if (!line.startsWith("[")) return null;
   const ordered = new RegExp(
@@ -104,7 +254,7 @@ export function parseForm(line) {
   return { kind: "string", value: quoted[1] };
 }
 
-function holderName(kind, value) {
+export function holderName(kind, value) {
   if (kind === "number") {
     const body = value.startsWith("-") ? `M${value.slice(1)}` : value;
     return `cellulaNumero${body}`;
@@ -123,7 +273,7 @@ function leafCell(kind, value) {
   return {
     name,
     meta: [],
-    opcode: [`RILASCIO ${value}`],
+    opcode: [kind === "char" ? `('${value}')` : `RILASCIO ${value}`],
     dream: null,
     fitness: null,
   };
@@ -210,6 +360,7 @@ export function compileSource(source) {
   const lines = source.split(/\r?\n/);
   const cells = [];
   const seen = new Set();
+  const labels = new Set();
   let i = 0;
 
   function skipBlanks() {
@@ -222,11 +373,45 @@ export function compileSource(source) {
 
   skipBlanks();
   while (i < lines.length) {
-    const form = parseForm(lines[i].trim());
+    let rawLine = lines[i].trim();
+    const lineNo = i + 1;
+    if (rawLine.startsWith("[") && rawLine.includes("{") && !rawLine.endsWith(")")) {
+      const parts = [rawLine];
+      while (i + 1 < lines.length) {
+        i += 1;
+        const more = lines[i].trim();
+        if (more === "" || more.startsWith("'")) continue;
+        parts.push(more);
+        if (more.endsWith(")")) break;
+      }
+      rawLine = parts.join(" ");
+      if (!rawLine.endsWith(")")) throw new CellError(`riga ${lineNo}: schema non chiuso`);
+    }
+    const init = parseCellInit(rawLine, lineNo);
+    if (init) {
+      if (seen.has(init.name)) throw new CellError(`riga ${lineNo}: cellula già dichiarata: ${init.name}`);
+      seen.add(init.name);
+      cells.push(init);
+      i += 1;
+      skipBlanks();
+      continue;
+    }
+    const chain = parseChainLabel(rawLine, lineNo, seen);
+    if (chain) {
+      if (seen.has(chain.name)) throw new CellError(`riga ${lineNo}: cellula già dichiarata: ${chain.name}`);
+      seen.add(chain.name);
+      labels.add(chain.name);
+      cells.push(chain);
+      i += 1;
+      skipBlanks();
+      continue;
+    }
+    const form = parseForm(rawLine);
     if (form) {
       const cell = cellFromForm(form);
       if (seen.has(cell.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${cell.name}`);
       seen.add(cell.name);
+      if (form.kind === "string") labels.add(cell.name);
       cells.push(cell);
       i += 1;
       skipBlanks();
@@ -236,10 +421,20 @@ export function compileSource(source) {
     if (label) {
       if (seen.has(label.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${label.name}`);
       seen.add(label.name);
+      labels.add(label.name);
       cells.push(label);
       i += 1;
       skipBlanks();
       continue;
+    }
+    const entry = parseEntry(lines[i].trim(), i + 1, seen);
+    if (entry) {
+      if (cells.entry) throw new CellError(`riga ${i + 1}: invio già scritto`);
+      cells.entry = entry;
+      i += 1;
+      skipBlanks();
+      if (i < lines.length) throw new CellError(`riga ${i + 1}: l'invio chiude il programma`);
+      break;
     }
     const header = /^New Dynamic Cell (\S+)(?: Mitosis (\S+))?$/.exec(lines[i].trim());
     if (!header) throw new CellError(`riga ${i + 1}: attesa una cellula`);
@@ -375,13 +570,22 @@ export function compileSource(source) {
   return cells;
 }
 
+function dreamLine(item) {
+  if (item.output === null) return `peso ${item.input} = opcode`;
+  const input = /^-?\d+$/.test(String(item.input)) ? item.input : `'${item.input}'`;
+  let line = `${input} = ${item.output}`;
+  if (item.tempo != null) {
+    line += ` tempo ${item.tempo} frequenza ${item.frequenza ?? 0}`;
+    if (item.fissato) line += " fissato";
+  }
+  return line;
+}
+
 export function filesFor(cell) {
   const cellText = cell.meta.length ? `${cell.meta.join("\n")}\n` : "";
   const cexText = cell.opcode.length ? `${cell.opcode.join("\n")}\n` : "";
   const dreamText = cell.dream
-    ? `DREAM\n${cell.dream
-        .map((item) => (item.output === null ? `peso ${item.input} = opcode` : `${item.input} = ${item.output}`))
-        .join("\n")}\n`
+    ? `DREAM\n${cell.dream.map(dreamLine).join("\n")}\n`
     : "";
   const fitnessText = cell.fitness
     ? `FITNESS\n${["Clean", "Clone", "Mutation"]
