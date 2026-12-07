@@ -4,6 +4,28 @@ This file is the dated record of what the official line can do. The language mod
 
 Public page, same state: [umainnovation.com/cell](https://www.umainnovation.com/cell.html).
 
+## 7 December 2026 — named and anonymous strings
+
+Each anonymous string occurrence creates its own sequential tissue with a compiler-assigned numeric identifier. A named declaration binds the string tissue to the source label for later stimulation.
+
+## 7 December 2026 — device source files
+
+Video, Audio, Printer, Keyboard and Mouse have their own `.cell` files under `devices/`. The text-to-pixel cell is `library/RasterizeText.cell`. Parenthesized names load files and bracketed names reuse existing declarations when composing tissues.
+
+## 7 December 2026 — text rendering
+
+The `VIDEO-TEXT` tissue receives the ordered text stimulus. `RasterizeText` builds a monochrome frame from elementary Kernel operations and sends it to `Video`. Device metadata is declared outside the Kernel. `hello-cell`, `contatore` and `dispositivi` use this path. Cell Studio shows the frame on the transfer and at the video device.
+
+## 7 December 2026 — local editor
+
+Cell Studio runs locally with `node src/editor/server.mjs`. It opens editable examples and records a run from the compiler and runtime. The trace shows values on bonds and sends, cell activations and output. The inspector follows the selected event through Dream, Kernel, Fitness and Cuore.
+
+## 7 December 2026 — device tissues
+
+The design now calls for an executable initialization file that sizes the monitor tissue from the screen resolution, with a text library above it. For audio, the design calls for cloning the driver-facing cell to serve concurrent voices and keeping generated note samples in Dream for reuse. These mechanisms are design decisions beyond the device adapters currently available.
+
+The bootstrap exposes video, audio and printer as output tissues, and keyboard and mouse as input tissues. Each tissue is represented by one cell. `hello-cell` and `contatore` use the video tissue, `brilla` sends its frequencies to the audio tissue, and `dispositivi.cell` shows input stimuli passing through cells to video and a printer preview. Keyboard and mouse events are simulated by the CLI. The numeric factorial example still uses the existing opcode runner.
+
 ## 5 December 2026 — cellular functions
 
 The work in this repository is the compiler. It must execute programs written in Cell. A file in `examples/` is a program. The compiler creates the cells of that program, writes the bonds, sends the stimulus, and each reached cell executes its own code.

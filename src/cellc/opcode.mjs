@@ -1,4 +1,5 @@
 const NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
+export const CELL_NAME = "[A-Za-z_][A-Za-z0-9_-]{0,19}";
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
 export const ORDINATORE_SRC = `(?:${PLACE_SRC})(?:\\.\\.(?:${PLACE_SRC}))?`;
 export const ORDINATORE = new RegExp(`^${ORDINATORE_SRC}$`);
@@ -13,12 +14,41 @@ const NEXT = new RegExp(`^NEXT (${NAME})$`);
 const ASSIGN = new RegExp(`^= (${NAME}), (${VALUE})$`);
 const MUL = new RegExp(`^\\* (${NAME}), (${NAME})$`);
 
+export const OUTPUT_DEVICES = new Set(["VIDEO", "AUDIO", "PRINTER"]);
+export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE"]);
+
+const DEVICE = /^DEVICE (VIDEO|AUDIO|PRINTER|KEYBOARD|MOUSE)$/;
+const FILTER_SIGNAL = /^(IF|\?) (INPUT|OUTPUT|SIGNAL) (==|!=) (BACKSPACE|\('[^']'\))\s*:\s*OUTPUT = (NULL|INPUT|SIGNAL)$/u;
+const WRITE_OUTPUT = new RegExp("^OUTPUT = (NULL|INPUT|SIGNAL|OFF|-?\\d+(?:\\.\\d+)?|@" + NAME + ")$");
+const READ_INPUT = new RegExp("^READ INPUT (" + NAME + ")$");
+const ALLOC = new RegExp("^ALLOC PIXELS (" + NAME + ")$");
+const EACH = new RegExp("^EACH (" + NAME + ") IN (" + NAME + ")$");
+const LOOKUP = new RegExp("^LOOKUP (" + NAME + ") BITMAP_FONT (" + NAME + ")$");
+const APPEND = new RegExp("^APPEND (" + NAME + ") (" + NAME + ")$");
+const SEND_DEVICE = new RegExp("^SEND \\[(" + CELL_NAME + ")\\](?:, (OFF|\\d+(?:\\.\\d+)?|@" + NAME + "))?$");
+
 export function parseOpcode(line) {
   let match;
+  if ((match = FILTER_SIGNAL.exec(line))) {
+    return {
+      op: "kernel-step", function: "CONDITION", spelling: match[1], source: match[2], operator: match[3],
+      value: match[4] === "BACKSPACE" ? "\b" : match[4].slice(2, -2), output: match[5],
+    };
+  }
+  if ((match = WRITE_OUTPUT.exec(line))) return { op: "kernel-step", function: "OUTPUT", output: match[1] };
+  if ((match = READ_INPUT.exec(line))) return { op: "kernel-step", function: "READ INPUT", target: match[1] };
+  if ((match = ALLOC.exec(line))) return { op: "kernel-step", function: "ALLOC PIXELS", target: match[1] };
+  if ((match = EACH.exec(line))) return { op: "kernel-step", function: "EACH", target: match[1], source: match[2] };
+  if ((match = LOOKUP.exec(line))) return { op: "kernel-step", function: "LOOKUP", target: match[1], source: match[2] };
+  if ((match = APPEND.exec(line))) return { op: "kernel-step", function: "APPEND", target: match[1], source: match[2] };
+  if (line === "END EACH") return { op: "kernel-step", function: "END EACH" };
+  if ((match = DEVICE.exec(line))) return { op: "device", type: match[1] };
+  if ((match = SEND_DEVICE.exec(line))) return { op: "send-device", name: match[1], value: match[2] };
+  if (line === "SOUND") return { op: "sound-input" };
   if ((match = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "sound", hz: match[1] };
   if (line === "CLOSE") return { op: "close" };
   if ((match = /^DELAY\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "delay", time: match[1] };
-  if ((match = /^=\(([A-Za-z_][A-Za-z0-9_]*)\)$/.exec(line))) return { op: "send", name: match[1] };
+  if ((match = /^=\(([A-Za-z_][A-Za-z0-9_-]*)\)$/.exec(line))) return { op: "send", name: match[1] };
   if ((match = /^RILASCIO (.*)$/.exec(line))) return { op: "release", value: match[1] };
   if (line.startsWith("(") && line.endsWith(")") && ORDINATORE.test(line.slice(1, -1))) return { op: "ordering" };
   if ((match = /^=\s*\('([^']*)'\)$/.exec(line))) return { op: "char", value: match[1] };

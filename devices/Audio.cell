@@ -1,0 +1,2 @@
+' Adattatore di uscita per gli stimoli sonori.
+[Audio]( {Device: AUDIO;}{Kernel: SOUND;} )

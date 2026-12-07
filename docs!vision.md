@@ -317,6 +317,10 @@ The ordinatore `(n-1=n)`, at creation, describes the bonds of this label. The va
 
 Writing `=[somma]` stimulates the cell `(+)` to release output. He does not say what value that output is. On 3 December a program that does only `=fattoriale` stimulates the cell named fattoriale, and that spelling has no brackets. The spelling that releases the output of this label is `=[somma]`. The name `[somma]` is that example. It is not a word of the language. The bootstrap does not yet compile the ordinatore `(n-1=n)`.
 
+### Tessuti specializzati per l'hardware, 7 dicembre 2026
+
+Un dispositivo è rappresentato da un tessuto specializzato. Una nota offre la frequenza come stimolo e il tessuto audio la trasforma in suono. Video e stampante ricevono stimoli da presentare. Tastiera e mouse originano stimoli per il programma. Un file iniziale eseguito dal compilatore può creare il tessuto a partire dalle caratteristiche del dispositivo. Nel caso del monitor, una cellula per pixel rappresenta la superficie disponibile. Una libreria riceve lo stimolo testuale e lo traduce in aggiornamenti del tessuto. Per il suono, la clonazione cellulare permette a più voci di usare in parallelo l'interfaccia verso il driver. Il Dream della cellula audio può conservare il pattern sonoro di una nota già generata e riusarlo quando riceve lo stesso stimolo.
+
 ### Incongruenze ancora aperte, 15 November 2026
 
 These are collisions between decisions already written above, or between those decisions and the papers. Items 1 and 6 were resolved on 17 November 2026. The others stay open.

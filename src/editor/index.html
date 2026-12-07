@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cell Studio</title>
+  <link rel="icon" href="/cell-logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/editor.css">
+  <script type="module" src="/editor.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <strong class="brand"><img src="/cell-logo.svg" width="36" height="36" alt=""> Cell Studio</strong>
+    <div class="file-tools">
+      <label for="example">Esempio</label>
+      <select id="example" aria-label="Esempio"></select>
+      <label class="button" for="file">Apri .cell</label><input id="file" type="file" accept=".cell,text/plain" hidden>
+      <button id="save">Scarica</button>
+    </div>
+    <button id="run" class="primary">▶ Esegui</button>
+    <button id="end" disabled>Termina</button>
+  </header>
+  <main>
+    <section class="source pane" aria-label="Editor sorgente">
+      <div class="heading"><h2>Sorgente</h2><span id="filename">.cell</span></div>
+      <textarea id="source" aria-label="Sorgente Cell" spellcheck="false" wrap="off"></textarea>
+      <details id="inputs"><summary>Stimoli di ingresso</summary>
+        <label id="numeric-label">Valori numerici <input id="numeric" placeholder="3, 4, 4, 4, 5"></label>
+        <label id="keyboard-label">Sequenza iniziale <input id="keyboard" placeholder="Facoltativa, es. Ciao"></label>
+        <label id="mouse-label">Mouse <input id="mouse" placeholder="10,20"></label>
+      </details>
+    </section>
+    <section class="workspace" aria-label="Debugger">
+      <section class="graph pane">
+        <div class="heading"><h2>Tessuti e cellule</h2><span id="counts"></span></div>
+        <nav id="tissues" aria-label="Tessuti"></nav>
+        <div id="live-controls" hidden><label for="live-keyboard">Tastiera attiva</label><input id="live-keyboard" placeholder="Premi un tasto qui…" autocomplete="off" spellcheck="false"></div>
+        <div id="graph-scroll"><div id="stage"><canvas id="edges" aria-hidden="true"></canvas><span id="stimulus-dot" aria-hidden="true" hidden></span><div id="nodes"></div></div></div>
+        <p id="empty">Esegui il sorgente per vedere cellule e legami.</p>
+      </section>
+      <section class="trace pane">
+        <div class="heading">
+          <h2>Propagazione</h2>
+          <div class="transport">
+            <button id="back" title="Indietro di un evento" aria-label="Indietro di un evento">←</button>
+            <button id="play">Riprendi</button>
+            <button id="pause">Pausa</button>
+            <button id="next" title="Avanti di un evento" aria-label="Avanti di un evento">→</button>
+          </div>
+        </div>
+        <div class="scrub"><input id="step" type="range" min="0" max="0" value="0" aria-label="Posizione nella traccia"><output id="position">0 / 0</output></div>
+        <div id="event-list" class="event-list" aria-label="Eventi"></div>
+      </section>
+    </section>
+    <aside class="inspector pane" aria-label="Ispettore cellule">
+      <div class="heading"><h2>Ispettore</h2></div>
+      <div id="identity"><h3 id="cell-name">Nessuna cellula selezionata</h3><p id="cell-meta"></p></div>
+      <nav id="inspector-tabs" aria-label="Aree della cellula">
+        <button data-tab="dream">Dream</button><button data-tab="kernel">Kernel</button><button data-tab="fitness">Fitness</button><button data-tab="bonds">Entanglement</button>
+      </nav>
+      <div id="inspection"></div>
+      <figure id="pixel-preview" hidden><figcaption id="pixel-caption"></figcaption><canvas id="pixel-screen"></canvas></figure>
+    </aside>
+  </main>
+  <footer><span id="status" role="status">Caricamento…</span><div class="audio-controls"><output id="audio-status" aria-live="polite"></output><label><input type="checkbox" id="sound" checked> Audio</label></div></footer>
+</body>
+</html>

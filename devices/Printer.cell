@@ -1,0 +1,2 @@
+' Adattatore di uscita per gli stimoli di stampa.
+[Printer]( {Device: PRINTER;} )

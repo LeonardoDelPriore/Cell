@@ -9,6 +9,10 @@
 - Publish the vision and foundational specification.
 
 ## Phase 1 — Local language prototype
+
+Cell Studio provides a local source editor, example runner and recorded stimulus trace with tissue and cell inspection.
+
+The local bootstrap has single-cell adapters for Windows audio, terminal video, printer preview and simulated keyboard and mouse input. Further work on device tissues includes an executable initialization file, a monitor tissue sized from the display resolution, and a text-rendering library. The audio design adds cloning of the driver-facing cell for concurrent voices and reuse of generated note samples through Dream.
 - Select an implementation language. On 27 November 2026 the first compiler host is JavaScript on Node. On 5 December 2026 the work of that compiler is to execute programs written in Cell. The files in `examples/` are programs. The compiler creates their cells and runs them.
 - Define a minimal grammar and parser. Started for one cell: the manual's declaration, the file split into `.CELL`, `.CEX`, and `.CBK`, and the counter opcode `ADD STREAM`, `FOR`, `GUI_PRINT`, `NEXT`, plus `Line Input #1`.
 - Execute a basic cell locally. `examples/fattoriale.cell` is the basic example. `Begin Dream` / `End Dream` can preload function data as an input = output table or as a neural weight. A stimulus absent from that dream is answered by the opcode. Once the same input has produced the same output twice and the time between them is known, a later stimulus is answered from dream without the kernel. `examples/contatore.cell` writes its count into dream.

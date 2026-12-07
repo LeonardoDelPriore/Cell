@@ -1,0 +1,2 @@
+' Cellula di ingresso attivata dagli eventi del mouse.
+[Mouse]( {Device: MOUSE;} )

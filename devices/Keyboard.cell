@@ -1,0 +1,2 @@
+' Emette il carattere appena premuto e lo conserva come ultima pressione.
+[KEYBOARD]( {Device: KEYBOARD;} )

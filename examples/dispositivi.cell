@@ -1,0 +1,11 @@
+' Keyboard emette un carattere per pressione. Mouse emette un evento per volta.
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+(Printer)
+[MostraTesto]( {Kernel: OUTPUT = SIGNAL;} )
+[MostraTesto] = [VIDEO-TEXT]
+[MostraTesto] = [Printer]
+[MostraMouse]( {Kernel: OUTPUT = SIGNAL;} )
+[MostraMouse] = [VIDEO-TEXT]
+[KEYBOARD-TESTO](1..n) = (KEYBOARD)[MostraTesto] =
+[MOUSE-TESTO](1..n) = (Mouse)[MostraMouse] =
+= [KEYBOARD-TESTO],[MOUSE-TESTO]

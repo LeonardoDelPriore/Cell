@@ -1,10 +1,10 @@
 # CELL — Cellular Evolutionary Language
 
-**Status, 5 December 2026.** Concept, with a first local compiler. That compiler executes programs written in Cell. The files in `examples/` are programs. The draft specification is `CELL-0.2`. It is not a transcription of the original papers. The operators inside parentheses, `=`, `..`, `.`, `n`, and `-1`, are the record of 3 December 2026. On a label they order the stimuli, and otherwise the parentheses define a cell. On 5 December 2026 the signs listed on the papers as operators are cellular functions. The compiler does not yet compile the ordinatore `(n-1=n)`. `[somma]` is the name of that example.
+**Status, 7 December 2026.** Concept, with a first local compiler. That compiler executes programs written in Cell. The files in `examples/` are programs. The draft specification is `CELL-0.2`. It is not a transcription of the original papers. The operators inside parentheses, `=`, `..`, `.`, `n`, and `-1`, are the record of 3 December 2026. On a label they order the stimuli, and otherwise the parentheses define a cell. On 5 December 2026 the signs listed on the papers as operators are cellular functions. The compiler does not yet compile the ordinatore `(n-1=n)`. `[somma]` is the name of that example.
 
 | | |
 |---|---|
-| Runs locally | `examples/fattoriale.cell`, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/brilla.cell`, and `tests/compiler.test.mjs` |
+| Runs locally | `examples/fattoriale.cell`, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/brilla.cell`, `examples/dispositivi.cell`, and `tests/compiler.test.mjs` |
 | Host | JavaScript on Node, chosen 27 November 2026 |
 | 3 December 2026 | A cell compiles to opcode. The native program is the CVM interpreter. The compiler is later written in Cell. A symbol is a cell. `('Hello')` is an ordered tissue. The bootstrap accepts `(1..n)`, `(n)`, and a place or a span such as `(4..7)`, `(6..n-1)`, and `(n-4)`. It does not yet compile the other ordinatori. |
 | 5 December 2026 | The signs listed on the papers as operators are cellular functions. `[somma](n-1=n) = (1)(2)(+)` brings 1 and 2 to `(+)`. `=[somma]` stimulates `(+)` to release output. The compiler does not yet compile the ordinatore `(n-1=n)`. `[somma]` is the name of that example. It accepts the ordinatore of the labels. Dream is the cell's internal memory: the input and output table, the time between them, and a cache. `examples/contatore.cell` writes the count into that memory. |
@@ -51,6 +51,24 @@ A cell's **DNA is the executable code itself**. The runtime can replicate DNA in
 ## Examples
 
 The files in `examples/` are programs written in Cell. The compiler executes them. `examples/hello-cell.cell` is the string `('Hello')`: one cell for each character, bonded in sequence, and a cell that writes that string to the screen. `examples/contatore.cell` writes the count into dream. Dream keeps the table of input and output, the time between them, and can fix that bond and release the output without the kernel. `examples/fattoriale.cell` writes the constant one as `(1)`, and the compiler builds the cell of that one. The dream table `3 = 6` stays. They use the same compiler. `examples/brilla.cell` defines the seven notes, a pause, the attacks of Brilla Brilla la Stellina, and a second sequence of other cells. `node src/cellc/cli.mjs run examples/brilla.cell --out build` creates one cell object for each cell the first time. Each object has the areas Dream, Fitness, Kernel, and the heart, the stream, the input and output channels, and the genotype. The heart identifies input bonds and output bonds. The notes do not define it, so the ordinatore `(1..n)` creates a sequential bond from each cell to the next. The synapse points at the other cell. A stimulus, null or any other, arrives on an input bond left open on one side, on the first cell, and then follows the bonds. On 5 December 2026, after the bonds of each sequence, the compiler settles the bonds still open according to the ordinatore of the labels. The ordinatore does not steer it after creation. The reached cell executes its own Kernel code. `SOUND` keeps sounding that frequency. `DELAY` delays the release of the stimulus, and that wait is the duration. `CLOSE` closes the previous sound. If it is not closed, the note continues until another frequency modulates it: legato. `DELAY` stays in that code and is not a pause of the object. The cell objects are threads opened together, and they run in parallel. The next run, if those files already exist, rebuilds the objects from the files and sends only the null stimulus. `Begin Dream` and `Begin Fitness Code` are optional. The fitness commands are `Clean`, `Clone`, and `Mutation`.
+
+### Device tissues
+
+The device definitions live in separate `.cell` files under [`devices/`](devices/). In a tissue declaration, `[Name]` refers to a declaration already in scope, and `(Name)` loads `Name.cell`. The CLI searches next to the referencing source, then in `devices/` and `library/`. Cell Studio resolves the project libraries. The hardware files are `Video.cell`, `Audio.cell`, `Printer.cell`, `Keyboard.cell` and `Mouse.cell`. The text-to-pixel cell lives in [`library/RasterizeText.cell`](library/RasterizeText.cell). Recompile or use a fresh output directory to apply changes to a library source when running from the CLI.
+
+`hello-cell` and `contatore` send text through the `VIDEO-TEXT` tissue, which sends a bitmap to `Video`. Cell Studio displays the pixels carried by that stimulus. In `brilla`, the melody and accompaniment send frequencies to a shared audio tissue. `dispositivi.cell` routes keyboard and mouse events to cells, video, and a printer preview.
+
+```sh
+node src/cellc/cli.mjs run examples/dispositivi.cell --out build/dispositivi --keyboard "Ciao" --mouse "10,20"
+```
+
+The bootstrap uses console video, Windows audio, a printer preview, and simulated keyboard and mouse events. The device design extends this with an initialization file that builds tissues from the hardware, a text library over a monitor tissue with one cell per pixel, and audio voices that use cellular cloning and reuse note samples from Dream. Use a fresh output directory to rebuild examples compiled before adding device tissues. See [the language syntax](docs!syntax.md).
+
+## Editor locale
+
+Avvia `node src/editor/server.mjs` e apri [Cell Studio](http://127.0.0.1:4174). Puoi scegliere un esempio o aprire un file `.cell`, modificare il sorgente, eseguirlo e scaricarne una copia. Usa **Stimoli di ingresso** per gli esempi numerici, tastiera e mouse.
+
+**Esegui** avvia il programma e segue la propagazione. **Pausa**, **Riprendi** e le frecce controllano la vista della traccia. Con un programma collegato a `[KEYBOARD]`, puoi premere caratteri nel campo **Tastiera attiva** mentre il programma gira. **Termina** chiude la sessione e conserva la traccia visibile. Ogni layer mostra le cellule e i sottotessuti che appartengono al tessuto. Seleziona un tessuto per concentrarti sul suo layer e sui legami verso l’esterno. L'ispettore mostra Dream, codice Kernel, regole Fitness e i legami nella vista Entanglement. I dati dei legami seguono la posizione nella traccia. La riproduzione audio del debugger serve ad ascoltare gli stimoli registrati e usa la cadenza della traccia.
 
 ## Repository layout
 

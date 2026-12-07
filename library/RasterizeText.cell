@@ -1,0 +1,12 @@
+' Cellula specializzata che trasforma testo in pixel per Video.
+(Video)
+[RasterizeText]( {Kernel:
+READ INPUT text;
+ALLOC PIXELS frame;
+EACH symbol IN text;
+LOOKUP glyph BITMAP_FONT symbol;
+APPEND frame glyph;
+END EACH;
+OUTPUT = @frame;
+} )
+[RasterizeText] = [Video]

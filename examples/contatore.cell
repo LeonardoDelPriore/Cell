@@ -5,6 +5,8 @@
 
 [cellContatore]( {Dream: 0 = 0;}{Kernel:
 SCRIVI DREAM;
-WRITE;
+OUTPUT = SIGNAL;
 } )
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+[cellContatore] = [VIDEO-TEXT]
 = [cellContatore]

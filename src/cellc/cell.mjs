@@ -1,5 +1,5 @@
 import { CellError, holderName } from "./compile.mjs";
-import { ORDINATORE } from "./opcode.mjs";
+import { INPUT_DEVICES, ORDINATORE, parseOpcode } from "./opcode.mjs";
 
 function channels(meta, direction) {
   const names = [];
@@ -10,11 +10,32 @@ function channels(meta, direction) {
   return names;
 }
 
+export const SUPPRESS_OUTPUT = Symbol("OUTPUT = NULL");
+
 export function createCell(record) {
-  const kernel = [];
+  const kernel = record.symbol === undefined ? [] : [{ function: "CARATTERE", value: record.symbol }];
   const places = [];
   let ordinatore = null;
+  let device = channels(record.meta, "device")[0] ?? null;
   for (const line of record.opcode ?? []) {
+    const op = parseOpcode(line);
+    if (op?.op === "device") {
+      device ??= op.type;
+      continue;
+    }
+    if (op?.op === "kernel-step") {
+      const { op: _kind, ...step } = op;
+      kernel.push(step);
+      continue;
+    }
+    if (op?.op === "send-device") {
+      kernel.push({ function: "SEND", target: op.name, value: op.value });
+      continue;
+    }
+    if (op?.op === "sound-input") {
+      kernel.push({ function: "SOUND" });
+      continue;
+    }
     const sound = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line);
     if (sound) {
       kernel.push({ function: "SOUND", hz: sound[1] });
@@ -34,7 +55,7 @@ export function createCell(record) {
       continue;
     }
     const character = /^\('([^']*)'\)$/.exec(line);
-    if (character && [...character[1]].length === 1) {
+    if (record.symbol === undefined && character && [...character[1]].length === 1) {
       kernel.push({ function: "CARATTERE", value: character[1] });
       continue;
     }
@@ -47,19 +68,20 @@ export function createCell(record) {
       ordinatore = line.slice(1, -1);
       continue;
     }
-    const send = /^=\(([A-Za-z_][A-Za-z0-9_]*)\)$/.exec(line);
+    const send = /^=\(([A-Za-z_][A-Za-z0-9_-]*)\)$/.exec(line);
     if (send) places.push(send[1]);
     const quoted = /^=\('([^']*)'\)$/.exec(line);
     if (quoted && [...quoted[1]].length === 1) places.push(holderName("char", quoted[1]));
   }
   return {
     name: record.name,
+    device,
     areas: {
       Dream: openDream(record.dream ?? [], (record.opcode ?? []).some((line) => line === "SCRIVI DREAM")),
       Fitness: record.fitness,
       Kernel: kernel,
-      Cuore: { input: [], output: [], defined: false },
     },
+    entanglements: { input: [], output: [], defined: false },
     stream: {},
     input: channels(record.meta, "input"),
     output: channels(record.meta, "output"),
@@ -99,9 +121,9 @@ function wireSpan(tissue, fromIndex, toIndex) {
   const first = slice[0];
   const last = slice[slice.length - 1];
   let previous = null;
-  if (!first.areas.Cuore.defined) {
+  if (!first.entanglements.defined) {
     previous = looseBond(tissue, first, "input", { order: 0 });
-    first.areas.Cuore.input.push(previous);
+    first.entanglements.input.push(previous);
   }
   for (let index = 0; index < slice.length - 1; index += 1) {
     const from = slice[index];
@@ -115,14 +137,14 @@ function wireSpan(tissue, fromIndex, toIndex) {
       waiting: true,
       continues: null,
     };
-    if (!from.areas.Cuore.defined) from.areas.Cuore.output.push(bond);
-    if (!to.areas.Cuore.defined) to.areas.Cuore.input.push(bond);
+    if (!from.entanglements.defined) from.entanglements.output.push(bond);
+    if (!to.entanglements.defined) to.entanglements.input.push(bond);
     if (previous) previous.continues = bond;
     previous = bond;
   }
-  if (!last.areas.Cuore.defined) {
+  if (!last.entanglements.defined) {
     const outward = looseBond(tissue, last, "output", { order: slice.length });
-    last.areas.Cuore.output.push(outward);
+    last.entanglements.output.push(outward);
     if (previous) previous.continues = outward;
   }
 }
@@ -141,7 +163,7 @@ function looseBond(tissue, cell, side, extra = {}) {
   };
 }
 
-export function connect(cells, entry = null) {
+export function connect(cells, entry = null, routes = []) {
   const byName = new Map(cells.map((cell) => [cell.name, cell]));
   for (const cell of cells) {
     if (!cell.ordinatore || !cell.places.length) continue;
@@ -153,22 +175,59 @@ export function connect(cells, entry = null) {
     const span = spanOf(cell.ordinatore, cell.placeCells.length);
     if (!span) {
       for (const to of cell.placeCells) {
-        if (to.areas.Cuore.defined) continue;
-        to.areas.Cuore.input.push(looseBond(cell, to, "input", { together: true }));
+        if (to.entanglements.defined) continue;
+        to.entanglements.input.push(looseBond(cell, to, "input", { together: true }));
       }
       for (const from of cell.placeCells) {
         for (const to of cell.placeCells) {
           if (from === to) continue;
           const bond = { synapse: "n", order: null, from, to, tissue: cell.name, together: true, waiting: true, continues: null };
-          if (!from.areas.Cuore.defined) from.areas.Cuore.output.push(bond);
-          if (!to.areas.Cuore.defined) to.areas.Cuore.input.push(bond);
+          if (!from.entanglements.defined) from.entanglements.output.push(bond);
+          if (!to.entanglements.defined) to.entanglements.input.push(bond);
         }
       }
       continue;
     }
     wireSpan(cell, span.from, span.to);
   }
+  const routeInputs = new Map(routes.filter((route) => !route.target).map(({ to }) => [to, openSide(byName.get(to), "input")]));
   settleEntry(cells, entry);
+  for (const route of routes) {
+    const device = byName.get(route.from);
+    const target = byName.get(route.to);
+    if (route.target) {
+      const connectedAtStartup = entry?.some((group, index) => group.includes(route.to) && entry[index + 1]?.includes(route.target));
+      if (!connectedAtStartup && openSide(target, "output").length) {
+        settleEntry(cells, [[route.to], [route.target]]);
+      }
+      const filter = byName.get(route.filter);
+      const sender = filter ?? device;
+      const bond = looseBond(target, sender, "output", { synapse: "=>" + route.operation, operation: route.operation });
+      sender.entanglements.output.push(bond);
+      attachOutput(bond, target);
+      if (filter) {
+        const input = looseBond(target, device, "output", { synapse: "=", mutation: bond });
+        device.entanglements.output.push(input);
+        attachOutput(input, filter);
+      } else {
+        bond.mutation = bond;
+      }
+      continue;
+    }
+    const inputs = routeInputs.get(route.to);
+    if (target.ordinatore && !inputs.length) throw new CellError("legame di ingresso assente: " + target.name);
+    const isInput = INPUT_DEVICES.has(device.device);
+    const members = !isInput && device.placeCells ? [...new Set(device.placeCells)] : [device];
+    for (const sender of members) {
+      for (const input of inputs.length ? inputs : [null]) {
+        const channel = isInput ? { deviceRoute: true } : { outputRoute: true, scope: device.ordinatore ? device.name : null };
+        const bond = looseBond(target, sender, "output", { synapse: "=", ...channel });
+        sender.entanglements.output.push(bond);
+        if (input) joinOpen(bond, input);
+        else attachOutput(bond, target);
+      }
+    }
+  }
   return cells;
 }
 
@@ -176,7 +235,7 @@ function openSide(tissue, side) {
   const found = [];
   const seen = new Set();
   for (const place of tissue?.placeCells ?? []) {
-    for (const bond of place.areas.Cuore[side]) {
+    for (const bond of place.entanglements[side]) {
       if (bond.open !== side || bond.tissue !== tissue.name || seen.has(bond)) continue;
       if (side === "input" && bond.from != null) continue;
       if (side === "output" && bond.to != null) continue;
@@ -192,7 +251,7 @@ function joinOpen(output, input) {
   output.to = target;
   output.continues = input.continues;
   delete output.open;
-  const inputs = target.areas.Cuore.input;
+  const inputs = target.entanglements.input;
   const index = inputs.indexOf(input);
   if (index >= 0) inputs.splice(index, 1, output);
   else inputs.push(output);
@@ -202,7 +261,7 @@ function attachOutput(output, cell) {
   output.to = cell;
   output.continues = null;
   delete output.open;
-  cell.areas.Cuore.input.push(output);
+  cell.entanglements.input.push(output);
 }
 
 function settleEntry(cells, entry) {
@@ -230,13 +289,94 @@ function settleEntry(cells, entry) {
               waiting: true,
               continues: null,
             };
-            if (bond !== output) output.from.areas.Cuore.output.push(bond);
+            if (bond !== output) output.from.entanglements.output.push(bond);
             joinOpen(bond, input);
           }
         }
       }
     }
   }
+}
+
+function detachBond(bond) {
+  const output = bond.from?.entanglements.output;
+  const input = bond.to?.entanglements.input;
+  if (output?.includes(bond)) output.splice(output.indexOf(bond), 1);
+  if (input?.includes(bond)) input.splice(input.indexOf(bond), 1);
+}
+
+function attachBond(bond) {
+  bond.from?.entanglements.output.push(bond);
+  bond.to?.entanglements.input.push(bond);
+}
+
+function moveTail(outgoing, from, order) {
+  return outgoing.map((bond) => ({ ...bond, from, order, stimulus: undefined, waiting: true }));
+}
+
+export function removeLastSymbol(tissue) {
+  const position = tissue.placeCells.length;
+  if (!position) return null;
+  const last = tissue.placeCells[position - 1];
+  const previous = tissue.placeCells[position - 2];
+  const heads = last.entanglements.input.filter((bond) => bond.tissue === tissue.name && bond.order === position - 1);
+  const tails = last.entanglements.output.filter((bond) => bond.tissue === tissue.name && bond.order === position);
+  const added = moveTail(tails, previous ?? tissue, position - 1);
+  if (previous) {
+    for (const bond of previous.entanglements.input) {
+      if (heads.includes(bond.continues)) bond.continues = added[0] ?? null;
+    }
+  } else {
+    tissue.emptyInputs = heads;
+  }
+  const removed = [...heads, ...tails];
+  for (const bond of removed) detachBond(bond);
+  for (const bond of added) attachBond(bond);
+  tissue.placeCells.pop();
+  tissue.places.pop();
+  tissue.genotype.pop();
+  return { added, removed };
+}
+
+export function appendSymbol(tissue, symbol, value) {
+  const last = tissue.placeCells.at(-1);
+  if (!last) {
+    const removed = tissue.entanglements.output.filter((bond) => bond.tissue === tissue.name && bond.order === 0);
+    const outputs = moveTail(removed, symbol, 1);
+    const inputs = tissue.emptyInputs.map((bond) => ({ ...bond, to: symbol, continues: outputs[0] ?? null, stimulus: undefined, waiting: true }));
+    const added = [...inputs, ...outputs];
+    for (const bond of removed) detachBond(bond);
+    for (const bond of added) attachBond(bond);
+    tissue.placeCells.push(symbol);
+    tissue.places.push(symbol.name);
+    tissue.genotype.push("=('" + value + "')");
+    return { added, removed };
+  }
+  const position = tissue.placeCells.length;
+  const removed = last.entanglements.output.filter((bond) => bond.tissue === tissue.name && bond.order === position);
+  const outgoing = removed.map((bond) => ({ ...bond, from: symbol, order: position + 1, stimulus: undefined, waiting: true }));
+  const hop = {
+    synapse: tissue.ordinatore, order: position, from: last, to: symbol,
+    tissue: tissue.name, waiting: true, continues: outgoing[0] ?? null,
+  };
+
+  for (const bond of last.entanglements.input) {
+    if (removed.includes(bond.continues)) bond.continues = hop;
+  }
+  for (const [index, bond] of removed.entries()) {
+    last.entanglements.output.splice(last.entanglements.output.indexOf(bond), 1);
+    if (bond.to) {
+      const inputs = bond.to.entanglements.input;
+      inputs[inputs.indexOf(bond)] = outgoing[index];
+    }
+  }
+  last.entanglements.output.push(hop);
+  symbol.entanglements.input.push(hop);
+  symbol.entanglements.output.push(...outgoing);
+  tissue.placeCells.push(symbol);
+  tissue.places.push(symbol.name);
+  tissue.genotype.push("=('" + value + "')");
+  return { added: [hop, ...outgoing], removed };
 }
 
 export function openThreads(cells) {
@@ -249,7 +389,9 @@ export function openThreads(cells) {
 
 function soundsOf(cell) {
   return cell.areas.Kernel.flatMap((instruction) => {
-    if (instruction.function === "SOUND") return [instruction.hz];
+    if (instruction.function === "SOUND" && instruction.hz !== undefined) return [instruction.hz];
+    if (instruction.function === "OUTPUT" && /^-?\d/.test(instruction.output)) return [instruction.output];
+    if (instruction.function === "SEND" && instruction.value && instruction.value !== "OFF" && !instruction.value.startsWith("@")) return [instruction.value];
     if (instruction.function === "CARATTERE") return [instruction.value];
     return [];
   });
@@ -408,7 +550,7 @@ function openInputs(tissue) {
   const found = [];
   const seen = new Set();
   for (const place of tissue.placeCells ?? []) {
-    for (const bond of place.areas.Cuore.input) {
+    for (const bond of place.entanglements.input) {
       if (bond.open !== "input" || bond.from != null || bond.tissue !== tissue.name || seen.has(bond)) continue;
       seen.add(bond);
       found.push(bond);
@@ -455,7 +597,7 @@ function stimulusGroups(cells, entry) {
 
 function reachedFromOutside(cell) {
   const places = cell.placeCells?.length ? cell.placeCells : [cell];
-  return places.some((place) => place.areas.Cuore.input.some((bond) => bond.from != null));
+  return places.some((place) => place.entanglements.input.some((bond) => bond.from != null));
 }
 
 export function stimulate(cells, stimulus, entry = null) {
@@ -470,46 +612,80 @@ export function stimulate(cells, stimulus, entry = null) {
   return released;
 }
 
-async function wakeLiving(bond, stimulus, released, order, execute) {
-  bond.stimulus = stimulus;
-  bond.waiting = false;
-  if (bond.to == null) return;
-  const start = begin(bond.to, stimulus, false);
-  start.input = bond;
-  for (const hz of start.released) {
-    released.push(hz);
-    order.push(bond.to);
-  }
-  const line = bond.together ? bond.to.name : bond.tissue;
-  if (execute) await execute(bond.to, line, stimulus);
-  if (bond.continues) await wakeLiving(bond.continues, carry(bond.to, stimulus), released, order, execute);
+export async function releaseOutput(bond, stimulus, execute, trace, channel) {
+  await wakeLiving(bond, stimulus, [], [], execute, trace, channel);
 }
 
-async function runTissue(tissue, stimulus, execute) {
+async function wakeLiving(first, stimulus, released, order, execute, trace, channel) {
+  const path = [];
+  for (let bond = first; bond; bond = bond.continues) path.push(bond);
+  for (const bond of path) {
+    bond.stimulus = stimulus;
+    bond.waiting = false;
+    trace?.(bond, stimulus);
+    if (bond.to == null || INPUT_DEVICES.has(bond.to.device)) return;
+    const start = begin(bond.to, stimulus, false);
+    start.input = bond;
+    for (const hz of start.released) {
+      released.push(hz);
+      order.push(bond.to);
+    }
+    const line = bond.to.device && channel ? channel : bond.together ? bond.to.name : bond.tissue;
+    const outcome = await execute?.(bond.to, line, stimulus, undefined, bond.tissue);
+    if (outcome === SUPPRESS_OUTPUT) return;
+    stimulus = carry(bond.to, outcome?.output ?? stimulus);
+  }
+}
+
+export async function runInputDevice(cell, stimulus, execute, trace) {
+  begin(cell, stimulus, false);
+  await execute(cell, cell.name, stimulus);
+  for (const bond of cell.entanglements.output) {
+    if (bond.deviceRoute) await wakeLiving(bond, stimulus, [], [], execute, trace);
+  }
+  for (const bond of cell.entanglements.input) {
+    if (bond.from == null && bond.continues) {
+      await wakeLiving(bond.continues, stimulus, [], [], execute, trace);
+    }
+  }
+}
+
+async function runTissue(tissue, stimulus, execute, trace) {
   const opens = openInputs(tissue);
   tissue.stimulus = stimulus;
   const released = [];
   const order = [];
   if (opens.some((bond) => bond.together)) {
-    await Promise.all(opens.map((bond) => wakeLiving(bond, stimulus, released, order, execute)));
+    await Promise.all(opens.map((bond) => wakeLiving(bond, stimulus, released, order, execute, trace)));
   } else {
-    for (const bond of opens) await wakeLiving(bond, stimulus, released, order, execute);
+    for (const bond of opens) await wakeLiving(bond, stimulus, released, order, execute, trace);
   }
   tissue.order = order;
   tissue.released = released.slice();
   return released;
 }
 
-export async function runLiving(cells, stimulus, execute, entry = null) {
+export async function runStimulatedCell(cell, stimulus, execute, trace) {
+  if (cell.emptyInputs && !cell.places.length) {
+    for (const bond of cell.entanglements.output) {
+      if (bond.tissue === cell.name && bond.order === 0) await wakeLiving(bond, "", [], [], execute, trace);
+    }
+    return [];
+  }
+  if (openInputs(cell).length) return runTissue(cell, stimulus, execute, trace);
+  const taken = answerDream(cell, stimulus);
+  if (execute) await execute(cell, cell.name, taken.stimulus);
+  return taken.released;
+}
+
+export async function runLiving(cells, stimulus, execute, entry = null, trace) {
   const released = [];
   for (const group of stimulusGroups(cells, entry)) {
     const parts = await Promise.all(group.map(async (name) => {
       const cell = namedCell(cells, name);
-      if (openInputs(cell).length) return runTissue(cell, stimulus, execute);
-      if (reachedFromOutside(cell)) return [];
-      const taken = answerDream(cell, stimulus);
-      if (execute) await execute(cell, cell.name, taken.stimulus);
-      return taken.released;
+      if (INPUT_DEVICES.has(cell.device)) return [];
+      if (!openInputs(cell).length && reachedFromOutside(cell)) return [];
+      return runStimulatedCell(cell, stimulus, execute, trace);
     }));
     released.push(...parts.flat());
   }

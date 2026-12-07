@@ -1,6 +1,9 @@
-' ('Hello') è i legami in sequenza: ogni cellula contiene un solo carattere.
-' Video è la cellula che stampa quei caratteri. WRITE, per ora, scrive la stringa a video.
+' Digita un carattere per aggiungerlo. Backspace scollega l’ultimo posto.
 
-('Hello')
-[Video]( {Kernel: WRITE;} )
-= ('Hello') = [Video]
+[HELLO] = ('Hello')
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+= [HELLO] = [VIDEO-TEXT]
+[FilterChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = NULL;})
+[DeleteChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = NULL;})
+[KEYBOARD] = [FilterChar] =>+ [HELLO] = [VIDEO-TEXT]
+[KEYBOARD] = [DeleteChar] =>- [HELLO] = [VIDEO-TEXT]

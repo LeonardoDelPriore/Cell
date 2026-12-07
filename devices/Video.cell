@@ -1,0 +1,2 @@
+' Adattatore di uscita per i dati video.
+[Video]( {Device: VIDEO;} )

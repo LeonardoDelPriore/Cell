@@ -1,0 +1,2 @@
+' Tessuto che converte uno stimolo testuale in pixel per Video.
+[VIDEO-TEXT](1..n) = (RasterizeText) =

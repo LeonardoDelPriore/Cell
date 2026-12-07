@@ -1,6 +1,15 @@
-import { ORDINATORE_SRC, parseOpcode } from "./opcode.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CELL_NAME, INPUT_DEVICES, ORDINATORE_SRC, OUTPUT_DEVICES, parseOpcode } from "./opcode.mjs";
 
-const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,19}$/;
+const NAME = new RegExp("^" + CELL_NAME + "$");
+const NAMED_FORM = new RegExp("^\\((" + CELL_NAME + ")\\)$");
+const MUTATION_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\](?:\\s*=\\s*\\[(" + CELL_NAME + ")\\])?\\s*=>([+-])\\s*\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\]$");
+const DIRECT_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\]$");
+const STANDARD_ENDPOINT_FILES = new Map([["KEYBOARD", "Keyboard"], ["VIDEO-TEXT", "VIDEO-TEXT"]]);
+const PROJECT_LIBRARIES = ["../../devices/", "../../library/"]
+  .map((directory) => fileURLToPath(new URL(directory, import.meta.url)));
 
 export class CellError extends Error {
   constructor(message) {
@@ -85,9 +94,8 @@ function known(token, streams) {
   return /^-?\d+$/.test(token) || /^\(-?\d+\)$/.test(token) || streams.has(token);
 }
 
-const LABEL_NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
+const LABEL_NAME = CELL_NAME;
 
-const CELL_NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
 
 function kernelFromSchema(body, lineNo) {
   const opcode = [];
@@ -100,8 +108,21 @@ function kernelFromSchema(body, lineNo) {
     pushOpcode(item, lineNo, opcode, streams, fors, state);
   }
   if (!opcode.length) throw new CellError(`riga ${lineNo}: kernel vuoto`);
+  validateKernelLoops(opcode, lineNo);
   if (fors.length) throw new CellError(`riga ${lineNo}: FOR senza NEXT: ${fors[0].name}`);
   return opcode;
+}
+
+function validateKernelLoops(opcode, lineNo) {
+  let depth = 0;
+  for (const line of opcode) {
+    const step = parseOpcode(line);
+    if (step?.function === "EACH") depth += 1;
+    if (step?.function === "END EACH" && --depth < 0) {
+      throw new CellError("riga " + lineNo + ": END EACH senza EACH");
+    }
+  }
+  if (depth !== 0) throw new CellError("riga " + lineNo + ": EACH senza END EACH");
 }
 
 function dreamFromSchema(body, lineNo) {
@@ -141,14 +162,14 @@ function fitnessFromSchema(body, lineNo) {
 export function parseCellInit(line, lineNo) {
   const trimmed = line.trim();
   if (!trimmed.startsWith("[")) return null;
-  const head = new RegExp(`^\\[(${CELL_NAME})\\]\\(\\s*`).exec(trimmed);
+  const head = new RegExp(`^\\[(${CELL_NAME})\\]\\s*(?:=\\s*)?\\(\\s*`).exec(trimmed);
   if (!head) return null;
   const rest = trimmed.slice(head[0].length).trim();
   if (!rest.startsWith("{")) return null;
   if (!rest.endsWith(")")) throw new CellError(`riga ${lineNo}: schema non chiuso`);
   const body = rest.slice(0, -1).trim();
   const areas = {};
-  const area = /\{(Dream|Fitness|Kernel):\s*([^}]*)\}/g;
+  const area = /\{(Dream|Fitness|Kernel|Device):\s*([^}]*)\}/g;
   let match;
   let cursor = 0;
   while ((match = area.exec(body))) {
@@ -158,60 +179,79 @@ export function parseCellInit(line, lineNo) {
     cursor = area.lastIndex;
   }
   if (body.slice(cursor).trim() !== "") throw new CellError(`riga ${lineNo}: area non ammessa`);
-  if (!areas.Kernel) throw new CellError(`riga ${lineNo}: kernel vuoto`);
+  const device = areas.Device?.trim().replace(/;$/, "").trim();
+  if (areas.Device !== undefined && !INPUT_DEVICES.has(device) && !OUTPUT_DEVICES.has(device)) {
+    throw new CellError("riga " + lineNo + ": tipo Device non ammesso");
+  }
+  if (!areas.Kernel && !device) throw new CellError(`riga ${lineNo}: kernel vuoto`);
   const name = head[1];
   if (!NAME.test(name)) throw new CellError(`riga ${lineNo}: nome di cellula non ammesso: ${name}`);
   return {
     name,
-    meta: [],
-    opcode: kernelFromSchema(areas.Kernel, lineNo),
+    meta: device ? ["device " + device] : [],
+    opcode: areas.Kernel ? kernelFromSchema(areas.Kernel, lineNo) : [],
     dream: areas.Dream === undefined ? null : dreamFromSchema(areas.Dream, lineNo),
     fitness: areas.Fitness === undefined ? null : fitnessFromSchema(areas.Fitness, lineNo),
   };
 }
 
-function entryName(part, known, lineNo) {
+function entryName(part, known, lineNo, createString, requireCell) {
+  const external = NAMED_FORM.exec(part);
+  if (external && requireCell) {
+    requireCell(external[1], lineNo);
+    return external[1];
+  }
   const label = new RegExp(`^\\[(${CELL_NAME})\\]$`).exec(part);
   if (label) {
     if (!known.has(label[1])) throw new CellError(`riga ${lineNo}: etichetta non dichiarata: ${label[1]}`);
     return label[1];
   }
   const text = /^\('([^']*)'\)$/.exec(part);
-  if (text && [...text[1]].length > 1) {
-    const name = holderName("string", text[1]);
-    if (!known.has(name)) throw new CellError(`riga ${lineNo}: etichetta non dichiarata: ${name}`);
-    return name;
-  }
+  if (text && [...text[1]].length > 1 && createString) return createString(text[1]).name;
   return null;
 }
 
-export function parseEntry(line, lineNo, known) {
+function splitEntry(text, separator) {
+  const parts = [];
+  let start = 0;
+  for (const token of text.matchAll(/'[^']*'|[=,]/g)) {
+    if (token[0] !== separator) continue;
+    parts.push(text.slice(start, token.index));
+    start = token.index + 1;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+export function parseEntry(line, lineNo, known, createString, requireCell) {
   const trimmed = line.trim();
-  if (!/^=\s*(\[|\(')/.test(trimmed)) return null;
-  const groups = trimmed.split("=").map((part) => part.trim()).filter(Boolean);
+  if (!/^=\s*[[(]/.test(trimmed)) return null;
+  const groups = splitEntry(trimmed, "=").map((part) => part.trim()).filter(Boolean);
   if (!groups.length) return null;
-  const names = groups.map((group) => group.split(",").map((part) => part.trim()).map((part) => {
-    const name = entryName(part, known, lineNo);
+  const names = groups.map((group) => splitEntry(group, ",").map((part) => part.trim()).map((part) => {
+    const name = entryName(part, known, lineNo, createString, requireCell);
     if (!name) throw new CellError(`riga ${lineNo}: invio non ammesso: ${trimmed}`);
     return name;
   }));
   return names;
 }
 
-export function parseChainLabel(line, lineNo, knownNames) {
+export function parseChainLabel(line, lineNo, knownNames, requireCell) {
   if (!line.startsWith("[")) return null;
+  const local = "\\[(" + CELL_NAME + ")\\]";
+  const file = "\\((" + CELL_NAME + ")\\)";
+  const member = "(?:" + local + "|" + file + ")";
   const match = new RegExp(
-    `^\\[(${CELL_NAME})\\]\\((${ORDINATORE_SRC})\\)\\s*=\\s*((?:\\(${CELL_NAME}\\))+)\\s*=\\s*$`,
+    "^\\[(" + CELL_NAME + ")\\]\\((" + ORDINATORE_SRC + ")\\)\\s*=\\s*((?:" + member + "\\s*)+)\\s*=\\s*$",
   ).exec(line);
   if (!match) return null;
-  const name = match[1];
-  const ordinatore = match[2];
-  if (!NAME.test(name)) throw new CellError(`riga ${lineNo}: nome di cellula non ammesso: ${name}`);
-  const cells = [...match[3].matchAll(new RegExp(`\\((${CELL_NAME})\\)`, "g"))].map((item) => item[1]);
-  if (!cells.length) throw new CellError(`riga ${lineNo}: etichetta senza cellule`);
-  for (const cell of cells) {
-    if (!knownNames.has(cell)) throw new CellError(`riga ${lineNo}: cellula non creata: ${cell}`);
-  }
+  const [, name, ordinatore, members] = match;
+  const cells = [...members.matchAll(new RegExp(member, "g"))].map(([, declared, external]) => {
+    if (external) requireCell?.(external, lineNo);
+    const cell = declared ?? external;
+    if (!knownNames.has(cell)) throw new CellError("riga " + lineNo + ": cellula non creata: " + cell);
+    return cell;
+  });
   const meta = [];
   const seenRefs = new Set();
   for (const cell of cells) {
@@ -230,6 +270,22 @@ export function parseChainLabel(line, lineNo, knownNames) {
 
 export function parseLabel(line, lineNo) {
   if (!line.startsWith("[")) return null;
+  const literal = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\('([^']*)'\\)\\s*$").exec(line);
+  if (literal) {
+    const symbols = [...literal[2]];
+    if (symbols.length < 2) throw new CellError("riga " + lineNo + ": attesa una stringa");
+    return stringTissue(literal[1], symbols);
+  }
+  const sequence = new RegExp(
+    "^\\[(" + LABEL_NAME + ")\\]\\(1\\.\\.n\\)\\s*=\\s*(\\('[^']*'\\)(?:\\s*,\\s*\\('[^']*'\\))*)\\s*$",
+  ).exec(line);
+  if (sequence) {
+    const symbols = [...sequence[2].matchAll(/\('([^']*)'\)/g)].map((item) => item[1]);
+    if (symbols.some((symbol) => [...symbol].length !== 1)) {
+      throw new CellError("riga " + lineNo + ": il tessuto richiede un simbolo per posto");
+    }
+    return stringTissue(sequence[1], symbols);
+  }
   const ordered = new RegExp(
     `^\\[(${LABEL_NAME})\\]\\(1\\.\\.n\\)((?:\\s*=\\s*\\('[^']*'\\))*)\\s*=\\s*$`,
   ).exec(line);
@@ -260,11 +316,10 @@ export function holderName(kind, value) {
     return `cellulaNumero${body}`;
   }
   if (kind === "char") {
-    const body = /^[A-Za-z0-9]$/.test(value) ? value : String(value.codePointAt(0));
+    const body = /^[A-Z]$/.test(value) ? "_" + value : /^[a-z0-9]$/.test(value) ? value : String(value.codePointAt(0));
     return `cellulaCarattere${body}`;
   }
-  const body = [...value].filter((char) => /[A-Za-z0-9]/.test(char)).join("");
-  return `cellula${body}`;
+  throw new CellError("tipo di costante sconosciuto: " + kind);
 }
 
 function leafCell(kind, value) {
@@ -280,7 +335,6 @@ function leafCell(kind, value) {
 }
 
 function stringTissue(name, chars) {
-  if (!NAME.test(name)) throw new CellError(`nome di cellula non ammesso: ${name}`);
   const meta = [];
   const seenRefs = new Set();
   for (const char of chars) {
@@ -298,9 +352,11 @@ function stringTissue(name, chars) {
   };
 }
 
-function cellFromForm(form) {
-  if (form.kind === "string") return stringTissue(holderName("string", form.value), [...form.value]);
-  return leafCell(form.kind, form.value);
+export function symbolSequence(opcode) {
+  if (opcode[0] !== "(1..n)" || opcode.length < 2) return null;
+  const symbols = opcode.slice(1).map((line) => parseForm(line.slice(1)));
+  if (!symbols.every((symbol, index) => opcode[index + 1].startsWith("=") && symbol?.kind === "char")) return null;
+  return symbols.map((symbol) => symbol.value);
 }
 
 function formsIn(line) {
@@ -320,7 +376,7 @@ function formsIn(line) {
 
 function pushOpcode(line, lineNo, opcode, streams, fors, state) {
   const op = parseOpcode(line);
-  if (!op) throw new CellError(`riga ${lineNo}: istruzione non ammessa: ${line}`);
+  if (!op || op.op === "device" || op.op === "send-device") throw new CellError(`riga ${lineNo}: istruzione non ammessa: ${line}`);
   if (op.op === "add-dream") {
     if (state.dream) throw new CellError(`riga ${lineNo}: dream già presente`);
     state.dream = true;
@@ -356,11 +412,68 @@ function pushOpcode(line, lineNo, opcode, streams, fors, state) {
   opcode.push(line);
 }
 
-export function compileSource(source) {
+function readCellModule(name, sourcePath) {
+  const directories = sourcePath ? [path.dirname(path.resolve(sourcePath)), ...PROJECT_LIBRARIES] : PROJECT_LIBRARIES;
+  for (const directory of new Set(directories)) {
+    const fileName = directory === PROJECT_LIBRARIES[0] ? STANDARD_ENDPOINT_FILES.get(name) ?? name : name;
+    const file = path.join(directory, fileName + ".cell");
+    try {
+      return { file: fs.realpathSync(file), source: fs.readFileSync(file, "utf8") };
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  return null;
+}
+
+export function compileSource(source, { sourcePath, modules = new Map(), loading = new Set(), anonymous = { next: 1 } } = {}) {
   const lines = source.split(/\r?\n/);
   const cells = [];
   const seen = new Set();
   const labels = new Set();
+  const routes = [];
+
+  function requireCell(name, lineNo) {
+    const module = readCellModule(name, sourcePath);
+    if (!module) throw new CellError("riga " + lineNo + ": cellula non creata: " + name + " (file " + name + ".cell assente)");
+    if (loading.has(module.file)) throw new CellError("riferimento circolare al file " + name + ".cell");
+    let records = modules.get(module.file);
+    if (!records) {
+      loading.add(module.file);
+      try {
+        records = compileSource(module.source, { sourcePath: module.file, modules, loading, anonymous });
+        if (records.entry) throw new CellError("un file di cellula importato non può inviare lo stimolo iniziale");
+        modules.set(module.file, records);
+      } catch (error) {
+        throw new CellError(name + ".cell: " + error.message);
+      } finally {
+        loading.delete(module.file);
+      }
+    }
+    if (!records.some((record) => record.name === name)) {
+      throw new CellError("il file " + name + ".cell non definisce " + name);
+    }
+    for (const record of records) {
+      if (seen.has(record.name)) {
+        if (cells.includes(record)) continue;
+        throw new CellError("riga " + lineNo + ": cellula già dichiarata: " + record.name);
+      }
+      seen.add(record.name);
+      if (record.opcode[0] && parseOpcode(record.opcode[0])?.op === "ordering") labels.add(record.name);
+      cells.push(record);
+    }
+    for (const route of records.routes ?? []) {
+      if (!routes.includes(route)) routes.push(route);
+    }
+  }
+
+  function createString(value) {
+    const cell = stringTissue(String(anonymous.next++), [...value]);
+    seen.add(cell.name);
+    labels.add(cell.name);
+    cells.push(cell);
+    return cell;
+  }
   let i = 0;
 
   function skipBlanks() {
@@ -396,7 +509,14 @@ export function compileSource(source) {
       skipBlanks();
       continue;
     }
-    const chain = parseChainLabel(rawLine, lineNo, seen);
+    const reference = NAMED_FORM.exec(rawLine);
+    if (reference) {
+      requireCell(reference[1], lineNo);
+      i += 1;
+      skipBlanks();
+      continue;
+    }
+    const chain = parseChainLabel(rawLine, lineNo, seen, requireCell);
     if (chain) {
       if (seen.has(chain.name)) throw new CellError(`riga ${lineNo}: cellula già dichiarata: ${chain.name}`);
       seen.add(chain.name);
@@ -408,11 +528,42 @@ export function compileSource(source) {
     }
     const form = parseForm(rawLine);
     if (form) {
-      const cell = cellFromForm(form);
-      if (seen.has(cell.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${cell.name}`);
-      seen.add(cell.name);
-      if (form.kind === "string") labels.add(cell.name);
-      cells.push(cell);
+      if (form.kind === "string") {
+        createString(form.value);
+      } else {
+        const cell = leafCell(form.kind, form.value);
+        if (seen.has(cell.name)) throw new CellError(`riga ${i + 1}: cellula già dichiarata: ${cell.name}`);
+        seen.add(cell.name);
+        cells.push(cell);
+      }
+      i += 1;
+      skipBlanks();
+      continue;
+    }
+    const mutation = MUTATION_LINK.exec(rawLine);
+    const direct = mutation ? null : DIRECT_LINK.exec(rawLine);
+    if (mutation || direct) {
+      const [, from, filter, operation, to, target] = mutation ?? [null, direct[1], null, null, direct[2], null];
+      for (const name of [from, filter, to, target].filter(Boolean)) {
+        if (!seen.has(name) && STANDARD_ENDPOINT_FILES.has(name)) requireCell(name, lineNo);
+        if (!seen.has(name)) throw new CellError("riga " + lineNo + ": etichetta non dichiarata: " + name);
+      }
+      const deviceOf = (name) => cells.find((cell) => cell.name === name).meta.find((line) => line.startsWith("device "))?.slice(7);
+      if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to)) || (target && !INPUT_DEVICES.has(deviceOf(from)))) {
+        throw new CellError("riga " + lineNo + ": sorgente o destinazione del collegamento non valida");
+      }
+      if (target) {
+        const tissue = cells.find((cell) => cell.name === to);
+        if (!symbolSequence(tissue.opcode) || to === target || INPUT_DEVICES.has(deviceOf(target))) {
+          throw new CellError("riga " + lineNo + ": =>" + operation + " richiede un tessuto di simboli (1..n) e una destinazione di uscita");
+        }
+      }
+      if (filter && (filter === from || filter === to || deviceOf(filter))) {
+        throw new CellError("riga " + lineNo + ": il filtro deve essere una cellula di elaborazione");
+      }
+      if (!routes.some((route) => route.from === from && route.to === to && route.target === (target ?? undefined) && route.operation === (operation ?? undefined) && route.filter === (filter ?? undefined))) {
+        routes.push(target ? { from, to, target, operation, filter } : { from, to });
+      }
       i += 1;
       skipBlanks();
       continue;
@@ -427,14 +578,13 @@ export function compileSource(source) {
       skipBlanks();
       continue;
     }
-    const entry = parseEntry(lines[i].trim(), i + 1, seen);
+    const entry = parseEntry(lines[i].trim(), i + 1, seen, createString, requireCell);
     if (entry) {
       if (cells.entry) throw new CellError(`riga ${i + 1}: invio già scritto`);
       cells.entry = entry;
       i += 1;
       skipBlanks();
-      if (i < lines.length) throw new CellError(`riga ${i + 1}: l'invio chiude il programma`);
-      break;
+      continue;
     }
     const header = /^New Dynamic Cell (\S+)(?: Mitosis (\S+))?$/.exec(lines[i].trim());
     if (!header) throw new CellError(`riga ${i + 1}: attesa una cellula`);
@@ -562,11 +712,13 @@ export function compileSource(source) {
     }
   }
   for (const form of found) {
-    const cell = cellFromForm(form);
+    const cell = form.kind === "string" ? createString(form.value) : leafCell(form.kind, form.value);
     if (seen.has(cell.name)) continue;
     seen.add(cell.name);
     cells.push(cell);
   }
+  validateDevices(cells);
+  if (routes.length) cells.routes = routes;
   return cells;
 }
 
@@ -579,6 +731,30 @@ function dreamLine(item) {
     if (item.fissato) line += " fissato";
   }
   return line;
+}
+
+function validateDevices(cells) {
+  const devices = new Map();
+  const names = new Set(cells.map((cell) => cell.name));
+  for (const cell of cells) {
+    const declarations = cell.opcode.map(parseOpcode).filter((op) => op?.op === "device");
+    if (declarations.length > 1) throw new CellError("più dispositivi in " + cell.name);
+    const device = cell.meta.find((line) => line.startsWith("device "))?.slice(7) ?? declarations[0]?.type;
+    if (device) devices.set(cell.name, device);
+  }
+  for (const cell of cells) {
+    if (devices.get(cell.name) !== "AUDIO" && cell.opcode.includes("SOUND")) {
+      throw new CellError("SOUND senza operando richiede un dispositivo AUDIO");
+    }
+    for (const line of cell.opcode) {
+      const op = parseOpcode(line);
+      if (op?.op !== "send-device") continue;
+      if (OUTPUT_DEVICES.has(devices.get(cell.name))) throw new CellError("SEND in un dispositivo di uscita: " + cell.name);
+      const target = devices.get(op.name);
+      if (!names.has(op.name) || INPUT_DEVICES.has(target)) throw new CellError("destinazione SEND non valida: " + op.name);
+      if (op.value === "OFF" && target !== "AUDIO") throw new CellError("OFF richiede un dispositivo AUDIO");
+    }
+  }
 }
 
 export function filesFor(cell) {

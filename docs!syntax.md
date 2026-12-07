@@ -8,16 +8,17 @@ Ciò che non è scritto qui non è ancora sintassi.
 
 La cellula è l'unità. Una cellula formata si esegue quando arriva uno stimolo. Una volta in esecuzione non ha una procedura di avvio. La stessa cellula può avere più avvii insieme, oppure nessuno.
 
-Le cellule sono thread e vanno in parallelo. Il compilatore, quando crea gli oggetti, li tratta così: apre i thread insieme. Una pausa scritta nel codice resta nel codice. Non è una pausa dell'oggetto.
+Una cellula è un thread e un tessuto è un gruppo di thread collegati. Gli stimoli possono percorrere più rami contemporaneamente. Il bootstrap apre insieme le cellule come attività asincrone di Node.js. Una pausa scritta nel codice resta nel codice. Non è una pausa dell'oggetto.
 
-Una cellula è composta di aree. Un'area si scrive nello schema inline, sotto.
+Una cellula è composta di aree. Un'area si scrive nello schema inline, sotto. Il Kernel è il livello delle istruzioni elementari, analogo all'assembly: legge e scrive valori, controlla il flusso e invia stimoli. Una cellula specializzata combina istruzioni elementari nel proprio Kernel oppure fa parte di un tessuto.
 
 ## Parentesi tonde
 
-Le parentesi tonde hanno due letture.
+Il significato delle parentesi tonde dipende dalla posizione e dal contenuto.
 
 - Dopo un'etichetta sono l'ordinatore: ordinano gli stimoli.
-- Se non sono un'etichetta, definiscono una cellula.
+- Un valore letterale tra parentesi tonde definisce una cellula costante, simbolo o un tessuto di simboli. `(+)` indica la funzione cellulare.
+- Un nome tra parentesi tonde, come `(RasterizeText)`, chiede di leggere `RasterizeText.cell`. `[RasterizeText]` usa una definizione già dichiarata o caricata.
 
 ```text
 (1)          cellula costante
@@ -78,19 +79,19 @@ Una cellula si crea con le quadre sul nome e, nelle parentesi, lo schema. Lo sch
 
 La forma inline definisce le funzioni nel dettaglio. Ogni area sta tra graffe. Il nome dell'area sta prima dei due punti. Le istruzioni dell'area sono separate dal punto e virgola. Le aree di questo schema sono `Dream`, `Fitness` e `Kernel`.
 
-Il cuore è un'area della cellula, come `Dream` e `Fitness`. Identifica i legami in input e i legami in output. La sinapsi è il legame che dice a quale altra cellula questa è collegata. L'ordinatore definisce quel collegamento. In inizializzazione il collegamento si concretizza nei legami tra le cellule.
+Gli **Entanglement** sono i legami tra cellule. Lo stesso legame è **Output** per la cellula che invia lo stimolo e **Input** per quella che lo riceve. La sinapsi indica l’altra cellula del collegamento.
 
-Se il cuore non è definito dentro la cellula, l'ordinatore lo definisce in creazione. Un intervallo scrive i legami interni in sequenza e i due legami esterni: input aperto sul primo posto, output aperto sull'ultimo. Un posto solo scrive quei due legami esterni su quella cellula. `n` da solo scrive, su ogni cellula, un legame di input aperto. Lo stimolo inviato all'etichetta arriva su quel lato aperto. Dopo la creazione lo stimolo segue i legami.
+L’ordinatore inizializza gli Entanglement durante la creazione del tessuto. Un intervallo scrive i legami interni in sequenza e i due legami esterni: input aperto sul primo posto, output aperto sull'ultimo. Un posto solo scrive quei due legami esterni su quella cellula. `n` da solo scrive, su ogni cellula, un legame di input aperto. Lo stimolo inviato all'etichetta arriva su quel lato aperto. Dopo la creazione lo stimolo segue i legami.
 
 Un'istruzione non è la cellula che la contiene. Le istruzioni sono mattoncini, e possono essere modificate per fare cose diverse.
 
-`SOUND` è una primitiva. Scritta nel `Kernel`, modula la frequenza. La frequenza è in hertz. La cellula, quando suona una frequenza, continua a suonarla. Non si spegne da sola. In `examples/brilla.cell` il La è 440 e il Do è il Do centrale: `SOUND 261.63` per il Do, `SOUND 440` per il La.
+`SOUND` nel Kernel del dispositivo `Audio` legge lo stimolo in ingresso. Un numero modula la frequenza della voce in hertz. `OFF` spegne quella voce.
 
-`CLOSE` chiude il suono precedente. Se il suono non viene chiuso, la nota resta finché un'altra frequenza la modula: è il legato.
+La voce mantiene la frequenza fino a un nuovo stimolo. Due frequenze successive sulla stessa voce suonano in legato. Una cellula come `Pausa` rilascia `OUTPUT = OFF` per interrompere il suono.
 
 `DELAY` è una primitiva. Si scrive nel codice del `Kernel`. Il tempo è in millisecondi: è la lettura di ora. Non è una pausa dopo l'esecuzione. Lavora sul rilascio dello stimolo: trattiene lo stimolo per quel tempo, e quella attesa è la durata. Durante l'attesa la frequenza che sta suonando continua. Il compilatore non copia `DELAY` sull'oggetto come pausa.
 
-`WRITE` è una primitiva. Si scrive nel `Kernel`. Per ora scrive a video la stringa che arriva dallo stimolo. In `examples/hello-cell.cell` la cellula `Video` è quella specializzata a stampare i caratteri.
+`WRITE` è una primitiva. Si scrive nel `Kernel`. Per ora scrive a video la stringa che arriva dallo stimolo.
 
 `SCRIVI DREAM` è una primitiva. Si scrive nel `Kernel` e scrive direttamente nel `Dream`. Senza un valore, legge il numero tenuto in memoria, lo rilascia e scrive al suo posto il successivo. Con un valore, scrive quel valore come output dello stimolo. In `examples/contatore.cell` la memoria parte da `0 = 0`.
 
@@ -99,21 +100,124 @@ Il `Dream` è la memoria interna della cellula. Oltre a ciò che il `Kernel` ci 
 ## Etichetta
 
 ```text
-[nome](ordinatore) = cellule
+[etichetta](ordinatori) = (1)..(n) cellule
 ```
 
-Le quadre tengono il nome. L'ordinatore, mentre le cellule si creano, descrive i legami. Senza ordinatore i segnali non hanno un ordine. Dopo la creazione lo stimolo segue i legami.
+Le parentesi quadre a sinistra assegnano il nome al tessuto. Dopo il primo `=` si elencano le cellule che lo compongono. Nello schema, `(1)..(n)` indica i posti dal primo all’ultimo del gruppo. Nel sorgente ogni posto è scritto con la forma della cellula che lo occupa.
+
+Gli ordinatori tra parentesi dopo l’etichetta descrivono i legami tra quei posti durante la creazione del tessuto. La posizione di una cellula nell’elenco e il percorso dello stimolo sono due informazioni distinte. Per esempio, `1..n` collega i posti in sequenza e `n` li attiva in parallelo. Una volta creati i legami, lo stimolo segue quei legami.
+
+```text
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+```
+
+Qui `(1..n)` è l’ordinatore del tessuto e `(RasterizeText)` occupa un posto nella sua composizione. Le tonde sul nome chiedono il file della cellula. Per occupare lo stesso posto con una definizione già dichiarata si scrive `[RasterizeText]`.
 
 `1..n-1=n` è l'ordinatore di un'operazione in cui la sequenza decide il risultato, come la sottrazione umana. La somma resta `(n-1=n)`.
 
 ```text
-[STRINGAHELLO](1..n) = ('h') = ('e') = ('l') = ('l') = ('o') =
+[Testo] = ('Hello')
 ```
 
-`1..n` è la sequenzialità di quel tessuto. `('Hello')` è quello stesso tessuto, scritto senza elencare i caratteri. `stringaHello` rilascia uno stimolo coordinato i cui byte sono `'Hello'`.
+`[Testo] = ('Hello')` è la forma implicita della composizione per una stringa nominata. Dichiara un tessuto con il nome `Testo`. L’invio `= [Testo]` stimola quel tessuto. L’espansione è `[Testo](1..n)=('H'),('e'),('l'),('l'),('o')`, dove `1..n` ordina i simboli. Ogni occorrenza anonima della forma implicita `('Hello')` crea un tessuto anonimo con la stessa sequenza. Il compilatore gli assegna un identificatore interno progressivo, mostrato come `[1]`, `[2]` e così via nel debugger. Le virgole qui elencano i posti del tessuto e l'ordinatore stabilisce il percorso dello stimolo. I due posti di `('l')` raggiungono la stessa cellula simbolo. Una riga `('Hello')` seguita più avanti da `=('Hello')` crea due tessuti. Il secondo riceve lo stimolo della riga di invio. Tutti e due rilasciano `Hello` quando sono stimolati.
 
-Gli ordinatori sono caratteristiche delle cellule e inizializzano i legami. Un legame sta nel cuore della cellula, può essere uno o più di uno, può essere definito dal codice o predefinito dall'ordinatore, e può mutare. Il cuore tiene distinti i legami in input e i legami in output. La sinapsi di un legame collegato è l'altra cellula. Un legame scollegato da un lato non ha cellula su quel lato.
+Una cellula può avere più Entanglement. I legami possono essere definiti dal codice o inizializzati dall’ordinatore e possono mutare. Un lato aperto dell’Entanglement è privo di cellula.
+
+## Tessuti dei dispositivi
+
+### Inizializzazione e librerie (bozza)
+
+Un file iniziale eseguibile dal compilatore crea i tessuti legati all'hardware. Per il monitor, `[MONITOR](n)` è la forma di esempio: `n` corrisponde al numero di pixel della risoluzione disponibile e il tessuto contiene una cellula per pixel. La risoluzione si determina all'inizializzazione.
+
+Una libreria può esporre `[MONITOR.TEXT]` come destinatario di uno stimolo testuale. La libreria trasforma il testo in aggiornamenti delle cellule del monitor. `[MONITOR](n)` e `[MONITOR.TEXT]` sono forme di progetto da definire. Restano aperti il formato del file iniziale, il modo in cui ottiene la risoluzione e la forma dello stimolo testuale.
+
+### Collegare Keyboard al video
+
+```text
+[KEYBOARD] = [VIDEO-TEXT]
+```
+
+La dichiarazione collega l’Output di `KEYBOARD` all’Input di `VIDEO-TEXT`. Per questi due nomi standard il bootstrap carica le definizioni di libreria quando mancano dal sorgente. Ogni pressione attraversa l’Entanglement come un singolo carattere. `VIDEO-TEXT` lo converte in pixel e li invia a `Video`.
+
+Una dichiarazione di collegamento può seguire l’invio iniziale. Il compilatore costruisce i legami prima dell’esecuzione. Uno stesso Input del tessuto può ricevere stimoli da più Output collegati. In questo esempio uno stimolo nullo avvia `HELLO`, mentre `KEYBOARD` è operativo e può emettere un carattere anche mentre un altro ramo è in attesa. `VIDEO-TEXT` elabora gli stimoli man mano che arrivano. Se `HELLO` ha già raggiunto `VIDEO-TEXT` al momento della pressione, viene visualizzato prima della lettera.
+
+```text
+[HELLO] = ('Hello')
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+= [HELLO] = [VIDEO-TEXT]
+[KEYBOARD] = [VIDEO-TEXT]
+```
+
+Se gli stimoli arrivano più rapidamente di quanto `VIDEO-TEXT` riesca a elaborarli, il tessuto può clonarsi per smaltire il carico, se ci sono risorse disponibili. Questa politica resta da implementare. Restano da definire la misura dell’accumulo, il limite dei cloni e la distribuzione degli stimoli tra i cloni.
+
+### Aggiunta e rimozione in coda
+
+```text
+[HELLO] = ('Hello')
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+= [HELLO] = [VIDEO-TEXT]
+[FilterChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = NULL;})
+[DeleteChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = NULL;})
+[KEYBOARD] = [FilterChar] =>+ [HELLO] = [VIDEO-TEXT]
+[KEYBOARD] = [DeleteChar] =>- [HELLO] = [VIDEO-TEXT]
+```
+
+Ogni pressione stimola entrambi i filtri. Nel Kernel `INPUT` indica il valore in ingresso, `SIGNAL` lo stimolo dell’attivazione corrente e `OUTPUT` il valore in uscita. In questi filtri `INPUT` e `SIGNAL` leggono il carattere appena ricevuto. `OUTPUT = NULL` ferma il ramo a valle del filtro. Il carattere prosegue se la condizione è falsa. Si può scrivere `? INPUT == BACKSPACE : OUTPUT = NULL` come forma compatta di `IF INPUT == BACKSPACE : OUTPUT = NULL`.
+
+`=>+` aggiunge lo stimolo in coda alla composizione della destinazione. `=>-` scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Backspace su un tessuto vuoto lascia invariata la composizione. La cellula scollegata resta disponibile per altri Entanglement o per un nuovo inserimento. Il recupero delle cellule rimaste inattive e prive di stimoli è un meccanismo separato da implementare nel runtime di Cell. Nell’esempio i caratteri diversi da Backspace passano per `FilterChar` e occupano un nuovo posto in `HELLO`. Backspace passa per `DeleteChar` e scollega il posto in coda. Si crea una cellula simbolo solo se manca, altrimenti il nuovo posto usa la cellula esistente. `HELLO` mantiene l’ordinatore `(1..n)` ereditato da `('Hello')`: il nuovo posto viene collegato all’ultimo e l’uscita passa al nuovo estremo. Dopo una modifica, `HELLO` rilascia la stringa aggiornata a `VIDEO-TEXT`. Il bootstrap esegue `=>+` e `=>-` sui tessuti sequenziali di simboli con ordinatore `(1..n)`. Le modifiche valgono per l’esecuzione corrente.
+
+### Tessuto di testo sopra Video
+
+```text
+[Video]( {Device: VIDEO;} )
+[RasterizeText]( {Kernel:
+READ INPUT text;
+ALLOC PIXELS frame;
+EACH symbol IN text;
+LOOKUP glyph BITMAP_FONT symbol;
+APPEND frame glyph;
+END EACH;
+OUTPUT = @frame;
+} )
+[RasterizeText] = [Video]
+[VIDEO-TEXT](1..n) = [RasterizeText] =
+= ('Hello') = [VIDEO-TEXT]
+```
+
+L’esempio [hello-cell.cell](examples/hello-cell.cell) dichiara il tessuto `HELLO` una volta e lo stimola per nome. La cellula `RasterizeText` è caricata dal file.
+
+```text
+[HELLO] = ('Hello')
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+= [HELLO] = [VIDEO-TEXT]
+```
+
+Il tessuto di simboli consegna al tessuto `VIDEO-TEXT` lo stimolo composto in sequenza. `RasterizeText` è una cellula di libreria. `READ INPUT` scrive lo stimolo in un registro e `ALLOC PIXELS` alloca un buffer. `EACH … IN …` e `END EACH` percorrono i simboli. `LOOKUP … BITMAP_FONT …` legge un glifo dalla tabella e `APPEND` lo scrive in coda al buffer. `OUTPUT = @frame` legge il buffer dal registro `frame`. L’Entanglement `[RasterizeText] = [Video]` porta la mappa di pixel a `Video`. Il bootstrap usa glifi bitmap per lettere latine di base, cifre e alcuni segni. Il glifo `?` rappresenta i caratteri fuori dal repertorio. Cell Studio mostra la mappa in corrispondenza del transito e della ricezione. La CLI mostra il testo associato al fotogramma. Il tessuto di pixel dimensionato sulla risoluzione del monitor resta nel progetto di inizializzazione.
+
+I nomi delle cellule e delle etichette possono contenere il trattino dopo il primo carattere. Dentro un ordinatore si possono mescolare riferimenti a file e a definizioni già disponibili, come `(KEYBOARD)[MostraTesto]`. La CLI cerca il file accanto al sorgente che lo richiama, poi in `devices/` e `library/`. Cell Studio usa le due librerie di progetto. `RasterizeText.cell` appartiene a `library/` e carica il dispositivo `Video` da `devices/`. Il file richiamato espone la definizione con lo stesso nome e può contenere altre cellule e tessuti.
+
+### Adattatori disponibili nel bootstrap
+
+Nel bootstrap un tessuto specializzato può essere rappresentato da una sola cellula. L’area `Device` dichiara il tipo di interfaccia del dispositivo. Il Kernel si può omettere per un adattatore che usa direttamente quell’interfaccia. Il nome tra parentesi quadre è scelto nel programma.
+
+```text
+[Video]( {Device: VIDEO;} )
+[Audio]( {Device: AUDIO;}{Kernel: SOUND;} )
+[Printer]( {Device: PRINTER;} )
+[KEYBOARD]( {Device: KEYBOARD;} )
+[Mouse]( {Device: MOUSE;} )
+[La]( {Kernel: OUTPUT = 440; DELAY 450;} )
+[Pausa]( {Kernel: OUTPUT = OFF; DELAY 450;} )
+[MELODIA](1..n) = [La][Pausa] =
+[MELODIA] = [Audio]
+```
+
+`VIDEO`, `AUDIO` e `PRINTER` ricevono stimoli. `KEYBOARD` e `MOUSE` si attivano quando il bootstrap consegna un evento del loro tipo. La cellula `[KEYBOARD]` conserva l’ultimo carattere premuto e lo emette come stimolo di uscita a ogni pressione, anche quando due pressioni consecutive producono lo stesso carattere. Nel simulatore, `--keyboard Ciao` rappresenta quattro pressioni distinte, nell’ordine `C`, `i`, `a`, `o`. Un input vuoto rappresenta l’assenza di pressioni. `OUTPUT` rilascia un valore attraverso gli Entanglement dichiarati fuori dal Kernel. `[Sorgente] = [Destinazione]` collega l’Output della sorgente alla destinazione senza aspettare la fine del Kernel. Se la sorgente è un tessuto, ricevono quel legame le cellule che lo compongono. `DELAY` trattiene la continuazione della catena, così la frequenza già ricevuta da `Audio` continua a suonare durante l’attesa.
+
+In `brilla.cell`, `[MELODIA] = [Audio]` e `[ACCOMPAGNAMENTO] = [Audio]` portano le frequenze a due voci della stessa cellula `Audio`. `BassoDo3` rilascia `130.81` e attende `1350` millisecondi. Il suo Kernel contiene soltanto la frequenza e l’attesa. La chiusura esplicita nella melodia avviene quando `Pausa` rilascia `OFF`.
+
+Il bootstrap mostra il video nel terminale, usa l'uscita audio di Windows e presenta la stampante come anteprima testuale. I flag `--keyboard` e `--mouse` consegnano stimoli testuali simulati, nell'ordine indicato, dopo l'eventuale stimolo iniziale del programma. Le forme precedenti `WRITE`, `SOUND` con operando e `CLOSE` restano leggibili per i programmi esistenti.
 
 ## Cosa compila oggi
 
-Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness`, `Kernel` e `Cuore`, lo stream, i canali di ingresso e di uscita e il genotipo. Le note non definiscono il cuore: l'ordinatore `(1..n)` crea i legami in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della cellula raggiunta esegue il suo codice. `SOUND` continua a suonare quella frequenza. `DELAY` trattiene il rilascio dello stimolo: è la durata. `CLOSE` chiude il suono precedente; se non c'è, la nota resta in legato finché un'altra frequenza la modula. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Non compila ancora l'ordinatore `(n-1=n)`.
+Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness` e `Kernel`, gli Entanglement, lo stream, i canali di ingresso e di uscita e il genotipo. Per le note l'ordinatore `(1..n)` crea gli Entanglement in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della nota rilascia la frequenza con `OUTPUT`. `Audio` la riceve attraverso l’Entanglement, mentre `DELAY` trattiene la continuazione della frase. La pausa invia `OFF` al tessuto audio. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Non compila ancora l'ordinatore `(n-1=n)`.

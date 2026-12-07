@@ -1,8 +1,11 @@
 import fs from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import path from "node:path";
-import { connect, createCell, noteDream, openDream, openThreads, releaseFixed, runLiving, stimulate } from "./cell.mjs";
-import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, isFitnessRule } from "./compile.mjs";
-import { parseOpcode } from "./opcode.mjs";
+import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT } from "./cell.mjs";
+import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, holderName, isFitnessRule } from "./compile.mjs";
+import { kernelSteps, readRegister } from "./kernel.mjs";
+import { encodePixels } from "./video.mjs";
+import { INPUT_DEVICES, OUTPUT_DEVICES, parseOpcode } from "./opcode.mjs";
 
 function referencedCells(cellText) {
   const names = [];
@@ -240,8 +243,8 @@ export function runPhase(cell, phase) {
   throw new CellError(`fase non ammessa: ${phase}`);
 }
 
-export function loadProgram(source, dir) {
-  const compiled = compileSource(source);
+export function loadProgram(source, dir, sourcePath) {
+  const compiled = compileSource(source, { sourcePath });
   const exists = compiled.every((cell) => fs.existsSync(path.join(dir, `${cell.name}.CEX`)));
   if (!exists) {
     fs.mkdirSync(dir, { recursive: true });
@@ -263,6 +266,7 @@ export function loadProgram(source, dir) {
       });
     }),
     compiled.entry ?? null,
+    compiled.routes ?? [],
   ));
   return {
     exists,
@@ -287,7 +291,7 @@ function persistCount(cells, dir) {
 }
 
 function togetherOf(cells) {
-  return cells.some((cell) => cell.order?.length && (cell.placeCells ?? []).some((place) => place.areas.Cuore.input.some((bond) => bond.open === "input" && bond.tissue === cell.name && bond.together)));
+  return cells.some((cell) => cell.order?.length && (cell.placeCells ?? []).some((place) => place.entanglements.input.some((bond) => bond.open === "input" && bond.tissue === cell.name && bond.together)));
 }
 
 export function activateProgram(source, dir) {
@@ -302,9 +306,156 @@ export function activateProgram(source, dir) {
   };
 }
 
-export async function runProgram(source, dir, execute) {
-  const loaded = loadProgram(source, dir);
-  const chain = await runLiving(loaded.cells, null, execute, loaded.entry);
+export async function runProgram(source, dir, execute, { events = [], instruction, output, trace, onLoad, onFailure, sourcePath } = {}) {
+  const loaded = loadProgram(source, dir, sourcePath);
+  const byName = new Map(loaded.cells.map((cell) => [cell.name, cell]));
+  onLoad?.(loaded);
+  const traceBond = trace && ((bond, stimulus) => trace({ kind: 'bond', bond, stimulus }));
+
+  async function deliver(cell, line, stimulus, senders = [], scope = line) {
+    trace?.({ kind: 'cell', cell, tissue: line, stimulus });
+    await execute?.(cell, line, stimulus);
+    const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
+    if (OUTPUT_DEVICES.has(cell.device) && !soundKernel) {
+      await output?.(cell, line, stimulus);
+    }
+    const memory = new Map();
+    let outgoing = stimulus;
+    let outputWritten = false;
+    const onStep = trace && ((step) => trace({ kind: "kernel", cell, tissue: line, step }));
+    for (const step of kernelSteps(cell.areas.Kernel, memory, stimulus, onStep)) {
+      if (step.function === "OUTPUT" || step.function === "CONDITION") {
+        onStep?.(step);
+        const tested = step.source === "OUTPUT" ? outgoing : stimulus;
+        if (step.function === "OUTPUT" || (tested === step.value) === (step.operator === "==")) {
+          const operand = step.output;
+          const value = operand.startsWith("@") ? readRegister(memory, operand.slice(1)) : operand;
+          outgoing = operand === "NULL" ? null : operand === "INPUT" || operand === "SIGNAL" ? stimulus
+            : value?.type === "pixel-buffer" ? encodePixels(value.tiles) : value;
+          outputWritten = true;
+          if (outgoing !== null) {
+            for (const bond of cell.entanglements.output) {
+              if (!bond.outputRoute || (bond.scope && bond.scope !== scope)) continue;
+              const path = [...senders, cell.name];
+              if (path.includes(bond.to?.name)) throw new CellError("ciclo OUTPUT: " + [...path, bond.to.name].join(" -> "));
+              await releaseOutput(bond, outgoing, (reached, channel, input, _senders, context) => deliver(reached, channel, input, path, context), traceBond, line);
+            }
+          }
+        }
+        continue;
+      }
+      if (soundKernel && step.function === "SOUND" && step.hz === undefined) {
+        onStep?.(step);
+        await output?.(cell, line, stimulus);
+        continue;
+      }
+      if (step.function !== "SEND") {
+        await instruction?.(step, line, stimulus);
+        continue;
+      }
+      const target = byName.get(step.target);
+      if (!target || INPUT_DEVICES.has(target.device) || OUTPUT_DEVICES.has(cell.device)) {
+        throw new CellError("destinazione SEND non valida: " + step.target);
+      }
+      const stored = step.value?.startsWith("@") ? readRegister(memory, step.value.slice(1)) : step.value ?? stimulus;
+      const value = stored?.type === "pixel-buffer" ? encodePixels(stored.tiles) : stored;
+      trace?.({ kind: 'send', cell, target, tissue: line, stimulus: value });
+      const sendPath = [...senders, cell.name];
+      if (sendPath.includes(target.name)) throw new CellError("ciclo SEND: " + [...sendPath, target.name].join(" -> "));
+      if (OUTPUT_DEVICES.has(target.device)) {
+        begin(target, value, false);
+        await deliver(target, line, value, sendPath);
+      } else {
+        await runStimulatedCell(target, value, (reached, channel, input, _senders, context) => deliver(reached, channel, input, sendPath, context), traceBond);
+      }
+    }
+    if (outputWritten && outgoing === null) return SUPPRESS_OUTPUT;
+    return { output: outgoing };
+  }
+
+  const inputs = loaded.cells.filter((cell) => INPUT_DEVICES.has(cell.device));
+  function devicesFor(type) {
+    const devices = inputs.filter((cell) => cell.device === type);
+    if (!devices.length) throw new CellError("dispositivo di ingresso sconosciuto: " + type);
+    return devices;
+  }
+
+  if (Array.isArray(events)) {
+    for (const { type } of events) devicesFor(type);
+  }
+
+  function transit(bond, stimulus) {
+    bond.stimulus = stimulus;
+    bond.waiting = false;
+    traceBond?.(bond, stimulus);
+  }
+
+  async function filterMutation(input, stimulus) {
+    const bond = input.mutation;
+    if (input === bond) return { bond, stimulus };
+    transit(input, stimulus);
+    const start = begin(input.to, stimulus, false);
+    start.input = input;
+    const output = await deliver(input.to, bond.tissue, stimulus);
+    return output === SUPPRESS_OUTPUT ? null : { bond, stimulus: output.output };
+  }
+
+  async function mutateTissue({ bond, stimulus }) {
+    transit(bond, stimulus);
+    let symbolCreated;
+    let changes;
+    if (bond.operation === "-") {
+      changes = removeLastSymbol(bond.to);
+      if (!changes) return;
+    } else {
+      if (typeof stimulus !== "string" || [...stimulus].length !== 1) throw new CellError("=>+ richiede uno stimolo simbolo");
+      const name = holderName("char", stimulus);
+      let symbol = byName.get(name);
+      if (!symbol) {
+        symbol = createCell({ name, symbol: stimulus, opcode: ["('" + stimulus + "')"] });
+        openThreads([symbol]);
+        byName.set(name, symbol);
+        loaded.cells.push(symbol);
+        symbolCreated = symbol;
+      }
+      changes = appendSymbol(bond.to, symbol, stimulus);
+    }
+    trace?.({ kind: "growth", operation: bond.operation, cell: bond.to, symbol: symbolCreated, stimulus, ...changes });
+    await runStimulatedCell(bond.to, null, deliver, traceBond);
+  }
+
+  async function receiveEvents() {
+    if (Array.isArray(events) && !events.length) return;
+    await setImmediate();
+    for await (const { type, value } of events) {
+      const devices = devicesFor(type);
+      const stimuli = type === "KEYBOARD" ? String(value ?? "") : [value];
+      for (const stimulus of stimuli) {
+        for (const cell of devices) {
+          if (type === "KEYBOARD") cell.lastKey = stimulus;
+          trace?.({ kind: "input", cell, stimulus });
+          await runInputDevice(cell, stimulus, deliver, traceBond);
+          const branches = cell.entanglements.output.filter((bond) => bond.mutation);
+          const mutations = await Promise.all(branches.map((bond) => filterMutation(bond, stimulus)));
+          for (const mutation of mutations) {
+            if (mutation) await mutateTissue(mutation);
+          }
+        }
+      }
+    }
+  }
+
+  function reportFailure(error) {
+    onFailure?.(error);
+    throw error;
+  }
+  const [startup, input] = await Promise.allSettled([
+    runLiving(loaded.cells, null, deliver, loaded.entry, traceBond).catch(reportFailure),
+    receiveEvents().catch(reportFailure),
+  ]);
+  if (startup.status === "rejected") throw startup.reason;
+  if (input.status === "rejected") throw input.reason;
+  const chain = startup.value;
   persistCount(loaded.cells, dir);
   return {
     ...loaded,

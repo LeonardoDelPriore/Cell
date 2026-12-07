@@ -1,0 +1,783 @@
+const get = (id) => document.getElementById(id);
+const source = get("source");
+const example = get("example");
+const graph = get("nodes");
+const stage = get("stage");
+const canvas = get("edges");
+const events = get("event-list");
+const tabs = get("inspector-tabs");
+const inspection = get("inspection");
+const slider = get("step");
+
+let fileName = "programma.cell";
+let result = { cells: [], links: [], timeline: [] };
+let cells = new Map();
+let visibleLinks = [];
+let graphRevision = -1;
+let positions = new Map();
+let rows = [];
+let cursor = 0;
+let selected = null;
+let tissue = "";
+let tab = "dream";
+let timer;
+let playing = false;
+let connection;
+let recording = false;
+let keyboardSession;
+let keyTail = Promise.resolve();
+let activeCurve;
+let motion;
+const dot = get("stimulus-dot");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let audioContext;
+let audioMode;
+let audioError = "";
+const voices = new Map();
+
+function element(tag, value, className) {
+  const item = document.createElement(tag);
+  if (value !== undefined) item.textContent = value;
+  if (className) item.className = className;
+  return item;
+}
+
+function control(value, action, className) {
+  const button = element("button", value, className);
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function status(message, error = false) {
+  const item = get("status");
+  item.textContent = message;
+  item.classList.toggle("error", error);
+}
+
+function valueOf(value) {
+  if (value?.type === "pixels") return value.width + " × " + value.height + " px · " + value.text;
+  if (value === "\b") return "Backspace";
+  if (value === undefined) return "—";
+  if (value === null) return "NULL";
+  if (value === "") return '""';
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+async function request(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error);
+  return data;
+}
+
+function updateInputs(preset) {
+  const numeric = /Line Input #1/.test(source.value);
+  const keyboard = /Device:\s*KEYBOARD|\(KEYBOARD\)|\[KEYBOARD\]\s*=/.test(source.value);
+  const mouse = /Device:\s*MOUSE|\(Mouse\)/.test(source.value);
+  get("numeric-label").hidden = !numeric;
+  get("keyboard-label").hidden = !keyboard;
+  get("mouse-label").hidden = !mouse;
+  get("inputs").hidden = !(numeric || keyboard || mouse);
+  if (preset) {
+    get("inputs").open = numeric || keyboard || mouse;
+    get("numeric").value = numeric ? "3, 4, 4, 4, 5" : "";
+    get("keyboard").value = "";
+    get("mouse").value = mouse ? "10,20" : "";
+  }
+}
+
+function openSource(name, text) {
+  endRun();
+  pause();
+  fileName = name;
+  source.value = text;
+  get("filename").textContent = name;
+  updateInputs(true);
+  setResult({ cells: [], links: [], timeline: [] });
+  status(name + " pronto");
+}
+
+async function openExample(name) {
+  const data = await request("/api/examples?name=" + encodeURIComponent(name));
+  openSource(name, data.source);
+}
+
+function endRun() {
+  if (audioMode === "live") silence();
+  connection?.abort();
+  connection = undefined;
+  recording = false;
+  keyboardSession = undefined;
+  get("live-controls").hidden = true;
+  renderTransport();
+}
+
+function receive(message) {
+  switch (message.type) {
+    case "graph":
+      setResult({ cells: message.cells, links: message.links, timeline: [] });
+      keyboardSession = message.keyboard;
+      if (keyboardSession) {
+        get("live-controls").hidden = false;
+        get("live-keyboard").focus({ preventScroll: true });
+        status("Tastiera attiva. Premi un tasto per inviare uno stimolo.");
+      }
+      break;
+    case "event":
+      appendEvent(message.event);
+      break;
+    case "result":
+      setResult(message.data);
+      scheduleTick();
+      break;
+    case "error":
+      throw Error(message.error);
+  }
+}
+
+async function run() {
+  endRun();
+  pause();
+  setResult({ cells: [], links: [], timeline: [] });
+  const session = new AbortController();
+  connection = session;
+  recording = true;
+  keyTail = Promise.resolve();
+  status("Esecuzione in corso…");
+  play();
+  try {
+    const deviceEvents = [
+      { type: "KEYBOARD", value: get("keyboard").value, hidden: get("keyboard-label").hidden },
+      { type: "MOUSE", value: get("mouse").value, hidden: get("mouse-label").hidden },
+    ].filter((event) => !event.hidden && event.value !== "");
+    const inputs = get("numeric-label").hidden ? [] : get("numeric").value.split(",").map((value) => value.trim()).filter(Boolean);
+    const response = await fetch("/api/studio/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: session.signal,
+      body: JSON.stringify({ source: source.value, inputs, events: deviceEvents }),
+    });
+    if (!response.ok) throw Error((await response.json()).error);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done || connection !== session) break;
+      pending += chunk.value;
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) if (line) receive(JSON.parse(line));
+    }
+    if (connection === session) status(rows.length ? "Esecuzione completata." : "Esecuzione completata senza stimoli.");
+  } catch (error) {
+    if (connection === session && !session.signal.aborted) {
+      pause();
+      status(error.message, true);
+    }
+  } finally {
+    if (connection === session) {
+      endRun();
+      scheduleTick();
+    }
+  }
+}
+
+function sendKey(key) {
+  const session = keyboardSession;
+  if (!session) return;
+  keyTail = keyTail.then(async () => {
+    if (keyboardSession !== session) return;
+    await request("/api/studio/key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session, key }),
+    });
+  }).catch((error) => {
+    if (keyboardSession === session) status(error.message, true);
+  });
+}
+
+function eventTitle(event) {
+  switch (event.kind) {
+    case "bond": return (event.from ?? "Esterno") + " → " + (event.to ?? "Esterno") + (event.stimulus?.type === "pixels" ? " · Pixel" : "");
+    case "send": return event.from + " → " + event.to + (event.stimulus?.type === "pixels" ? " · Pixel" : " · SEND");
+    case "growth": return event.to + (event.operation === "-" ? " · rimozione in coda" : " · aggiunta in coda");
+    case "kernel": return event.to + " · " + event.detail;
+    case "cell": return event.to + (event.detail ? " · " + event.detail : "");
+    case "input": return "Ingresso · " + event.to;
+    case "output": return "Uscita · " + event.detail;
+    case "delay": return "Attesa · " + event.detail;
+    default: return event.kind;
+  }
+}
+
+function setResult(data) {
+  result = data;
+  graphRevision = -2;
+  tissue = "";
+  selected = data.timeline.find((event) => data.cells.some((cell) => cell.name === event.to))?.to ?? data.cells[0]?.name ?? null;
+  slider.max = data.timeline.length;
+  rows = data.timeline.map(eventRow);
+  events.replaceChildren(...rows);
+  events.scrollTop = 0;
+  seek(0);
+}
+
+function eventRow(event, index) {
+  const row = control(undefined, () => {
+    pause();
+    seek(index + 1, true);
+  }, "event");
+  row.append(element("span", String(index + 1).padStart(2, "0"), "event-index"),
+    element("strong", eventTitle(event)), element("span", valueOf(event.stimulus) + (event.kind === "delay" ? " ms" : ""), "event-data"));
+  row.title = eventTitle(event) + " · " + valueOf(event.stimulus);
+  return row;
+}
+
+function appendEvent(event) {
+  if (playing && audioMode === "live") sound(event);
+  const row = eventRow(event, rows.length);
+  result.timeline.push(event);
+  rows.push(row);
+  events.append(row);
+  slider.max = rows.length;
+  renderTransport();
+  scheduleTick();
+}
+
+function restoreGraph() {
+  const history = result.timeline.slice(0, cursor);
+  const revision = history.findLastIndex((event) => event.kind === "growth");
+  if (revision === graphRevision) return;
+  graphRevision = revision;
+  cells = new Map(result.cells.map((cell) => [cell.name, cell]));
+  const links = new Map(result.links.slice(0, result.initialLinkCount).map((link) => [link.id, link]));
+  for (const event of history) {
+    if (event.kind !== "growth") continue;
+    cells.set(event.state.name, event.state);
+    if (event.symbol) cells.set(event.symbol.name, event.symbol);
+    for (const id of event.removed) links.delete(id);
+    for (const link of event.added) links.set(link.id, link);
+  }
+  visibleLinks = [...links.values()];
+  if (selected && !cells.has(selected)) selected = tissue || result.cells[0]?.name || null;
+  get("empty").hidden = cells.size > 0;
+  get("counts").textContent = cells.size ? cells.size + " cellule · " + visibleLinks.length + " legami" : "";
+  renderGraph();
+}
+
+function selectCell(cell) {
+  selected = cell.name;
+  if (cell.symbols) tab = "kernel";
+  refresh(false);
+}
+
+function graphItem(cell, parents = []) {
+  const name = cell.name;
+  const isTissue = Boolean(cell.ordering);
+  const title = control(undefined, () => selectCell(cell), isTissue ? "layer-title" : "node");
+  title.title = name;
+  title.append(element("strong", isTissue ? "[" + name + "]" : name),
+    element("small", isTissue ? cell.ordering + " · " + cell.places.length + " posti" : cell.device ?? "Cellula"));
+  if (!positions.has(name)) positions.set(name, []);
+  positions.get(name).push({ anchor: title, parents });
+
+  if (!isTissue || parents.includes(name)) return title;
+  const layer = element("section", undefined, "tissue-layer");
+  layer.setAttribute("aria-label", "Tessuto " + name);
+  const contents = element("div", undefined, "layer-members");
+  const nextParents = [...parents, name];
+  for (const member of new Set(cell.places)) {
+    if (cells.has(member)) contents.append(graphItem(cells.get(member), nextParents));
+  }
+  layer.append(title, contents);
+  return layer;
+}
+
+function renderGraph() {
+  const ordered = [...cells.values()].filter((cell) => cell.ordering);
+  const options = [["", "Tutti"], ...ordered.map((cell) => [cell.name, "[" + cell.name + "]"])];
+  const tissues = get("tissues");
+  tissues.replaceChildren(...(cells.size ? options.map(([name, text]) => {
+    const button = control(text, () => {
+      tissue = name;
+      if (name) {
+        selected = name;
+        if (cells.get(name)?.symbols) tab = "kernel";
+      }
+      renderGraph();
+      refresh(false);
+    });
+    button.setAttribute("aria-pressed", String(tissue === name));
+    return button;
+  }) : []));
+
+  positions = new Map();
+  const owner = cells.get(tissue);
+  if (!owner) {
+    const members = new Set(ordered.flatMap((cell) => cell.places));
+    const roots = [...cells.values()].filter((cell) => !members.has(cell.name));
+    graph.replaceChildren(...roots.map((cell) => graphItem(cell)));
+    return;
+  }
+
+  graph.replaceChildren(graphItem(owner));
+  const members = new Set(positions.keys());
+  const peers = new Set();
+  for (const { from, to } of visibleLinks) {
+    if (members.has(from) && !members.has(to)) peers.add(to);
+    if (members.has(to) && !members.has(from)) peers.add(from);
+  }
+  const adjacent = [...peers].filter((name) => cells.has(name));
+  if (adjacent.length) {
+    const group = element("section", undefined, "adjacent-layer");
+    group.setAttribute("aria-label", "Estremi esterni");
+    const contents = element("div", undefined, "layer-members");
+    contents.append(...adjacent.map((name) => {
+      const cell = cells.get(name);
+      const button = control(name, () => selectCell(cell), "node boundary-node");
+      positions.set(name, [{ anchor: button, parents: [] }]);
+      return button;
+    }));
+    group.append(element("h3", "Estremi esterni"), contents);
+    graph.append(group);
+  }
+}
+
+function anchorFor(locations, link) {
+  if (!locations?.length) return null;
+  return locations.find(({ parents }) => parents.at(-1) === link.tissue)
+    ?? locations.find(({ parents }) => parents.includes(link.tissue))
+    ?? locations[0];
+}
+
+function currentEvent() {
+  return result.timeline[cursor - 1];
+}
+
+function point(rectangle, base) {
+  return { x: rectangle.left - base.left + rectangle.width / 2, y: rectangle.top - base.top + rectangle.height / 2,
+    w: rectangle.width, h: rectangle.height };
+}
+
+function draw() {
+  activeCurve = undefined;
+  const bounds = stage.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(bounds.width * ratio);
+  canvas.height = Math.round(bounds.height * ratio);
+  canvas.style.width = bounds.width + "px";
+  canvas.style.height = bounds.height + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  const points = new Map([...positions].map(([name, locations]) => [name, locations.map(({ anchor, parents }) => ({ parents, point: point(anchor.getBoundingClientRect(), bounds) }))]));
+  const active = currentEvent()?.link;
+  const visible = visibleLinks.filter((link) => (!link.from || points.has(link.from)) && (!link.to || points.has(link.to)));
+  for (const link of visible.sort((a, b) => Number(a.id === active) - Number(b.id === active))) {
+    const a = anchorFor(points.get(link.from), link)?.point;
+    const b = anchorFor(points.get(link.to), link)?.point;
+    if (!a && !b) continue;
+    const start = a ? { x: a.x, y: a.y + a.h / 2 } : { x: b.x, y: Math.max(2, b.y - b.h / 2 - 20) };
+    const end = b ? { x: b.x, y: b.y - b.h / 2 - 3 } : { x: a.x, y: a.y + a.h / 2 + 20 };
+    const isActive = link.id === active;
+    const same = a && b && a.y === b.y;
+    if (same) {
+      start.x += a.w / 4;
+      end.x -= b.w / 4;
+      end.y = b.y + b.h / 2 + 4;
+    }
+    const bend = same ? end.y + 22 : (start.y + end.y) / 2;
+    if (isActive) activeCurve = { start, end, bend };
+    ctx.strokeStyle = ctx.fillStyle = isActive ? "#f5ca7a" : "#64798e";
+    ctx.lineWidth = isActive ? 2.8 : 1.15;
+    ctx.setLineDash(link.label === "SEND" ? [4, 3] : []);
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y);
+    ctx.bezierCurveTo(start.x, bend, end.x, bend, end.x, end.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const direction = end.y > bend ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(end.x, end.y);
+    ctx.lineTo(end.x - 3.6, end.y - direction * 6);
+    ctx.lineTo(end.x + 3.6, end.y - direction * 6);
+    ctx.fill();
+  }
+}
+
+function makeTable(headers, values) {
+  const wrapper = element("div", undefined, "data-scroll");
+  const table = element("table");
+  const head = table.createTHead().insertRow();
+  for (const header of headers) head.append(element("th", header));
+  const tbody = table.createTBody();
+  for (const row of values) {
+    const tr = tbody.insertRow();
+    for (const value of row) {
+      const td = tr.insertCell();
+      td.textContent = valueOf(value);
+      td.title = td.textContent;
+    }
+  }
+  wrapper.append(table);
+  return wrapper;
+}
+
+function latestState(name) {
+  for (let index = cursor - 1; index >= 0; index -= 1) {
+    const state = result.timeline[index].state;
+    if (state?.name === name) return state;
+  }
+  return cells.get(name);
+}
+
+function renderInspector() {
+  const cell = latestState(selected);
+  get("cell-name").textContent = cell?.name ?? "Nessuna cellula selezionata";
+  get("cell-meta").textContent = cell ? [
+    cell.ordering ? "Tessuto · " + cell.ordering : cell.device ?? "Cellula",
+    cell.starts + " attivazioni",
+    cell.lastKey !== undefined ? "Ultimo carattere " + JSON.stringify(cell.lastKey) : cell.stimulus !== undefined ? "Stimolo " + valueOf(cell.stimulus) : "",
+    cell.cached ? "Risposta dal Dream" : "",
+  ].filter(Boolean).join(" · ") : "";
+  for (const button of tabs.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
+  inspection.replaceChildren();
+  if (!cell) return;
+  const message = (text) => inspection.append(element("p", text, "empty-detail"));
+  if (tab === "dream") {
+    if (!cell.dream.length) return message("Nessuna riga nel Dream a questo passo.");
+    inspection.append(makeTable(["Input", "Output", "ms", "Freq.", "Stato"], cell.dream.map((row) => [
+      row.input, row.output, row.tempo, row.frequenza, row.memoria ? "Memoria" : row.fissato ? "Fissato" : row.peso ?? "Appreso",
+    ])));
+  } else if (tab === "kernel") {
+    if (!cell.kernel.length) return message("Kernel vuoto.");
+    if (cell.symbols) {
+      const symbolCode = cell.symbols.map((symbol) => "('" + symbol + "')").join(",");
+      inspection.append(element("pre", "[" + cell.name + "](1..n)=" + symbolCode));
+      const sequence = element("ol", undefined, "symbol-sequence");
+      for (const [index, symbol] of cell.symbols.entries()) {
+        const item = element("li");
+        const button = control("('" + symbol + "')", () => {
+          selected = cell.places[index];
+          refresh(false);
+        });
+        button.title = "Posizione " + (index + 1);
+        item.append(button);
+        sequence.append(item);
+      }
+      inspection.append(sequence);
+      return;
+    }
+    inspection.append(element("pre", cell.kernel.map((line, index) => String(index + 1).padStart(2, " ") + "  " + line).join("\n")));
+  } else if (tab === "fitness") {
+    if (!cell.fitness) return message("Fitness assente.");
+    for (const [phase, instructions] of Object.entries(cell.fitness)) {
+      inspection.append(element("div", phase, "inspection-title"), element("pre", instructions.join("\n") || "Nessuna istruzione"));
+    }
+    const decision = result.timeline.slice(0, cursor).findLast((event) => event.to === cell.name && event.members);
+    if (decision) inspection.append(element("p", decision.detail), element("p", "Tessuto: " + decision.members.join(", ")));
+  } else {
+    const links = visibleLinks.filter((link) => link.from === cell.name || link.to === cell.name || link.tissue === cell.name);
+    if (!links.length) return message("Nessun legame.");
+    const input = links.filter((link) => link.to === cell.name || (!link.from && link.tissue === cell.name));
+    const output = links.filter((link) => link.from === cell.name || (!link.to && link.tissue === cell.name));
+    const tissueLinks = links.filter((link) => !input.includes(link) && !output.includes(link));
+    for (const [label, group] of [["Input", input], ["Output", output], ["Legami del tessuto", tissueLinks]]) {
+      if (!group.length) continue;
+      inspection.append(element("div", label, "inspection-title"));
+      for (const link of group) {
+        const last = result.timeline.slice(0, cursor).findLastIndex((event) => event.link === link.id);
+        const button = control((link.from ?? "Esterno") + " → " + (link.to ?? "Esterno"), () => {
+          pause();
+          seek(last + 1);
+        }, "bond");
+        button.append(element("small", link.label + " · " + (last < 0 ? "Nessun transito" : valueOf(result.timeline[last].stimulus))));
+        button.disabled = last < 0;
+        inspection.append(button);
+      }
+    }
+  }
+}
+
+function renderPixels() {
+  const event = currentEvent();
+  const lastVideo = result.timeline.slice(0, cursor).findLast((item) => item.kind === "output" && item.stimulus?.type === "pixels");
+  const frame = event?.stimulus?.type === "pixels" ? event.stimulus : lastVideo?.stimulus ?? latestState(selected)?.stimulus;
+  const figure = get("pixel-preview");
+  figure.hidden = frame?.type !== "pixels";
+  if (figure.hidden) return;
+  const screen = get("pixel-screen");
+  get("pixel-caption").textContent = valueOf(frame);
+  const scale = Math.max(1, Math.min(7, Math.floor(250 / frame.width)));
+  screen.width = frame.width * scale;
+  screen.height = frame.height * scale;
+  const context = screen.getContext("2d");
+  context.fillStyle = "#18241f";
+  context.fillRect(0, 0, screen.width, screen.height);
+  context.fillStyle = "#92ecb4";
+  for (const [y, row] of frame.rows.entries()) {
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x] === "1") context.fillRect(x * scale, y * scale, scale, scale);
+    }
+  }
+}
+
+function refresh(scroll) {
+  const event = currentEvent();
+  const activeTissue = visibleLinks.find((link) => link.id === event?.link)?.tissue ?? event?.tissue;
+  for (const [name, locations] of positions) {
+    for (const { anchor, parents } of locations) {
+      const active = name === activeTissue || ((event?.to === name || event?.from === name) && (!activeTissue || parents.includes(activeTissue) || locations.length === 1));
+      anchor.classList.toggle("active", active);
+      anchor.setAttribute("aria-pressed", String(selected === name));
+    }
+  }
+  renderTransport();
+  const row = rows[cursor - 1];
+  if (scroll && row) {
+    const view = events.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.bottom > view.bottom) events.scrollTop += item.bottom - view.bottom;
+    else if (item.top < view.top) events.scrollTop -= view.top - item.top;
+  }
+  renderInspector();
+  renderPixels();
+  draw();
+}
+
+function seek(index, follow = false) {
+  stopMotion();
+  rows[cursor - 1]?.removeAttribute("aria-current");
+  cursor = Math.max(0, Math.min(index, rows.length));
+  rows[cursor - 1]?.setAttribute("aria-current", "true");
+  if (follow && currentEvent()?.to) selected = currentEvent().to;
+  restoreGraph();
+  refresh(follow);
+}
+
+function renderAudioStatus() {
+  get("audio-status").textContent = audioError || (voices.size && audioContext?.state === "running"
+    ? voices.size + (voices.size === 1 ? " voce attiva" : " voci attive") : "");
+}
+
+function silence() {
+  for (const voice of voices.values()) {
+    voice.oscillator.stop();
+    voice.oscillator.disconnect();
+    voice.gain.disconnect();
+  }
+  voices.clear();
+  renderAudioStatus();
+}
+
+function restoreVoices() {
+  if (!playing || !get("sound").checked) return;
+  const previous = audioMode === "live" ? result.timeline : result.timeline.slice(0, cursor);
+  const current = new Map();
+  for (const event of previous) {
+    if (event.kind === "output" && event.detail.startsWith("AUDIO")) current.set(event.detail, event);
+  }
+  for (const event of current.values()) sound(event);
+}
+
+async function enableAudio() {
+  if (!get("sound").checked) return;
+  audioError = "";
+  try {
+    const Context = window.AudioContext ?? window.webkitAudioContext;
+    if (!Context) throw Error("Audio Web non disponibile.");
+    audioContext ??= new Context();
+    await audioContext.resume();
+    restoreVoices();
+  } catch {
+    audioError = "Audio non disponibile nel browser.";
+  }
+  renderAudioStatus();
+}
+
+function sound(event) {
+  if (!get("sound").checked || !audioContext || event.kind !== "output" || !event.detail.startsWith("AUDIO")) return;
+  const key = event.detail;
+  if (event.stimulus === "OFF") {
+    const voice = voices.get(key);
+    if (voice) {
+      voice.oscillator.stop();
+      voice.oscillator.disconnect();
+      voice.gain.disconnect();
+      voices.delete(key);
+    }
+    renderAudioStatus();
+    return;
+  }
+  const hz = Number(event.stimulus);
+  if (!Number.isFinite(hz) || hz <= 0) return;
+  if (!voices.has(key)) {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    gain.gain.value = 0.045;
+    oscillator.connect(gain).connect(audioContext.destination);
+    oscillator.start();
+    voices.set(key, { oscillator, gain });
+  }
+  voices.get(key).oscillator.frequency.setValueAtTime(hz, audioContext.currentTime);
+  renderAudioStatus();
+}
+
+function renderTransport() {
+  slider.value = cursor;
+  slider.disabled = !rows.length;
+  get("position").textContent = cursor + " / " + rows.length;
+  get("back").disabled = !cursor;
+  get("next").disabled = cursor >= rows.length;
+  get("play").disabled = playing || (!rows.length && !recording);
+  get("play").textContent = !recording && cursor === rows.length && rows.length ? "Riproduci" : "Riprendi";
+  get("pause").disabled = !playing;
+  get("end").disabled = !recording;
+}
+
+function stopMotion() {
+  motion?.cancel();
+  motion = undefined;
+  dot.hidden = true;
+}
+
+function moveStimulus(duration) {
+  if (!activeCurve || reducedMotion.matches) return;
+  const { start, end, bend } = activeCurve;
+  const frames = Array.from({ length: 11 }, (_, i) => {
+    const t = i / 10;
+    const u = 1 - t;
+    const x = (u ** 3 + 3 * u ** 2 * t) * start.x + (3 * u * t ** 2 + t ** 3) * end.x;
+    const y = u ** 3 * start.y + (3 * u ** 2 * t + 3 * u * t ** 2) * bend + t ** 3 * end.y;
+    return { transform: "translate(" + x + "px," + y + "px)" };
+  });
+  dot.hidden = false;
+  motion = dot.animate(frames, { duration, fill: "forwards" });
+}
+
+function pause() {
+  playing = false;
+  clearTimeout(timer);
+  timer = undefined;
+  stopMotion();
+  silence();
+  renderTransport();
+}
+
+function scheduleTick(delay = 0) {
+  if (!playing || timer !== undefined) return;
+  if (cursor >= rows.length) {
+    if (!recording) pause();
+    return;
+  }
+  timer = setTimeout(() => {
+    timer = undefined;
+    seek(cursor + 1, true);
+    const event = currentEvent();
+    if (audioMode === "trace") sound(event);
+    const duration = event.link !== undefined ? 200 : event.kind === "output" ? 140 : 32;
+    moveStimulus(duration);
+    scheduleTick(duration);
+  }, delay);
+}
+
+function play() {
+  if (playing) return;
+  if (!recording && cursor === rows.length) seek(0);
+  if (!recording && !rows.length) return;
+  audioMode = recording ? "live" : "trace";
+  playing = true;
+  enableAudio();
+  renderTransport();
+  scheduleTick();
+}
+
+example.addEventListener("change", () => {
+  if (example.value) openExample(example.value).catch((error) => status(error.message, true));
+});
+get("file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    openSource(file.name, await file.text());
+    example.value = "";
+  } catch (error) {
+    status(error.message, true);
+  } finally {
+    event.target.value = "";
+  }
+});
+get("save").addEventListener("click", () => {
+  const url = URL.createObjectURL(new Blob([source.value], { type: "text/plain;charset=utf-8" }));
+  const link = element("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+source.addEventListener("input", () => {
+  updateInputs(false);
+  status("Sorgente modificato. Esegui per aggiornare la traccia.");
+});
+source.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !get("run").disabled) {
+    event.preventDefault();
+    run();
+  }
+});
+get("run").addEventListener("click", run);
+get("play").addEventListener("click", play);
+get("pause").addEventListener("click", pause);
+get("end").addEventListener("click", () => {
+  endRun();
+  pause();
+  status("Esecuzione terminata. La traccia resta disponibile.");
+});
+const liveKeyboard = get("live-keyboard");
+liveKeyboard.addEventListener("input", (event) => {
+  if (event.isComposing) return;
+  for (const character of liveKeyboard.value) sendKey(character);
+  liveKeyboard.value = "";
+});
+document.addEventListener("keydown", (event) => {
+  if (!keyboardSession || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || (event.key !== "Backspace" && [...event.key].length !== 1)) return;
+  if (event.target !== liveKeyboard && event.target.closest?.("input,textarea,select,[contenteditable]")) return;
+  if (event.key === " " && event.target.closest?.("button")) return;
+  event.preventDefault();
+  sendKey(event.key === "Backspace" ? "\b" : event.key);
+});
+get("sound").addEventListener("change", () => {
+  if (get("sound").checked && playing) enableAudio();
+  else {
+    audioError = "";
+    silence();
+  }
+});
+get("back").addEventListener("click", () => { pause(); seek(cursor - 1, true); });
+get("next").addEventListener("click", () => { pause(); seek(cursor + 1, true); });
+slider.addEventListener("input", () => { pause(); seek(Number(slider.value), true); });
+tabs.addEventListener("click", (event) => {
+  if (event.target.dataset.tab) {
+    tab = event.target.dataset.tab;
+    renderInspector();
+  }
+});
+new ResizeObserver(draw).observe(stage);
+
+setResult(result);
+try {
+  const files = await request("/api/examples");
+  const custom = element("option", "File locale");
+  custom.value = "";
+  example.append(custom);
+  for (const name of files) example.append(element("option", name));
+  if (files.length) {
+    example.value = files.includes("hello-cell.cell") ? "hello-cell.cell" : files[0];
+    await openExample(example.value);
+  } else {
+    status("Nessun esempio disponibile.");
+  }
+} catch (error) {
+  status(error.message, true);
+}

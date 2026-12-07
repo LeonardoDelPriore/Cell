@@ -178,14 +178,44 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, Number(ms)));
 }
 
-async function executeCell(cell, line, stimulus) {
-  for (const instruction of cell.areas.Kernel) {
-    if (instruction.function === "SOUND") await voice.command(`F ${line} ${instruction.hz}`);
-    else if (instruction.function === "CLOSE") await voice.command(`C ${line}`);
-    else if (instruction.function === "DELAY") await wait(instruction.time);
-    else if (instruction.function === "SCRIVI DREAM") continue;
-    else if (instruction.function === "WRITE") process.stdout.write(`${stimulus ?? ""}\n`);
+async function audio(command) {
+  voice ??= openVoice();
+  await voice.command(command);
+}
+
+async function executeInstruction(instruction, line, stimulus) {
+  if (instruction.function === "SOUND") await audio(`F ${line} ${instruction.hz}`);
+  else if (instruction.function === "CLOSE") await audio(`C ${line}`);
+  else if (instruction.function === "DELAY") await wait(instruction.time);
+  else if (instruction.function === "WRITE") process.stdout.write(`${stimulus ?? ""}\n`);
+}
+
+async function outputDevice(cell, line, stimulus) {
+  if (cell.device === "VIDEO") process.stdout.write(`${stimulus?.type === "pixels" ? stimulus.text : stimulus ?? ""}\n`);
+  if (cell.device === "PRINTER") process.stdout.write(`PRINTER ${stimulus ?? ""}\n`);
+  if (cell.device === "AUDIO") {
+    const channel = `${cell.name}:${line}`;
+    if (stimulus === "OFF") await audio(`C ${channel}`);
+    else {
+      const hz = Number(stimulus);
+      if (!Number.isFinite(hz) || hz <= 0) throw new CellError("frequenza AUDIO non valida");
+      await audio(`F ${channel} ${hz}`);
+    }
   }
+}
+
+function deviceEvents(args) {
+  const types = new Map([["--keyboard", "KEYBOARD"], ["--mouse", "MOUSE"]]);
+  const events = [];
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index];
+    const value = args[index + 1];
+    if (value === undefined) throw new CellError("manca il valore per " + flag);
+    if (flag === "--out") continue;
+    if (!types.has(flag)) throw new CellError("opzione sconosciuta: " + flag);
+    events.push({ type: types.get(flag), value });
+  }
+  return events;
 }
 
 function argValues(args, flag) {
@@ -202,7 +232,7 @@ try {
   if (command === "compile") {
     if (!file) fail(new CellError("manca il sorgente"));
     const outDir = argValues(rest, "--out")[0] ?? "build";
-    const cells = compileSource(fs.readFileSync(file, "utf8"));
+    const cells = compileSource(fs.readFileSync(file, "utf8"), { sourcePath: file });
     fs.mkdirSync(outDir, { recursive: true });
     for (const cell of cells) {
       const files = filesFor(cell);
@@ -216,9 +246,13 @@ try {
     if (file.endsWith(".cell")) {
       const outDir = argValues(rest, "--out")[0] ?? "build";
       const source = fs.readFileSync(file, "utf8");
-      voice = source.includes("SOUND") ? openVoice() : null;
       try {
-        const result = await runProgram(source, outDir, executeCell);
+        const result = await runProgram(source, outDir, undefined, {
+          sourcePath: file,
+          instruction: executeInstruction,
+          output: outputDevice,
+          events: deviceEvents(rest),
+        });
         process.stdout.write(`${formatLiving(result)}\n`);
       } finally {
         voice?.close();

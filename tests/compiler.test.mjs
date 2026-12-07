@@ -15,12 +15,12 @@ test("il contatore scrive il conto nel dream e la tabella tiene tempo e frequenz
   const files = filesFor(cell);
   assert.equal(cell.name, "cellContatore");
   assert.equal(files["cellContatore.CELL"], "");
-  assert.match(files["cellContatore.CEX"], /SCRIVI DREAM\nWRITE\n/);
+  assert.match(files["cellContatore.CEX"], /SCRIVI DREAM\nOUTPUT = SIGNAL\n/);
   assert.match(files["cellContatore.CBK"], /0 = 0/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "contatore-"));
   const written = [];
   const first = await runProgram(source, dir, async (item, _line, stimulus) => {
-    if (item.areas.Kernel.some((instruction) => instruction.function === "WRITE")) written.push(stimulus);
+    if (item.device === "VIDEO") written.push(stimulus.text);
   });
   const memory = first.cells[0].areas.Dream.find((row) => row.memoria);
   const table = first.cells[0].areas.Dream.find((row) => !row.memoria);
@@ -102,16 +102,35 @@ test("('Hello') è la stringa e ogni simbolo è una cellula", async () => {
   const cells = compileSource(source);
   const cell = cells[0];
   const files = filesFor(cell);
-  assert.equal(cell.name, "cellulaHello");
-  assert.match(files["cellulaHello.CELL"], /input cellulaCarattereH/);
-  assert.match(files["cellulaHello.CEX"], /\(1\.\.n\)/);
-  assert.match(files["cellulaHello.CBK"], /CEX/);
+  assert.equal(cell.name, "HELLO");
+  assert.match(files["HELLO.CELL"], /input cellulaCarattere_H/);
+  assert.deepEqual(cell.opcode, ["(1..n)", "=('H')", "=('e')", "=('l')", "=('l')", "=('o')"]);
+  const explicit = source.replace("[HELLO] = ('Hello')", "[HELLO](1..n)=('H'),('e'),('l'),('l'),('o')");
+  assert.deepEqual(compileSource(explicit), cells);
+  const mixed = compileSource("[Messaggio] = ('Ab,c=é')\n('Ab,c=é')\n= [Messaggio],('Ab,c=é')");
+  assert.deepEqual(mixed.entry, [["Messaggio", "2"]]);
+  assert.deepEqual(mixed.slice(0, 3).map((item) => item.name), ["Messaggio", "1", "2"]);
+  assert.deepEqual(mixed[0].opcode, mixed[2].opcode);
+  assert.deepEqual(cells.entry, [["HELLO"], ["VIDEO-TEXT"]]);
+  assert.deepEqual(cells.filter((item) => item.opcode.some((line) => line === "=('H')")).map((item) => item.name), ["HELLO"]);
+  const anonymousSource = source.replace("[HELLO] = ('Hello')", "('Hello')").replace("= [HELLO]", "= ('Hello')")
+    .replace(/^\[KEYBOARD\].*=>.*$/gm, "");
+  const anonymous = compileSource(anonymousSource);
+  assert.deepEqual(anonymous.entry, [["2"], ["VIDEO-TEXT"]]);
+  assert.deepEqual(anonymous.find((item) => item.name === "1").opcode, cell.opcode);
+  assert.deepEqual(anonymous.find((item) => item.name === "2").opcode, cell.opcode);
+  assert.equal(anonymous.some((item) => item.name === "HELLO"), false);
+  const inline = compileSource("= ('Hello'),('Hello'),('H,i=')");
+  assert.deepEqual(inline.entry, [["1", "2", "3"]]);
+  assert.deepEqual(inline[2].opcode, ["(1..n)", "=('H')", "=(',')", "=('i')", "=('=')"]);
+  assert.ok(inline.some((item) => item.name === "cellulaCarattere_H"));
+  assert.match(files["HELLO.CBK"], /CEX/);
   assert.deepEqual(
-    runCell(files["cellulaHello.CELL"], files["cellulaHello.CEX"], [], cells.map((item) => item.name)),
+    runCell(files["HELLO.CELL"], files["HELLO.CEX"], [], cells.map((item) => item.name)),
     ["Hello"],
   );
   for (const symbol of ["H", "e", "l", "o"]) {
-    const leaf = cells.find((item) => item.name === `cellulaCarattere${symbol}`);
+    const leaf = cells.find((item) => item.name === `cellulaCarattere${symbol === "H" ? "_H" : symbol}`);
     assert.ok(leaf);
     assert.equal(filesFor(leaf)[`${leaf.name}.CEX`], `('${symbol}')\n`);
   }
@@ -120,14 +139,26 @@ test("('Hello') è la stringa e ogni simbolo è una cellula", async () => {
   const video = run.cells.find((item) => item.name === "Video");
   const last = run.cells.find((item) => item.name === "cellulaCarattereo");
   assert.deepEqual(run.chain, ["H", "e", "l", "l", "o"]);
-  assert.equal(video.areas.Kernel[0].function, "WRITE");
-  assert.equal(video.areas.Cuore.input[0].from, last);
-  assert.equal(video.areas.Cuore.input[0].to, video);
+  const tissue = run.cells.find((item) => item.name === "HELLO");
+  assert.equal(tissue.placeCells.length, 5);
+  assert.equal(tissue.placeCells[2], tissue.placeCells[3]);
+  assert.equal(video.device, "VIDEO");
+  const raster = run.cells.find((item) => item.name === "RasterizeText");
+  assert.equal(raster.entanglements.input.find((bond) => bond.from === last).to, raster);
   const written = [];
+  const steps = [];
   await runProgram(source, fs.mkdtempSync(path.join(os.tmpdir(), "hello-run-")), async (cell, _line, stimulus) => {
-    if (cell.areas.Kernel.some((instruction) => instruction.function === "WRITE")) written.push(stimulus);
-  });
+    if (cell.device === "VIDEO") {
+      assert.equal(stimulus.type, "pixels");
+      assert.equal(stimulus.width, 29);
+      assert.equal(stimulus.height, 8);
+      assert.equal(stimulus.rows[0], ["10001", "00000", "01100", "01100", "00000"].join("0"));
+      written.push(stimulus.text);
+    }
+  }, { trace: (event) => { if (event.kind === "kernel") steps.push(event.step.function); } });
   assert.deepEqual(written, ["Hello"]);
+  assert.equal(steps.filter((step) => step === "APPEND").length, 5);
+  assert.deepEqual(filesFor(cells.find((item) => item.name === "Video"))["Video.CEX"], "");
   assert.equal(cells.filter((item) => item.name === "cellulaCaratterel").length, 1);
   assert.throws(
     () => compileSource("[STRINGAHELLO] = ('h') = ('e') ="),
@@ -209,12 +240,16 @@ test("brilla crea le note e poi la catena ordinata", () => {
   const cells = compileSource(source);
   assert.deepEqual(
     cells.map((cell) => cell.name),
-    ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO"],
+    ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO", "Audio"],
   );
-  assert.equal(filesFor(cells[0])["Do.CEX"], "SOUND 261.63\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "SOUND 440\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "SOUND 493.88\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "CLOSE\nDELAY 450\n");
+  assert.equal(filesFor(cells[0])["Do.CEX"], "OUTPUT = 261.63\nDELAY 450\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "OUTPUT = 440\nDELAY 450\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "OUTPUT = 493.88\nDELAY 450\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "OUTPUT = OFF\nDELAY 450\n");
+  assert.deepEqual(cells.find((cell) => cell.name === "Audio").opcode, ["SOUND"]);
+  assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["OUTPUT = 130.81", "DELAY 1350"]);
+  assert.equal(cells.some((cell) => cell.opcode.some((line) => line.startsWith("SEND "))), false);
+  assert.throws(() => compileSource("[a]( {Kernel: SOUND;} )"), /richiede un dispositivo AUDIO/);
   const melody = cells.find((cell) => cell.name === "MELODIA");
   assert.equal(melody.opcode[0], "(1..n)");
   assert.equal(melody.opcode.length, 24);
@@ -223,7 +258,7 @@ test("brilla crea le note e poi la catena ordinata", () => {
   assert.match(filesFor(melody)["MELODIA.CELL"], /input Do/);
   assert.equal(filesFor(melody)["MELODIA.CELL"].includes("input Si"), false);
   assert.throws(
-    () => compileSource("[MELODIA](1..n) = (Do) ="),
+    () => compileSource("[MELODIA](1..n) = [Do] ="),
     /cellula non creata/,
   );
 });
@@ -233,7 +268,7 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
   const first = activateProgram(source, dir);
   assert.equal(first.exists, false);
-  assert.deepEqual(first.created, ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO"]);
+  assert.deepEqual(first.created, ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO", "Audio"]);
   assert.equal(first.chain.length, 25);
   assert.equal(first.chain[0], "261.63");
   assert.equal(first.chain.includes("0"), false);
@@ -242,32 +277,32 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   const note = first.cells.find((cell) => cell.name === "Do");
   const melody = first.cells.find((cell) => cell.name === "MELODIA");
   const silent = first.cells.find((cell) => cell.name === "Si");
-  assert.deepEqual(Object.keys(note.areas), ["Dream", "Fitness", "Kernel", "Cuore"]);
+  assert.deepEqual(Object.keys(note.areas), ["Dream", "Fitness", "Kernel"]);
   assert.deepEqual(note.areas.Kernel, [
-    { function: "SOUND", hz: "261.63" },
+    { function: "OUTPUT", output: "261.63" },
     { function: "DELAY", time: "450" },
   ]);
   assert.deepEqual(note.areas.Dream, []);
   assert.equal(note.areas.Fitness, null);
-  assert.equal(note.areas.Cuore.defined, false);
-  assert.equal(note.areas.Cuore.output.length, 3);
-  assert.equal(note.areas.Cuore.output[0].synapse, "1..n");
-  assert.equal(note.areas.Cuore.output[0].from, note);
-  assert.equal(note.areas.Cuore.output[0].to, note);
-  assert.equal(note.areas.Cuore.input[0].open, "input");
-  assert.equal(note.areas.Cuore.input[0].from, null);
-  assert.equal(note.areas.Cuore.input[0].to, note);
-  assert.equal(note.areas.Cuore.input[1], note.areas.Cuore.output[0]);
-  assert.equal(note.areas.Cuore.output[1].to.name, "Sol");
-  assert.equal(note.thread.starts[0].input, note.areas.Cuore.input[0]);
+  assert.equal(note.entanglements.defined, false);
+  assert.equal(note.entanglements.output.length, 4);
+  assert.equal(note.entanglements.output[0].synapse, "1..n");
+  assert.equal(note.entanglements.output[0].from, note);
+  assert.equal(note.entanglements.output[0].to, note);
+  assert.equal(note.entanglements.input[0].open, "input");
+  assert.equal(note.entanglements.input[0].from, null);
+  assert.equal(note.entanglements.input[0].to, note);
+  assert.equal(note.entanglements.input[1], note.entanglements.output[0]);
+  assert.equal(note.entanglements.output[1].to.name, "Sol");
+  assert.equal(note.thread.starts[0].input, note.entanglements.input[0]);
   assert.equal(note.thread.starts[1].input.order, 1);
-  assert.equal(melody.areas.Cuore.input.length, 0);
-  assert.equal(melody.areas.Cuore.output.length, 0);
-  assert.equal(note.areas.Cuore.input[0].waiting, false);
+  assert.equal(melody.entanglements.input.length, 0);
+  assert.equal(melody.entanglements.output.length, 0);
+  assert.equal(note.entanglements.input[0].waiting, false);
   const rest = first.cells.find((cell) => cell.name === "Pausa");
-  assert.equal(rest.areas.Cuore.output.some((bond) => bond.open === "output" && bond.to === null), true);
-  assert.equal(silent.areas.Cuore.input.length, 0);
-  assert.equal(silent.areas.Cuore.output.length, 0);
+  assert.equal(rest.entanglements.output.some((bond) => bond.open === "output" && bond.to === null), true);
+  assert.equal(silent.entanglements.input.length, 0);
+  assert.equal(silent.entanglements.output.length, 0);
   assert.equal(melody.input.includes("Si"), false);
   assert.equal(note.thread.starts.length, 3);
   assert.equal(silent.thread.starts.length, 0);
@@ -284,10 +319,10 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   assert.deepEqual(second.created, []);
   const living = second.cells.find((cell) => cell.name === "Do");
   assert.deepEqual(living.areas.Kernel, [{ function: "SOUND", hz: "1" }]);
-  assert.equal(living.areas.Cuore.output[0].to, living);
-  assert.equal(second.cells.find((cell) => cell.name === "MELODIA").areas.Cuore.output.length, 0);
-  assert.equal(living.areas.Cuore.input[0].open, "input");
-  assert.equal(living.areas.Cuore.input[0].from, null);
+  assert.equal(living.entanglements.output[0].to, living);
+  assert.equal(second.cells.find((cell) => cell.name === "MELODIA").entanglements.output.length, 0);
+  assert.equal(living.entanglements.input[0].open, "input");
+  assert.equal(living.entanglements.input[0].from, null);
   assert.equal(second.chain[0], "1");
   assert.equal(second.chain[1], "1");
   assert.match(formatLiving(second), /^NULL\n1\n1\n/);
@@ -296,7 +331,7 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
 function programma(ordinatore) {
   const names = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"];
   const defs = names.map((name, index) => `[${name}]( {Kernel: SOUND ${index + 1};} )`).join("\n");
-  const chain = names.map((name) => `(${name})`).join("");
+  const chain = names.map((name) => `[${name}]`).join("");
   return `${defs}\n[catena](${ordinatore}) = ${chain} =\n`;
 }
 
@@ -305,18 +340,18 @@ test("4..7 crea i legami interni e gli esterni di input e output", () => {
   const result = activateProgram(programma("4..7"), dir);
   assert.deepEqual(result.chain, ["4", "5", "6", "7"]);
   const cells = Object.fromEntries(result.cells.map((cell) => [cell.name, cell]));
-  const openIn = cells.c4.areas.Cuore.input.find((bond) => bond.open === "input");
-  const openOut = cells.c7.areas.Cuore.output.find((bond) => bond.open === "output");
+  const openIn = cells.c4.entanglements.input.find((bond) => bond.open === "input");
+  const openOut = cells.c7.entanglements.output.find((bond) => bond.open === "output");
   assert.equal(openIn.from, null);
   assert.equal(openIn.to, cells.c4);
   assert.equal(openOut.from, cells.c7);
   assert.equal(openOut.to, null);
   assert.equal(openOut.waiting, false);
-  assert.equal(cells.c4.areas.Cuore.output[0].to, cells.c5);
-  assert.equal(cells.c5.areas.Cuore.output[0].to, cells.c6);
-  assert.equal(cells.c6.areas.Cuore.output[0].to, cells.c7);
-  assert.equal(cells.c1.areas.Cuore.input.length, 0);
-  assert.equal(cells.c8.areas.Cuore.output.length, 0);
+  assert.equal(cells.c4.entanglements.output[0].to, cells.c5);
+  assert.equal(cells.c5.entanglements.output[0].to, cells.c6);
+  assert.equal(cells.c6.entanglements.output[0].to, cells.c7);
+  assert.equal(cells.c1.entanglements.input.length, 0);
+  assert.equal(cells.c8.entanglements.output.length, 0);
 });
 
 test("6..n-1 e n-4 scelgono i posti contati dalla fine", () => {
@@ -324,14 +359,14 @@ test("6..n-1 e n-4 scelgono i posti contati dalla fine", () => {
   const span = activateProgram(programma("6..n-1"), dir);
   assert.deepEqual(span.chain, ["6", "7"]);
   const byName = Object.fromEntries(span.cells.map((cell) => [cell.name, cell]));
-  assert.equal(byName.c6.areas.Cuore.input.some((bond) => bond.open === "input" && bond.from === null), true);
-  assert.equal(byName.c7.areas.Cuore.output.some((bond) => bond.open === "output" && bond.to === null), true);
-  assert.equal(byName.c6.areas.Cuore.output[0].to, byName.c7);
+  assert.equal(byName.c6.entanglements.input.some((bond) => bond.open === "input" && bond.from === null), true);
+  assert.equal(byName.c7.entanglements.output.some((bond) => bond.open === "output" && bond.to === null), true);
+  assert.equal(byName.c6.entanglements.output[0].to, byName.c7);
   const one = activateProgram(programma("n-4"), fs.mkdtempSync(path.join(os.tmpdir(), "uno-")));
   assert.deepEqual(one.chain, ["4"]);
   const cell = one.cells.find((item) => item.name === "c4");
-  const inward = cell.areas.Cuore.input.find((bond) => bond.open === "input");
-  const outward = cell.areas.Cuore.output.find((bond) => bond.open === "output");
+  const inward = cell.entanglements.input.find((bond) => bond.open === "input");
+  const outward = cell.entanglements.output.find((bond) => bond.open === "output");
   assert.equal(inward.from, null);
   assert.equal(inward.continues, outward);
   assert.equal(outward.to, null);
@@ -347,8 +382,8 @@ test("un legame di output scollegato da un lato lascia uscire lo stimolo", () =>
   tissue.places = ["a"];
   connect([cell, tissue]);
   const outward = { synapse: "1..n", from: cell, to: null, open: "output", tissue: "seq", waiting: true, continues: null };
-  cell.areas.Cuore.output.push(outward);
-  cell.areas.Cuore.input[0].continues = outward;
+  cell.entanglements.output.push(outward);
+  cell.entanglements.input[0].continues = outward;
   assert.deepEqual(propagate(tissue, null), ["1"]);
   assert.equal(outward.stimulus, null);
   assert.equal(outward.waiting, false);
@@ -372,7 +407,7 @@ test("lo stimolo propaga in parallelo quando l'ordinatore è n", () => {
 test("con solo n le cellule ricevono lo stimolo insieme", () => {
   const source = `[a]( {Kernel: SOUND 1; DELAY 450;} )
 [b]( {Kernel: SOUND 2; DELAY 450;} )
-[insieme](n) = (a)(b) =
+[insieme](n) = [a][b] =
 `;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "insieme-"));
   const result = activateProgram(source, dir);
@@ -384,7 +419,7 @@ test("con solo n le cellule ricevono lo stimolo insieme", () => {
   assert.equal(performanceMs(result.order, false), 900);
   assert.equal(left.thread.starts.length, 1);
   assert.equal(right.thread.starts.length, 1);
-  assert.equal(left.areas.Cuore.output.some((bond) => bond.synapse === "n" && bond.to === right), true);
+  assert.equal(left.entanglements.output.some((bond) => bond.synapse === "n" && bond.to === right), true);
 });
 
 test("le cellule sono thread aperti insieme e una pausa nel codice non ferma le altre", () => {
@@ -404,8 +439,8 @@ test("le cellule sono thread aperti insieme e una pausa nel codice non ferma le 
 
 const dueLinee = `[a]( {Kernel: SOUND 1; DELAY 40;} )
 [b]( {Kernel: SOUND 2; DELAY 40;} )
-[Prima](1..n) = (a) =
-[Dopo](1..n) = (b) =
+[Prima](1..n) = [a] =
+[Dopo](1..n) = [b] =
 `;
 
 async function segna(source) {
@@ -430,8 +465,8 @@ test("= [Prima],[Dopo] lascia aperti i legami", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "virgola-"));
   const result = activateProgram(`${dueLinee}= [Prima],[Dopo]\n`, dir);
   const second = result.cells.find((cell) => cell.name === "b");
-  assert.equal(second.areas.Cuore.input[0].from, null);
-  assert.equal(second.areas.Cuore.input[0].open, "input");
+  assert.equal(second.entanglements.input[0].from, null);
+  assert.equal(second.entanglements.input[0].open, "input");
 });
 
 test("= [Prima] = [Dopo] lega gli input aperti di Dopo agli output aperti di Prima", async () => {
@@ -440,12 +475,12 @@ test("= [Prima] = [Dopo] lega gli input aperti di Dopo agli output aperti di Pri
   const result = activateProgram(source, dir);
   const first = result.cells.find((cell) => cell.name === "a");
   const second = result.cells.find((cell) => cell.name === "b");
-  const link = second.areas.Cuore.input.find((bond) => bond.from === first && bond.to === second);
+  const link = second.entanglements.input.find((bond) => bond.from === first && bond.to === second);
   assert.ok(link);
   assert.equal(link.open, undefined);
-  assert.equal(first.areas.Cuore.output.includes(link), true);
-  assert.equal(second.areas.Cuore.input.some((bond) => bond.open === "input" && bond.from == null), false);
-  assert.equal(first.areas.Cuore.input.some((bond) => bond.open === "input" && bond.from == null), true);
+  assert.equal(first.entanglements.output.includes(link), true);
+  assert.equal(second.entanglements.input.some((bond) => bond.open === "input" && bond.from == null), false);
+  assert.equal(first.entanglements.input.some((bond) => bond.open === "input" && bond.from == null), true);
   assert.deepEqual(result.chain, ["1", "2"]);
   assert.deepEqual(await segna(source), ["in a", "out a", "in b", "out b"]);
   assert.throws(
@@ -464,4 +499,175 @@ test("compile scrive i tre file", () => {
   assert.equal(fs.existsSync(path.join(dir, "cellContatore.CEX")), true);
   assert.equal(fs.existsSync(path.join(dir, "cellContatore.CBK")), true);
   assert.equal(fs.existsSync(path.join(dir, "cellContatore.CELL")), true);
+});
+
+test("gli eventi dei dispositivi attraversano cellule e tessuti di uscita", async () => {
+  const source = fs.readFileSync(path.join(root, "examples", "dispositivi.cell"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dispositivi-"));
+  const outputs = [];
+  const output = (cell, _line, value) => outputs.push([cell.device, cell.device === "VIDEO" ? value.text : value]);
+  await runProgram(source, dir, undefined, { output });
+  assert.deepEqual(outputs, []);
+  const events = [{ type: "KEYBOARD", value: "aaé" }, { type: "MOUSE", value: "10,20" }];
+  const result = await runProgram(source, dir, undefined, { output, events });
+  assert.equal(result.exists, true);
+  assert.deepEqual(outputs, [
+    ["VIDEO", "a"], ["PRINTER", "a"],
+    ["VIDEO", "a"], ["PRINTER", "a"],
+    ["VIDEO", "é"], ["PRINTER", "é"],
+    ["VIDEO", "10,20"],
+  ]);
+  assert.equal(result.cells.find((cell) => cell.device === "KEYBOARD").lastKey, "é");
+  assert.throws(() => compileSource("(Mouse)\n" + source.replace("[MostraTesto] = [Printer]", "[MostraTesto] = [Mouse]")), /destinazione del collegamento non valida/);
+});
+
+test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
+  const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audio-"));
+  const events = [];
+  await runProgram(source, dir, undefined, {
+    output: (cell, channel, value) => events.push([cell.device, channel, value]),
+    instruction: (instruction, channel) => {
+      if (instruction.function === "DELAY") events.push(["DELAY", channel, instruction.time]);
+    },
+  });
+  assert.deepEqual(events.filter(([, channel]) => channel === "MELODIA").slice(0, 3),
+    [["AUDIO", "MELODIA", "261.63"], ["DELAY", "MELODIA", "450"], ["AUDIO", "MELODIA", "261.63"]]);
+  assert.deepEqual(events.filter(([device, channel, value]) => device === "AUDIO" && value === "OFF").map(([, channel]) => channel),
+    ["MELODIA", "MELODIA", "MELODIA"]);
+  assert.deepEqual(events.filter(([device, channel]) => device === "AUDIO" && channel === "ACCOMPAGNAMENTO").at(-1),
+    ["AUDIO", "ACCOMPAGNAMENTO", "130.81"]);
+});
+
+test("le parentesi quadre usano la dichiarazione e le tonde leggono il file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-modulo-"));
+  const sourcePath = path.join(dir, "Programma.cell");
+  const compile = (source) => compileSource(source, { sourcePath });
+  const local = "[Locale]( {Kernel: WRITE;} )\n";
+  assert.deepEqual(compile(local + "[TESSUTO](1..n) = [Locale] =")[1].opcode, ["(1..n)", "=(Locale)"]);
+  assert.throws(() => compile(local + "[TESSUTO](1..n) = (Locale) ="), /file Locale\.cell assente/);
+  assert.throws(() => compile("[TESSUTO](1..n) = [RasterizeText] ="), /cellula non creata: RasterizeText/);
+  fs.writeFileSync(path.join(dir, "Locale.cell"), local);
+  const external = compile("[TESSUTO](1..n) = (Locale)[Locale](Locale) =\n= [TESSUTO]");
+  assert.deepEqual(external.map((cell) => cell.name), ["Locale", "TESSUTO"]);
+  assert.deepEqual(external[1].opcode, ["(1..n)", "=(Locale)", "=(Locale)", "=(Locale)"]);
+  assert.throws(() => compile(local + "[TESSUTO](1..n) = (Locale) ="), /già dichiarata: Locale/);
+  fs.writeFileSync(path.join(dir, "Ciclo.cell"), "(Ciclo)\n");
+  assert.throws(() => compile("(Ciclo)"), /riferimento circolare/);
+  assert.deepEqual(compile("= (Locale)").entry, [["Locale"]]);
+});
+
+test("KEYBOARD si collega direttamente a VIDEO-TEXT e rilascia un simbolo per pressione", async () => {
+  const source = fs.readFileSync(path.join(root, "examples", "keyboard-video.cell"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keyboard-video-"));
+  const frames = [];
+  const output = (cell, _line, frame) => frames.push([cell.name, frame.text]);
+  await runProgram(source, dir, undefined, { output });
+  assert.deepEqual(frames, []);
+  const strokes = [];
+  const result = await runProgram(source, dir, undefined, {
+    events: [{ type: "KEYBOARD", value: "AAB" }],
+    output,
+    trace(event) {
+      if (event.kind === "bond" && event.bond.from?.name === "KEYBOARD") strokes.push(event.stimulus);
+    },
+  });
+  assert.deepEqual(strokes, ["A", "A", "B"]);
+  assert.deepEqual(frames, [["Video", "A"], ["Video", "A"], ["Video", "B"]]);
+  assert.equal(result.cells.find((cell) => cell.name === "KEYBOARD").lastKey, "B");
+});
+
+test("l'avvio e KEYBOARD condividono l'input di VIDEO-TEXT", async () => {
+  const hello = fs.readFileSync(path.join(root, "examples", "hello-cell.cell"), "utf8");
+  const source = hello.replace(/^\[KEYBOARD\].*=>.*$/gm, "").trimEnd() + "\n[KEYBOARD] = [VIDEO-TEXT]";
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hello-keyboard-"));
+  const frames = [];
+  const output = (_cell, _line, frame) => frames.push(frame.text);
+  await runProgram(source, dir, undefined, { output });
+  assert.deepEqual(frames, ["Hello"]);
+  frames.length = 0;
+  const result = await runProgram(source, dir, undefined, {
+    events: [{ type: "KEYBOARD", value: "AAB" }],
+    output,
+  });
+  assert.deepEqual(frames, ["Hello", "A", "A", "B"]);
+  const raster = result.cells.find((cell) => cell.name === "RasterizeText");
+  assert.deepEqual(raster.entanglements.input.map((bond) => bond.from.name), ["cellulaCarattereo", "KEYBOARD"]);
+});
+
+test("KEYBOARD propaga mentre il ramo iniziale è in attesa", { timeout: 2000 }, async () => {
+  const source = `
+[HELLO] = ('Hello')
+[Attesa]( {Kernel: DELAY 50;} )
+[AVVIO](1..n) = [Attesa] =
+[VIDEO-TEXT](1..n) = (RasterizeText) =
+= [HELLO] = [AVVIO] = [VIDEO-TEXT]
+[KEYBOARD] = [VIDEO-TEXT]
+`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-concorrente-"));
+  const frames = [];
+  let started;
+  let resume;
+  const startedWaiting = new Promise((resolve) => { started = resolve; });
+  const paused = new Promise((resolve) => { resume = resolve; });
+  async function* keyboard() {
+    await startedWaiting;
+    yield { type: "KEYBOARD", value: "B" };
+  }
+  await runProgram(source, dir, undefined, {
+    events: keyboard(),
+    async instruction(step) {
+      if (step.function === "DELAY") {
+        started();
+        await paused;
+      }
+    },
+    output(_cell, _line, frame) {
+      frames.push(frame.text);
+      if (frame.text === "B") resume();
+    },
+  });
+  assert.deepEqual(frames, ["B", "Hello"]);
+});
+
+test("=>+ estende il tessuto prima di inviarlo al video", async () => {
+  const source = fs.readFileSync(path.join(root, "examples", "hello-cell.cell"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hello-crescita-"));
+  const frames = [];
+  const changes = [];
+  const result = await runProgram(source, dir, undefined, {
+    events: [{ type: "KEYBOARD", value: "xlx'" }],
+    output: (_cell, _line, frame) => frames.push(frame.text),
+    trace(event) { if (event.kind === "growth") changes.push(event); },
+  });
+  assert.deepEqual(frames, ["Hello", "Hellox", "Helloxl", "Helloxlx", "Helloxlx'"]);
+  assert.deepEqual(changes.map((event) => event.symbol?.name ?? null), ["cellulaCaratterex", null, null, "cellulaCarattere39"]);
+  const hello = result.cells.find((cell) => cell.name === "HELLO");
+  assert.equal(hello.ordinatore, "1..n");
+  assert.equal(hello.placeCells.length, 9);
+  assert.equal(hello.placeCells[5], hello.placeCells[7]);
+  assert.equal(hello.placeCells[3], hello.placeCells[6]);
+});
+
+test("i due filtri ricevono ogni pressione e =>- scollega senza rimuovere cellule", async () => {
+  const hello = fs.readFileSync(path.join(root, "examples", "hello-cell.cell"), "utf8");
+  const source = hello.replace("IF INPUT != BACKSPACE", "? SIGNAL != BACKSPACE");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hello-elimina-"));
+  const frames = [];
+  const paths = [];
+  const mutations = [];
+  const result = await runProgram(source, dir, undefined, {
+    events: [{ type: "KEYBOARD", value: "x\b\b\b\b\b\b\bx" }],
+    output: (_cell, _line, frame) => frames.push(frame.text),
+    trace(event) {
+      if (event.kind === "bond" && event.bond.from?.name === "KEYBOARD") paths.push(event.bond.to.name);
+      if (event.kind === "growth") mutations.push([event.operation, event.symbol?.name]);
+    },
+  });
+  assert.deepEqual(frames, ["Hello", "Hellox", "Hello", "Hell", "Hel", "He", "H", "", "x"]);
+  assert.deepEqual(paths, Array.from({ length: 9 }, () => ["FilterChar", "DeleteChar"]).flat());
+  assert.deepEqual(mutations, [["+", "cellulaCaratterex"], ...Array.from({ length: 6 }, () => ["-", undefined]), ["+", undefined]]);
+  assert.equal(result.cells.find((cell) => cell.name === "cellulaCarattere_H").thread.running, true);
+  assert.equal(result.cells.find((cell) => cell.name === "cellulaCarattere_H").entanglements.output.length, 0);
+  assert.deepEqual(result.cells.find((cell) => cell.name === "HELLO").places, ["cellulaCaratterex"]);
 });

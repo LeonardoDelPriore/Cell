@@ -55,3 +55,7 @@
 - **Peer:** a runtime node that can communicate directly with other participating nodes.
 - **Checkpoint:** a portable snapshot sufficient to resume a supported cell at a defined point.
 - **Fencing:** a mechanism that prevents a former owner from continuing to modify state after ownership has moved.
+
+- **Tessuto di dispositivo:** tessuto specializzato che collega stimoli ed eventi dell'hardware. Video, audio e stampante ricevono stimoli. Tastiera e mouse li producono. Un file iniziale può crearlo in base alle caratteristiche del dispositivo. Il monitor è l'esempio di un tessuto con una cellula per pixel. Il bootstrap attuale usa adattatori a cellula singola. La sintassi è in `docs!syntax.md`.
+- **Clonazione dell'interfaccia audio:** clonazione della cellula che comunica con il driver per gestire voci sonore in parallelo.
+- **Campione sonoro nel Dream:** breve pattern di una nota generata, conservato dalla cellula audio per riutilizzarlo quando lo stimolo richiede lo stesso pattern.
