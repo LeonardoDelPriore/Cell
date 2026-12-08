@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { CellError, holderName } from "./compile.mjs";
 import { INPUT_DEVICES, ORDINATORE, parseOpcode } from "./opcode.mjs";
 
@@ -191,6 +192,19 @@ export function connect(cells, entry = null, routes = []) {
     wireSpan(cell, span.from, span.to);
   }
   const routeInputs = new Map(routes.filter((route) => !route.target).map(({ to }) => [to, openSide(byName.get(to), "input")]));
+  const repeating = new Set(routes.filter((route) => route.repeat).map((route) => route.from));
+  for (const name of repeating) {
+    const tissue = byName.get(name);
+    const [input] = openSide(tissue, "input");
+    const [output] = openSide(tissue, "output");
+    if (!input || !output) throw new CellError("legame di ritorno assente: " + name);
+    output.to = input.to;
+    output.feedback = true;
+    output.synapse = ".";
+    output.continues = input.continues;
+    delete output.open;
+    input.to.entanglements.input.push(output);
+  }
   settleEntry(cells, entry);
   for (const route of routes) {
     const device = byName.get(route.from);
@@ -536,7 +550,7 @@ export function begin(cell, stimulus, schedule = true) {
 function wakeFromInput(bond, stimulus, released, order) {
   bond.stimulus = stimulus;
   bond.waiting = false;
-  if (bond.to == null) return;
+  if (bond.to == null || bond.feedback) return;
   const start = begin(bond.to, stimulus);
   start.input = bond;
   for (const hz of start.released) {
@@ -617,9 +631,12 @@ export async function releaseOutput(bond, stimulus, execute, trace, channel) {
 }
 
 async function wakeLiving(first, stimulus, released, order, execute, trace, channel) {
-  const path = [];
-  for (let bond = first; bond; bond = bond.continues) path.push(bond);
-  for (const bond of path) {
+  for (let bond = first; bond; bond = bond.continues) {
+    if (bond.feedback) {
+      await setImmediate();
+      released.length = 0;
+      order.length = 0;
+    }
     bond.stimulus = stimulus;
     bond.waiting = false;
     trace?.(bond, stimulus);

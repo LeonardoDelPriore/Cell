@@ -24,14 +24,17 @@ let timer;
 let playing = false;
 let connection;
 let recording = false;
+let debugging = true;
+const liveVoices = new Map();
 let keyboardSession;
 let keyTail = Promise.resolve();
-let activeCurve;
-let motion;
-const dot = get("stimulus-dot");
+const activeCurves = new Map();
+const pulses = new Map();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let audioContext;
-let audioMode;
+let timedTrace = false;
+let clockOrigin;
+let endTime;
 let audioError = "";
 const voices = new Map();
 
@@ -94,6 +97,7 @@ function openSource(name, text) {
   source.value = text;
   get("filename").textContent = name;
   updateInputs(true);
+  setMode(true);
   setResult({ cells: [], links: [], timeline: [] });
   status(name + " pronto");
 }
@@ -104,7 +108,6 @@ async function openExample(name) {
 }
 
 function endRun() {
-  if (audioMode === "live") silence();
   connection?.abort();
   connection = undefined;
   recording = false;
@@ -113,10 +116,43 @@ function endRun() {
   renderTransport();
 }
 
+function setMode(debug) {
+  debugging = debug;
+  document.querySelector("main").classList.toggle("normal", !debug);
+  document.querySelector(".workspace").hidden = !debug;
+  document.querySelector(".inspector").hidden = !debug;
+  get("program-output").hidden = debug;
+  get("program-values").replaceChildren();
+  liveVoices.clear();
+  const keyboard = get("live-controls");
+  const preview = get("pixel-preview");
+  preview.hidden = true;
+  if (debug) {
+    get("graph-scroll").before(keyboard);
+    document.querySelector(".inspector").append(preview);
+  } else {
+    get("program-keyboard").append(keyboard);
+    get("program-display").append(preview);
+  }
+}
+
+function showOutput(event) {
+  if (event.detail.startsWith("AUDIO")) {
+    if (event.stimulus === "OFF") liveVoices.delete(event.detail);
+    else liveVoices.set(event.detail, event);
+    sound(event);
+  } else if (event.stimulus?.type === "pixels") {
+    paintPixels(event.stimulus);
+  } else {
+    get("program-values").append(element("li", event.detail + " · " + valueOf(event.stimulus)));
+  }
+}
+
 function receive(message) {
   switch (message.type) {
     case "graph":
       setResult({ cells: message.cells, links: message.links, timeline: [] });
+    case "ready":
       keyboardSession = message.keyboard;
       if (keyboardSession) {
         get("live-controls").hidden = false;
@@ -125,27 +161,36 @@ function receive(message) {
       }
       break;
     case "event":
-      appendEvent(message.event);
+      if (debugging) appendEvent(message.event);
+      else showOutput(message.event);
       break;
     case "result":
       setResult(message.data);
       scheduleTick();
+      break;
+    case "complete":
+      endTime = message.duration;
       break;
     case "error":
       throw Error(message.error);
   }
 }
 
-async function run() {
+async function run(debug) {
   endRun();
   pause();
+  setMode(debug);
   setResult({ cells: [], links: [], timeline: [] });
   const session = new AbortController();
   connection = session;
   recording = true;
   keyTail = Promise.resolve();
   status("Esecuzione in corso…");
-  play();
+  if (debug) play();
+  else {
+    renderTransport();
+    enableAudio();
+  }
   try {
     const deviceEvents = [
       { type: "KEYBOARD", value: get("keyboard").value, hidden: get("keyboard-label").hidden },
@@ -156,7 +201,7 @@ async function run() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: session.signal,
-      body: JSON.stringify({ source: source.value, inputs, events: deviceEvents }),
+      body: JSON.stringify({ source: source.value, inputs, events: deviceEvents, debug }),
     });
     if (!response.ok) throw Error((await response.json()).error);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -169,7 +214,7 @@ async function run() {
       pending = lines.pop();
       for (const line of lines) if (line) receive(JSON.parse(line));
     }
-    if (connection === session) status(rows.length ? "Esecuzione completata." : "Esecuzione completata senza stimoli.");
+    if (connection === session) status(!debug || rows.length ? "Esecuzione completata." : "Esecuzione completata senza stimoli.");
   } catch (error) {
     if (connection === session && !session.signal.aborted) {
       pause();
@@ -178,7 +223,8 @@ async function run() {
   } finally {
     if (connection === session) {
       endRun();
-      scheduleTick();
+      if (debug) scheduleTick();
+      else silence();
     }
   }
 }
@@ -214,6 +260,9 @@ function eventTitle(event) {
 
 function setResult(data) {
   result = data;
+  timedTrace = data.cells.some((cell) => cell.device === "AUDIO" || cell.kernel.some((line) => /^(?:SOUND|CLOSE)\b/.test(line)));
+  clockOrigin = undefined;
+  endTime = data.duration;
   graphRevision = -2;
   tissue = "";
   selected = data.timeline.find((event) => data.cells.some((cell) => cell.name === event.to))?.to ?? data.cells[0]?.name ?? null;
@@ -236,7 +285,6 @@ function eventRow(event, index) {
 }
 
 function appendEvent(event) {
-  if (playing && audioMode === "live") sound(event);
   const row = eventRow(event, rows.length);
   result.timeline.push(event);
   rows.push(row);
@@ -362,7 +410,7 @@ function point(rectangle, base) {
 }
 
 function draw() {
-  activeCurve = undefined;
+  activeCurves.clear();
   const bounds = stage.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.round(bounds.width * ratio);
@@ -372,15 +420,15 @@ function draw() {
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
   const points = new Map([...positions].map(([name, locations]) => [name, locations.map(({ anchor, parents }) => ({ parents, point: point(anchor.getBoundingClientRect(), bounds) }))]));
-  const active = currentEvent()?.link;
+  const active = new Set(pulses.size ? pulses.keys() : [currentEvent()?.link]);
   const visible = visibleLinks.filter((link) => (!link.from || points.has(link.from)) && (!link.to || points.has(link.to)));
-  for (const link of visible.sort((a, b) => Number(a.id === active) - Number(b.id === active))) {
+  for (const link of visible.sort((a, b) => Number(active.has(a.id)) - Number(active.has(b.id)))) {
     const a = anchorFor(points.get(link.from), link)?.point;
     const b = anchorFor(points.get(link.to), link)?.point;
     if (!a && !b) continue;
     const start = a ? { x: a.x, y: a.y + a.h / 2 } : { x: b.x, y: Math.max(2, b.y - b.h / 2 - 20) };
     const end = b ? { x: b.x, y: b.y - b.h / 2 - 3 } : { x: a.x, y: a.y + a.h / 2 + 20 };
-    const isActive = link.id === active;
+    const isActive = active.has(link.id);
     const same = a && b && a.y === b.y;
     if (same) {
       start.x += a.w / 4;
@@ -388,7 +436,7 @@ function draw() {
       end.y = b.y + b.h / 2 + 4;
     }
     const bend = same ? end.y + 22 : (start.y + end.y) / 2;
-    if (isActive) activeCurve = { start, end, bend };
+    if (isActive) activeCurves.set(link.id, { start, end, bend });
     ctx.strokeStyle = ctx.fillStyle = isActive ? "#f5ca7a" : "#64798e";
     ctx.lineWidth = isActive ? 2.8 : 1.15;
     ctx.setLineDash(link.label === "SEND" ? [4, 3] : []);
@@ -504,6 +552,10 @@ function renderPixels() {
   const event = currentEvent();
   const lastVideo = result.timeline.slice(0, cursor).findLast((item) => item.kind === "output" && item.stimulus?.type === "pixels");
   const frame = event?.stimulus?.type === "pixels" ? event.stimulus : lastVideo?.stimulus ?? latestState(selected)?.stimulus;
+  paintPixels(frame);
+}
+
+function paintPixels(frame) {
   const figure = get("pixel-preview");
   figure.hidden = frame?.type !== "pixels";
   if (figure.hidden) return;
@@ -546,8 +598,8 @@ function refresh(scroll) {
   draw();
 }
 
-function seek(index, follow = false) {
-  stopMotion();
+function seek(index, follow = false, preserveMotion = false) {
+  if (!preserveMotion) stopMotion();
   rows[cursor - 1]?.removeAttribute("aria-current");
   cursor = Math.max(0, Math.min(index, rows.length));
   rows[cursor - 1]?.setAttribute("aria-current", "true");
@@ -572,8 +624,13 @@ function silence() {
 }
 
 function restoreVoices() {
-  if (!playing || !get("sound").checked) return;
-  const previous = audioMode === "live" ? result.timeline : result.timeline.slice(0, cursor);
+  if (!get("sound").checked) return;
+  if (!debugging) {
+    if (recording) for (const event of liveVoices.values()) sound(event);
+    return;
+  }
+  if (!playing) return;
+  const previous = result.timeline.slice(0, cursor);
   const current = new Map();
   for (const event of previous) {
     if (event.kind === "output" && event.detail.startsWith("AUDIO")) current.set(event.detail, event);
@@ -637,14 +694,34 @@ function renderTransport() {
 }
 
 function stopMotion() {
-  motion?.cancel();
-  motion = undefined;
-  dot.hidden = true;
+  for (const { dot, timer } of pulses.values()) {
+    clearTimeout(timer);
+    dot?.remove();
+  }
+  pulses.clear();
 }
 
-function moveStimulus(duration) {
-  if (!activeCurve || reducedMotion.matches) return;
-  const { start, end, bend } = activeCurve;
+function moveStimuli(links, duration) {
+  for (const id of links) {
+    const previous = pulses.get(id);
+    clearTimeout(previous?.timer);
+    previous?.dot?.remove();
+    const timer = setTimeout(() => {
+      pulses.get(id)?.dot?.remove();
+      pulses.delete(id);
+      draw();
+    }, duration);
+    pulses.set(id, { timer });
+  }
+  draw();
+  if (reducedMotion.matches) return;
+  for (const id of links) {
+    const curve = activeCurves.get(id);
+    if (curve) pulses.get(id).dot = moveStimulus(curve, duration);
+  }
+}
+
+function moveStimulus({ start, end, bend }, duration) {
   const frames = Array.from({ length: 11 }, (_, i) => {
     const t = i / 10;
     const u = 1 - t;
@@ -652,8 +729,11 @@ function moveStimulus(duration) {
     const y = u ** 3 * start.y + (3 * u ** 2 * t + 3 * u * t ** 2) * bend + t ** 3 * end.y;
     return { transform: "translate(" + x + "px," + y + "px)" };
   });
-  dot.hidden = false;
-  motion = dot.animate(frames, { duration, fill: "forwards" });
+  const dot = element("span", undefined, "stimulus-dot");
+  dot.setAttribute("aria-hidden", "true");
+  stage.append(dot);
+  dot.animate(frames, { duration, fill: "forwards" });
+  return dot;
 }
 
 function pause() {
@@ -661,12 +741,14 @@ function pause() {
   clearTimeout(timer);
   timer = undefined;
   stopMotion();
+  draw();
   silence();
   renderTransport();
 }
 
 function scheduleTick(delay = 0) {
   if (!playing || timer !== undefined) return;
+  if (timedTrace) return scheduleTimedTick();
   if (cursor >= rows.length) {
     if (!recording) pause();
     return;
@@ -675,18 +757,52 @@ function scheduleTick(delay = 0) {
     timer = undefined;
     seek(cursor + 1, true);
     const event = currentEvent();
-    if (audioMode === "trace") sound(event);
+    sound(event);
     const duration = event.link !== undefined ? 200 : event.kind === "output" ? 140 : 32;
-    moveStimulus(duration);
+    if (event.link !== undefined) moveStimuli([event.link], duration);
     scheduleTick(duration);
   }, delay);
+}
+
+function scheduleTimedTick() {
+  const next = result.timeline[cursor];
+  if (!next && recording) return;
+  if (clockOrigin === undefined && next) {
+    const resumeAt = currentEvent()?.at ?? next.at;
+    clockOrigin = performance.now() - resumeAt + (recording && cursor === 0 ? 60 : 0);
+  }
+  if (!next) {
+    const remaining = endTime === undefined || clockOrigin === undefined ? 0 : clockOrigin + endTime - performance.now();
+    if (remaining <= 0) return pause();
+    timer = setTimeout(() => {
+      timer = undefined;
+      pause();
+    }, remaining);
+    return;
+  }
+  timer = setTimeout(() => {
+    timer = undefined;
+    const through = performance.now() - clockOrigin + 1;
+    let index = cursor;
+    const traversedLinks = new Set();
+    while (index < result.timeline.length && result.timeline[index].at <= through) {
+      const event = result.timeline[index++];
+      sound(event);
+      if (event.link !== undefined) traversedLinks.add(event.link);
+    }
+    if (index > cursor) {
+      seek(index, true, true);
+      if (traversedLinks.size) moveStimuli(traversedLinks, 220);
+    }
+    scheduleTick();
+  }, Math.max(0, clockOrigin + next.at - performance.now()));
 }
 
 function play() {
   if (playing) return;
   if (!recording && cursor === rows.length) seek(0);
   if (!recording && !rows.length) return;
-  audioMode = recording ? "live" : "trace";
+  clockOrigin = undefined;
   playing = true;
   enableAudio();
   renderTransport();
@@ -718,21 +834,22 @@ get("save").addEventListener("click", () => {
 });
 source.addEventListener("input", () => {
   updateInputs(false);
-  status("Sorgente modificato. Esegui per aggiornare la traccia.");
+  status("Sorgente modificato.");
 });
 source.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !get("run").disabled) {
     event.preventDefault();
-    run();
+    run(event.shiftKey);
   }
 });
-get("run").addEventListener("click", run);
+get("run").addEventListener("click", () => run(false));
+get("debug").addEventListener("click", () => run(true));
 get("play").addEventListener("click", play);
 get("pause").addEventListener("click", pause);
 get("end").addEventListener("click", () => {
   endRun();
   pause();
-  status("Esecuzione terminata. La traccia resta disponibile.");
+  status(debugging ? "Esecuzione terminata. La traccia resta disponibile." : "Esecuzione terminata.");
 });
 const liveKeyboard = get("live-keyboard");
 liveKeyboard.addEventListener("input", (event) => {
@@ -748,7 +865,7 @@ document.addEventListener("keydown", (event) => {
   sendKey(event.key === "Backspace" ? "\b" : event.key);
 });
 get("sound").addEventListener("change", () => {
-  if (get("sound").checked && playing) enableAudio();
+  if (get("sound").checked && (playing || (!debugging && recording))) enableAudio();
   else {
     audioError = "";
     silence();

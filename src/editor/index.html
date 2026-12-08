@@ -18,6 +18,7 @@
       <button id="save">Scarica</button>
     </div>
     <button id="run" class="primary">▶ Esegui</button>
+    <button id="debug">Debug</button>
     <button id="end" disabled>Termina</button>
   </header>
   <main>
@@ -30,13 +31,19 @@
         <label id="mouse-label">Mouse <input id="mouse" placeholder="10,20"></label>
       </details>
     </section>
+    <section id="program-output" class="pane" aria-label="Uscita programma" hidden>
+      <div class="heading"><h2>Uscita programma</h2></div>
+      <div id="program-keyboard"></div>
+      <div id="program-display"></div>
+      <ol id="program-values" aria-label="Valori in uscita"></ol>
+    </section>
     <section class="workspace" aria-label="Debugger">
       <section class="graph pane">
         <div class="heading"><h2>Tessuti e cellule</h2><span id="counts"></span></div>
         <nav id="tissues" aria-label="Tessuti"></nav>
         <div id="live-controls" hidden><label for="live-keyboard">Tastiera attiva</label><input id="live-keyboard" placeholder="Premi un tasto qui…" autocomplete="off" spellcheck="false"></div>
-        <div id="graph-scroll"><div id="stage"><canvas id="edges" aria-hidden="true"></canvas><span id="stimulus-dot" aria-hidden="true" hidden></span><div id="nodes"></div></div></div>
-        <p id="empty">Esegui il sorgente per vedere cellule e legami.</p>
+        <div id="graph-scroll"><div id="stage"><canvas id="edges" aria-hidden="true"></canvas><div id="nodes"></div></div></div>
+        <p id="empty">Avvia il debug per vedere cellule e legami.</p>
       </section>
       <section class="trace pane">
         <div class="heading">

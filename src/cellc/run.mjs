@@ -306,13 +306,17 @@ export function activateProgram(source, dir) {
   };
 }
 
-export async function runProgram(source, dir, execute, { events = [], instruction, output, trace, onLoad, onFailure, sourcePath } = {}) {
+export async function runProgram(source, dir, execute, { events = [], instruction, output, trace, onLoad, onFailure, sourcePath, signal } = {}) {
+  const lifetime = new AbortController();
+  const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+  active.throwIfAborted();
   const loaded = loadProgram(source, dir, sourcePath);
   const byName = new Map(loaded.cells.map((cell) => [cell.name, cell]));
   onLoad?.(loaded);
   const traceBond = trace && ((bond, stimulus) => trace({ kind: 'bond', bond, stimulus }));
 
   async function deliver(cell, line, stimulus, senders = [], scope = line) {
+    active.throwIfAborted();
     trace?.({ kind: 'cell', cell, tissue: line, stimulus });
     await execute?.(cell, line, stimulus);
     const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
@@ -446,6 +450,7 @@ export async function runProgram(source, dir, execute, { events = [], instructio
   }
 
   function reportFailure(error) {
+    lifetime.abort(error);
     onFailure?.(error);
     throw error;
   }

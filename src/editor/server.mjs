@@ -87,6 +87,7 @@ async function streamRun(response, settings) {
   const id = randomUUID();
   let queue;
   let sentGraph = false;
+  const debug = settings.debug !== false;
   const close = () => {
     controller.abort();
     queue?.close();
@@ -103,6 +104,7 @@ async function streamRun(response, settings) {
   try {
     const data = await execute(settings, {
       signal: controller.signal,
+      debug,
       openKeyboard(initial) {
         if (controller.signal.aborted) throw controller.signal.reason;
         queue = keyboardQueue(initial);
@@ -111,15 +113,16 @@ async function streamRun(response, settings) {
       },
       graph(cells, links) {
         sentGraph = true;
-        send({ type: "graph", cells, links, keyboard: queue ? id : null });
+        send(debug ? { type: "graph", cells, links, keyboard: queue ? id : null }
+          : { type: "ready", keyboard: queue ? id : null });
       },
       event(event) {
-        if (sentGraph) send({ type: "event", event });
+        if (!debug || sentGraph) send({ type: "event", event });
       },
       closeKeyboard() { queue?.close(); },
     });
-    if (!sentGraph) send({ type: "result", data });
-    send({ type: "complete" });
+    if (debug && !sentGraph) send({ type: "result", data });
+    send({ type: "complete", duration: data.duration });
   } catch (error) {
     if (!controller.signal.aborted) send({ type: "error", error: error.message });
   } finally {
@@ -142,14 +145,20 @@ async function execute({ source, inputs = [], events = [] }, stream) {
   if (inputs.length > 100 || events.length > 100) throw Error("Sono ammessi al massimo 100 stimoli per tipo.");
   const records = compileSource(source);
   const timeline = [];
+  const started = performance.now();
   function record(event) {
     stream?.signal.throwIfAborted();
+    if (stream?.debug === false) {
+      if (event.kind === "output") stream.event(event);
+      return;
+    }
     if (timeline.length >= 10_000) {
       stream?.closeKeyboard();
       throw Error("La traccia ha raggiunto 10.000 eventi.");
     }
-    timeline.push(event);
-    stream?.event(event);
+    const timed = { ...event, at: performance.now() - started };
+    timeline.push(timed);
+    stream?.event(timed);
   }
 
   const numeric = records.find((cell) => cell.opcode.some((line) => line.startsWith("Line Input #1")));
@@ -195,6 +204,10 @@ async function execute({ source, inputs = [], events = [] }, stream) {
     await runProgram(source, directory, undefined, {
       events: liveKeyboard ? stream.openKeyboard(events) : events,
       onLoad(loaded) {
+        if (stream?.debug === false) {
+          stream.graph();
+          return;
+        }
         cells = loaded.cells.map(snapshot);
         for (const cell of loaded.cells) {
           for (const bond of [...cell.entanglements.input, ...cell.entanglements.output]) {
@@ -212,6 +225,8 @@ async function execute({ source, inputs = [], events = [] }, stream) {
         stream?.graph(cells, links);
       },
       trace(event) {
+        stream?.signal.throwIfAborted();
+        if (stream?.debug === false) return;
         if (event.kind === "bond") {
           record({ kind: "bond", link: bondIds.get(event.bond), from: event.bond.from?.name, to: event.bond.to?.name, stimulus: event.stimulus });
         } else if (event.kind === "growth") {
@@ -241,9 +256,10 @@ async function execute({ source, inputs = [], events = [] }, stream) {
       output(cell, channel, stimulus) {
         record({ kind: "output", from: cell.name, detail: cell.device + (cell.device === "AUDIO" ? " · " + channel : ""), stimulus });
       },
+      signal: stream?.signal,
       onFailure: () => stream?.closeKeyboard(),
     });
-    return { cells, links, initialLinkCount, timeline };
+    return { cells, links, initialLinkCount, timeline, duration: performance.now() - started };
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

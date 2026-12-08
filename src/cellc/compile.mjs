@@ -6,7 +6,7 @@ import { CELL_NAME, INPUT_DEVICES, ORDINATORE_SRC, OUTPUT_DEVICES, parseOpcode }
 const NAME = new RegExp("^" + CELL_NAME + "$");
 const NAMED_FORM = new RegExp("^\\((" + CELL_NAME + ")\\)$");
 const MUTATION_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\](?:\\s*=\\s*\\[(" + CELL_NAME + ")\\])?\\s*=>([+-])\\s*\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\]$");
-const DIRECT_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\]$");
+const DIRECT_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\](\\s*=\\s*\\.)?$");
 const STANDARD_ENDPOINT_FILES = new Map([["KEYBOARD", "Keyboard"], ["VIDEO-TEXT", "VIDEO-TEXT"]]);
 const PROJECT_LIBRARIES = ["../../devices/", "../../library/"]
   .map((directory) => fileURLToPath(new URL(directory, import.meta.url)));
@@ -548,9 +548,17 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
         if (!seen.has(name) && STANDARD_ENDPOINT_FILES.has(name)) requireCell(name, lineNo);
         if (!seen.has(name)) throw new CellError("riga " + lineNo + ": etichetta non dichiarata: " + name);
       }
+      const repeat = Boolean(direct?.[3]);
       const deviceOf = (name) => cells.find((cell) => cell.name === name).meta.find((line) => line.startsWith("device "))?.slice(7);
       if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to)) || (target && !INPUT_DEVICES.has(deviceOf(from)))) {
         throw new CellError("riga " + lineNo + ": sorgente o destinazione del collegamento non valida");
+      }
+      if (repeat) {
+        const tissue = cells.find((cell) => cell.name === from);
+        const ordering = parseOpcode(tissue.opcode[0]);
+        if (ordering?.op !== "ordering" || tissue.opcode[0] === "(n)" || !OUTPUT_DEVICES.has(deviceOf(to))) {
+          throw new CellError("riga " + lineNo + ": il ritorno con . richiede un tessuto ordinato e un dispositivo di uscita");
+        }
       }
       if (target) {
         const tissue = cells.find((cell) => cell.name === to);
@@ -561,8 +569,11 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
       if (filter && (filter === from || filter === to || deviceOf(filter))) {
         throw new CellError("riga " + lineNo + ": il filtro deve essere una cellula di elaborazione");
       }
-      if (!routes.some((route) => route.from === from && route.to === to && route.target === (target ?? undefined) && route.operation === (operation ?? undefined) && route.filter === (filter ?? undefined))) {
-        routes.push(target ? { from, to, target, operation, filter } : { from, to });
+      const existing = routes.find((route) => route.from === from && route.to === to && route.target === (target ?? undefined) && route.operation === (operation ?? undefined) && route.filter === (filter ?? undefined));
+      if (existing) {
+        if (repeat) existing.repeat = true;
+      } else {
+        routes.push(target ? { from, to, target, operation, filter } : repeat ? { from, to, repeat } : { from, to });
       }
       i += 1;
       skipBlanks();

@@ -539,6 +539,35 @@ test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
     ["AUDIO", "ACCOMPAGNAMENTO", "130.81"]);
 });
 
+test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", async () => {
+  const brilla = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
+  const source = brilla.replace(/ = \[Audio\]$/gm, " = [Audio] = .");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brilla-loop-"));
+  const stop = new AbortController();
+  const finished = new Error("verifica completata");
+  const returns = new Set();
+  const outputs = new Map();
+  try {
+    await assert.rejects(runProgram(source, dir, undefined, {
+      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]),
+      trace(event) {
+        if (event.kind === "bond" && event.bond.feedback) returns.add(event.bond.tissue);
+      },
+      output(_cell, channel, value) {
+        const notes = outputs.get(channel) ?? [];
+        notes.push(value);
+        outputs.set(channel, notes);
+        if (outputs.get("MELODIA")?.length >= 24 && outputs.get("ACCOMPAGNAMENTO")?.length >= 6) stop.abort(finished);
+      },
+    }), (error) => error === finished);
+    assert.deepEqual([...returns].sort(), ["ACCOMPAGNAMENTO", "MELODIA"]);
+    assert.equal(outputs.get("MELODIA")[23], "261.63");
+    assert.equal(outputs.get("ACCOMPAGNAMENTO")[5], "130.81");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("le parentesi quadre usano la dichiarazione e le tonde leggono il file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-modulo-"));
   const sourcePath = path.join(dir, "Programma.cell");

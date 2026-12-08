@@ -60,6 +60,8 @@ In `1,4,6=n=3,4,2` i posti `1`, `4` e `6` inviano insieme a `n`, e `n` invia ins
 
 `=(1)=(2)=.` invia da `(1)` a `(2)` e poi a `.`. Qui `.` è `(1)`, quindi il segnale di 1 e di 2 torna e non finisce. In `=qui=quo=qua=.` il punto è `qui`.
 
+In `[MELODIA] = [Audio] = .`, le cellule di `[MELODIA]` inviano le frequenze ad `[Audio]`. Dopo il completamento dell’ultimo posto, lo stimolo torna al primo posto di `[MELODIA]`. Se anche `[ACCOMPAGNAMENTO] = [Audio] = .`, i due tessuti si autostimolano in parallelo e ciascuno segue i propri `DELAY`. In Cell Studio, **Termina** interrompe il ricircolo.
+
 Un ordinatore può contenere un sotto-ordinatore, con un altro paio di parentesi. La scrittura interna non è ancora un esempio.
 
 ## Funzioni cellulari
