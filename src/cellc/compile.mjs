@@ -5,6 +5,7 @@ import { CELL_NAME, INPUT_DEVICES, ORDINATORE_SRC, OUTPUT_DEVICES, parseOpcode }
 
 const NAME = new RegExp("^" + CELL_NAME + "$");
 const NAMED_FORM = new RegExp("^\\((" + CELL_NAME + ")\\)$");
+const CLONE_LINK = new RegExp("^" + NAMED_FORM.source.slice(1, -1) + "\\s*=>\\+\\s*\\[(" + CELL_NAME + ")\\]$");
 const MUTATION_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\](?:\\s*=\\s*\\[(" + CELL_NAME + ")\\])?\\s*=>([+-])\\s*\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\]$");
 const DIRECT_LINK = new RegExp("^\\[(" + CELL_NAME + ")\\]\\s*=\\s*\\[(" + CELL_NAME + ")\\](\\s*=\\s*\\.)?$");
 const STANDARD_ENDPOINT_FILES = new Map([["KEYBOARD", "Keyboard"], ["VIDEO-TEXT", "VIDEO-TEXT"]]);
@@ -432,6 +433,7 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
   const seen = new Set();
   const labels = new Set();
   const routes = [];
+  const templates = new Map();
 
   function requireCell(name, lineNo) {
     const module = readCellModule(name, sourcePath);
@@ -462,6 +464,7 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
       if (record.opcode[0] && parseOpcode(record.opcode[0])?.op === "ordering") labels.add(record.name);
       cells.push(record);
     }
+    for (const [name, template] of records.templates ?? []) templates.set(name, template);
     for (const route of records.routes ?? []) {
       if (!routes.includes(route)) routes.push(route);
     }
@@ -509,6 +512,37 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
       skipBlanks();
       continue;
     }
+    const clone = CLONE_LINK.exec(rawLine);
+    if (clone) {
+      const [, original, target] = clone;
+      if (original === "Audio" && !templates.has(original) && !seen.has(original)) requireCell("Audio", lineNo);
+      const template = templates.get(original) ?? cells.find((cell) => cell.name === original);
+      if (!template || template.opcode.some((line) => parseOpcode(line)?.op === "ordering")) {
+        throw new CellError("riga " + lineNo + ": attesa una cellula dichiarata: " + original);
+      }
+      let tissue = cells.find((cell) => cell.name === target && cell !== template);
+      if (!tissue) {
+        tissue = { name: target, meta: [], opcode: ["(1..n)"], dream: null, fitness: null };
+        cells.push(tissue);
+        seen.add(target);
+        labels.add(target);
+      }
+      if (tissue.opcode[0] !== "(1..n)") throw new CellError("riga " + lineNo + ": =>+ richiede un tessuto (1..n)");
+      if (original === target) {
+        templates.set(original, template);
+        const index = cells.indexOf(template);
+        if (index >= 0) cells.splice(index, 1);
+      }
+      const name = target.slice(0, 15) + "-" + tissue.opcode.length;
+      if (seen.has(name)) throw new CellError("riga " + lineNo + ": cellula gia dichiarata: " + name);
+      cells.push({ ...structuredClone(template), name });
+      seen.add(name);
+      tissue.meta.push("input " + name);
+      tissue.opcode.push("=(" + name + ")");
+      i += 1;
+      skipBlanks();
+      continue;
+    }
     const reference = NAMED_FORM.exec(rawLine);
     if (reference) {
       requireCell(reference[1], lineNo);
@@ -549,7 +583,12 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
         if (!seen.has(name)) throw new CellError("riga " + lineNo + ": etichetta non dichiarata: " + name);
       }
       const repeat = Boolean(direct?.[3]);
-      const deviceOf = (name) => cells.find((cell) => cell.name === name).meta.find((line) => line.startsWith("device "))?.slice(7);
+      const deviceOf = (name) => {
+        const cell = cells.find((record) => record.name === name);
+        const endpoint = cell.opcode[0] === "(1..n)" && cell.opcode.length === 2
+          ? cells.find((member) => member.name === parseOpcode(cell.opcode[1])?.name) : cell;
+        return endpoint?.meta.find((line) => line.startsWith("device "))?.slice(7);
+      };
       if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to)) || (target && !INPUT_DEVICES.has(deviceOf(from)))) {
         throw new CellError("riga " + lineNo + ": sorgente o destinazione del collegamento non valida");
       }
@@ -730,6 +769,7 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
   }
   validateDevices(cells);
   if (routes.length) cells.routes = routes;
+  if (templates.size) cells.templates = templates;
   return cells;
 }
 
@@ -754,14 +794,16 @@ function validateDevices(cells) {
     if (device) devices.set(cell.name, device);
   }
   for (const cell of cells) {
-    if (devices.get(cell.name) !== "AUDIO" && cell.opcode.includes("SOUND")) {
+    if (devices.get(cell.name) !== "AUDIO" && cell.opcode.some((line) => parseOpcode(line)?.op === "sound-input")) {
       throw new CellError("SOUND senza operando richiede un dispositivo AUDIO");
     }
     for (const line of cell.opcode) {
       const op = parseOpcode(line);
       if (op?.op !== "send-device") continue;
       if (OUTPUT_DEVICES.has(devices.get(cell.name))) throw new CellError("SEND in un dispositivo di uscita: " + cell.name);
-      const target = devices.get(op.name);
+      const endpoint = cells.find((record) => record.name === op.name);
+      const member = endpoint?.opcode[0] === "(1..n)" && endpoint.opcode.length === 2 ? parseOpcode(endpoint.opcode[1])?.name : null;
+      const target = devices.get(op.name) ?? devices.get(member);
       if (!names.has(op.name) || INPUT_DEVICES.has(target)) throw new CellError("destinazione SEND non valida: " + op.name);
       if (op.value === "OFF" && target !== "AUDIO") throw new CellError("OFF richiede un dispositivo AUDIO");
     }

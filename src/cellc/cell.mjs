@@ -34,7 +34,7 @@ export function createCell(record) {
       continue;
     }
     if (op?.op === "sound-input") {
-      kernel.push({ function: "SOUND" });
+      kernel.push({ function: "SOUND", ...(op.emit ? { emit: true } : {}) });
       continue;
     }
     const sound = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line);
@@ -239,6 +239,18 @@ export function connect(cells, entry = null, routes = []) {
         sender.entanglements.output.push(bond);
         if (input) joinOpen(bond, input);
         else attachOutput(bond, target);
+      }
+    }
+  }
+  for (const tissue of cells) {
+    for (const listener of new Set(tissue.placeCells)) {
+      for (const name of new Set(listener.areas.Kernel.filter((step) => step.function === "WAIT OUTPUT").map((step) => step.source))) {
+        const endpoint = byName.get(name);
+        const sender = endpoint?.placeCells?.length === 1 ? endpoint.placeCells[0] : endpoint;
+        if (!sender?.areas.Kernel.some((step) => step.emit)) throw new CellError("uscita osservabile assente: " + name);
+        const bond = looseBond(tissue, sender, "output", { synapse: "OUTPUT", observed: name });
+        sender.entanglements.output.push(bond);
+        attachOutput(bond, listener);
       }
     }
   }

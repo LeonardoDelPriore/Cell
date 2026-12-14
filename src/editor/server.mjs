@@ -132,6 +132,7 @@ async function streamRun(response, settings) {
 }
 
 function kernelLabel(step) {
+  if (step.function === "WAIT OUTPUT") return `IF OUTPUT(${step.source}) == ${step.value} : OUTPUT = ${step.output}`;
   if (step.function === "CONDITION") {
     const value = step.value === "\b" ? "BACKSPACE" : "('" + step.value + "')";
     return [step.spelling, step.source, step.operator, value, ": OUTPUT =", step.output].join(" ");

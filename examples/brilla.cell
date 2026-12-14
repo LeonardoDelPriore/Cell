@@ -12,14 +12,15 @@
 
 [MELODIA](1..n) = [Do][Do][Sol][Sol][La][La][Sol][Pausa][Fa][Fa][Mi][Mi][Re][Re][Do][Pausa][Sol][Sol][Fa][Fa][Mi][Mi][Pausa] =
 
-[BassoDo]( {Kernel: OUTPUT = 130.81; DELAY 3600;} )
-[BassoFa]( {Kernel: OUTPUT = 174.61; DELAY 1800;} )
-[BassoDo2]( {Kernel: OUTPUT = 130.81; DELAY 1800;} )
-[BassoSol]( {Kernel: OUTPUT = 196; DELAY 1800;} )
-[BassoDo3]( {Kernel: OUTPUT = 130.81; DELAY 1350;} )
+[BassoDo]( {Kernel: IF OUTPUT(Audio) == 261.63 : OUTPUT = 130.81;} )
+[BassoFa]( {Kernel: IF OUTPUT(Audio) == 349.23 : OUTPUT = 174.61;} )
+[BassoDo2]( {Kernel: IF OUTPUT(Audio) == 293.66 : OUTPUT = 130.81;} )
+[BassoSol]( {Kernel: IF OUTPUT(Audio) == 392 : OUTPUT = 196;} )
+[BassoDo3]( {Kernel: IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81;} )
+[PausaBasso]( {Kernel: IF OUTPUT(Audio) == OFF : OUTPUT = OFF;} )
 
-[ACCOMPAGNAMENTO](1..n) = [BassoDo][BassoFa][BassoDo2][BassoSol][BassoDo3] =
+[ACCOMPAGNAMENTO](1..n) = [BassoDo][BassoFa][BassoDo2][BassoSol][BassoDo3][PausaBasso] =
 
-(Audio)
-[MELODIA] = [Audio]
-[ACCOMPAGNAMENTO] = [Audio]
+(Audio) =>+ [Audio2]
+[MELODIA] = [Audio] = .
+[ACCOMPAGNAMENTO] = [Audio2] = .

@@ -1,3 +1,4 @@
+import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import path from "node:path";
@@ -315,6 +316,33 @@ export async function runProgram(source, dir, execute, { events = [], instructio
   onLoad?.(loaded);
   const traceBond = trace && ((bond, stimulus) => trace({ kind: 'bond', bond, stimulus }));
 
+  const subscriptions = new Map();
+  for (const cell of loaded.cells) {
+    for (const bond of cell.entanglements.output) {
+      if (!bond.observed) continue;
+      const channels = subscriptions.get(cell) ?? new Map();
+      subscriptions.set(cell, channels);
+      const key = bond.tissue + "/" + bond.observed;
+      if (!channels.has(key)) channels.set(key, { values: [], signal: new EventEmitter() });
+    }
+  }
+
+  async function waitForOutput(cell, scope, step) {
+    const bond = cell.entanglements.input.find((link) => link.observed === step.source && link.tissue === scope);
+    if (!bond) throw new CellError("legame di ascolto assente: " + step.source);
+    const channel = subscriptions.get(bond.from).get(scope + "/" + step.source);
+    while (true) {
+      active.throwIfAborted();
+      if (!channel.values.length) {
+        await once(channel.signal, "output", { signal: active });
+        continue;
+      }
+      const value = channel.values.shift();
+      transit(bond, value);
+      if (value === step.value || Number(value) === Number(step.value)) return;
+    }
+  }
+
   async function deliver(cell, line, stimulus, senders = [], scope = line) {
     active.throwIfAborted();
     trace?.({ kind: 'cell', cell, tissue: line, stimulus });
@@ -328,10 +356,11 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     let outputWritten = false;
     const onStep = trace && ((step) => trace({ kind: "kernel", cell, tissue: line, step }));
     for (const step of kernelSteps(cell.areas.Kernel, memory, stimulus, onStep)) {
-      if (step.function === "OUTPUT" || step.function === "CONDITION") {
+      if (step.function === "OUTPUT" || step.function === "CONDITION" || step.function === "WAIT OUTPUT") {
         onStep?.(step);
         const tested = step.source === "OUTPUT" ? outgoing : stimulus;
-        if (step.function === "OUTPUT" || (tested === step.value) === (step.operator === "==")) {
+        if (step.function === "WAIT OUTPUT") await waitForOutput(cell, scope, step);
+        if (step.function !== "CONDITION" || (tested === step.value) === (step.operator === "==")) {
           const operand = step.output;
           const value = operand.startsWith("@") ? readRegister(memory, operand.slice(1)) : operand;
           outgoing = operand === "NULL" ? null : operand === "INPUT" || operand === "SIGNAL" ? stimulus
@@ -351,13 +380,20 @@ export async function runProgram(source, dir, execute, { events = [], instructio
       if (soundKernel && step.function === "SOUND" && step.hz === undefined) {
         onStep?.(step);
         await output?.(cell, line, stimulus);
+        if (step.emit) {
+          for (const subscription of subscriptions.get(cell)?.values() ?? []) {
+            subscription.values.push(stimulus);
+            subscription.signal.emit("output");
+          }
+        }
         continue;
       }
       if (step.function !== "SEND") {
         await instruction?.(step, line, stimulus);
         continue;
       }
-      const target = byName.get(step.target);
+      const named = byName.get(step.target);
+      const target = named?.placeCells?.length === 1 && OUTPUT_DEVICES.has(named.placeCells[0].device) ? named.placeCells[0] : named;
       if (!target || INPUT_DEVICES.has(target.device) || OUTPUT_DEVICES.has(cell.device)) {
         throw new CellError("destinazione SEND non valida: " + step.target);
       }
@@ -458,6 +494,7 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     runLiving(loaded.cells, null, deliver, loaded.entry, traceBond).catch(reportFailure),
     receiveEvents().catch(reportFailure),
   ]);
+  if (active.aborted) throw active.reason;
   if (startup.status === "rejected") throw startup.reason;
   if (input.status === "rejected") throw input.reason;
   const chain = startup.value;

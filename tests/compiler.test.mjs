@@ -240,14 +240,14 @@ test("brilla crea le note e poi la catena ordinata", () => {
   const cells = compileSource(source);
   assert.deepEqual(
     cells.map((cell) => cell.name),
-    ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO", "Audio"],
+    ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "PausaBasso", "ACCOMPAGNAMENTO", "Audio", "Audio-1", "Audio2", "Audio2-1"],
   );
   assert.equal(filesFor(cells[0])["Do.CEX"], "OUTPUT = 261.63\nDELAY 450\n");
   assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "OUTPUT = 440\nDELAY 450\n");
   assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "OUTPUT = 493.88\nDELAY 450\n");
   assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "OUTPUT = OFF\nDELAY 450\n");
-  assert.deepEqual(cells.find((cell) => cell.name === "Audio").opcode, ["SOUND"]);
-  assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["OUTPUT = 130.81", "DELAY 1350"]);
+  assert.deepEqual(cells.find((cell) => cell.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT"]);
+  assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81"]);
   assert.equal(cells.some((cell) => cell.opcode.some((line) => line.startsWith("SEND "))), false);
   assert.throws(() => compileSource("[a]( {Kernel: SOUND;} )"), /richiede un dispositivo AUDIO/);
   const melody = cells.find((cell) => cell.name === "MELODIA");
@@ -268,8 +268,8 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
   const first = activateProgram(source, dir);
   assert.equal(first.exists, false);
-  assert.deepEqual(first.created, ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "ACCOMPAGNAMENTO", "Audio"]);
-  assert.equal(first.chain.length, 25);
+  assert.deepEqual(first.created, ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "PausaBasso", "ACCOMPAGNAMENTO", "Audio", "Audio-1", "Audio2", "Audio2-1"]);
+  assert.equal(first.chain.length, 20);
   assert.equal(first.chain[0], "261.63");
   assert.equal(first.chain.includes("0"), false);
   assert.equal(first.chain.filter((hz) => hz === "493.88").length, 0);
@@ -300,7 +300,9 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   assert.equal(melody.entanglements.output.length, 0);
   assert.equal(note.entanglements.input[0].waiting, false);
   const rest = first.cells.find((cell) => cell.name === "Pausa");
-  assert.equal(rest.entanglements.output.some((bond) => bond.open === "output" && bond.to === null), true);
+  assert.equal(rest.entanglements.output.find((bond) => bond.feedback).to.name, "Do");
+  const bassRest = first.cells.find((cell) => cell.name === "PausaBasso");
+  assert.equal(bassRest.entanglements.output.find((bond) => bond.feedback).to.name, "BassoDo");
   assert.equal(silent.entanglements.input.length, 0);
   assert.equal(silent.entanglements.output.length, 0);
   assert.equal(melody.input.includes("Si"), false);
@@ -309,7 +311,7 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   assert.equal(note.pause, undefined);
   const other = propagate(melody, "altro");
   assert.deepEqual(other, first.chain.slice(0, other.length));
-  assert.deepEqual(first.chain.slice(other.length), ["130.81", "174.61", "130.81", "196", "130.81"]);
+  assert.deepEqual(first.chain.slice(other.length), []);
   assert.equal(melody.stimulus, "altro");
   assert.equal(note.stimulus, "altro");
   assert.equal(silent.stimulus, undefined);
@@ -522,26 +524,36 @@ test("gli eventi dei dispositivi attraversano cellule e tessuti di uscita", asyn
 });
 
 test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
-  const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
+  const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8").replace(/ = \.(?=\r?$)/gm, "");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audio-"));
   const events = [];
+  const played = [];
   await runProgram(source, dir, undefined, {
-    output: (cell, channel, value) => events.push([cell.device, channel, value]),
+    signal: AbortSignal.timeout(2000),
+    output(cell, channel, value) {
+      played.push([cell.name, value]);
+      events.push([cell.device, channel, value]);
+    },
     instruction: (instruction, channel) => {
       if (instruction.function === "DELAY") events.push(["DELAY", channel, instruction.time]);
     },
   });
   assert.deepEqual(events.filter(([, channel]) => channel === "MELODIA").slice(0, 3),
     [["AUDIO", "MELODIA", "261.63"], ["DELAY", "MELODIA", "450"], ["AUDIO", "MELODIA", "261.63"]]);
-  assert.deepEqual(events.filter(([device, channel, value]) => device === "AUDIO" && value === "OFF").map(([, channel]) => channel),
-    ["MELODIA", "MELODIA", "MELODIA"]);
-  assert.deepEqual(events.filter(([device, channel]) => device === "AUDIO" && channel === "ACCOMPAGNAMENTO").at(-1),
-    ["AUDIO", "ACCOMPAGNAMENTO", "130.81"]);
+  assert.deepEqual(played.filter(([name]) => name === "Audio2-1").map(([, value]) => value),
+    ["130.81", "174.61", "130.81", "196", "130.81", "OFF"]);
+  let melodyNotes = 0;
+  const bassEntries = [];
+  for (const [name] of played) {
+    if (name === "Audio-1") melodyNotes += 1;
+    if (name === "Audio2-1") bassEntries.push(melodyNotes);
+  }
+  assert.deepEqual(bassEntries, [1, 9, 13, 17, 21, 23]);
+  assert.equal(events.filter(([kind, name]) => kind === "DELAY" && name === "ACCOMPAGNAMENTO").length, 0);
 });
 
 test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", async () => {
-  const brilla = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
-  const source = brilla.replace(/ = \[Audio\]$/gm, " = [Audio] = .");
+  const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brilla-loop-"));
   const stop = new AbortController();
   const finished = new Error("verifica completata");
@@ -557,12 +569,12 @@ test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", asy
         const notes = outputs.get(channel) ?? [];
         notes.push(value);
         outputs.set(channel, notes);
-        if (outputs.get("MELODIA")?.length >= 24 && outputs.get("ACCOMPAGNAMENTO")?.length >= 6) stop.abort(finished);
+        if (outputs.get("MELODIA")?.length >= 24 && outputs.get("ACCOMPAGNAMENTO")?.length >= 7) stop.abort(finished);
       },
     }), (error) => error === finished);
     assert.deepEqual([...returns].sort(), ["ACCOMPAGNAMENTO", "MELODIA"]);
     assert.equal(outputs.get("MELODIA")[23], "261.63");
-    assert.equal(outputs.get("ACCOMPAGNAMENTO")[5], "130.81");
+    assert.equal(outputs.get("ACCOMPAGNAMENTO")[6], "130.81");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

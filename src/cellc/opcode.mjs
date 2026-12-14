@@ -19,6 +19,7 @@ export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE"]);
 
 const DEVICE = /^DEVICE (VIDEO|AUDIO|PRINTER|KEYBOARD|MOUSE)$/;
 const FILTER_SIGNAL = /^(IF|\?) (INPUT|OUTPUT|SIGNAL) (==|!=) (BACKSPACE|\('[^']'\))\s*:\s*OUTPUT = (NULL|INPUT|SIGNAL)$/u;
+const WAIT_OUTPUT = new RegExp("^(?:IF|[?]) OUTPUT\\((" + CELL_NAME + ")\\) == (OFF|\\d+(?:\\.\\d+)?)\\s*:\\s*OUTPUT = (OFF|\\d+(?:\\.\\d+)?)$");
 const WRITE_OUTPUT = new RegExp("^OUTPUT = (NULL|INPUT|SIGNAL|OFF|-?\\d+(?:\\.\\d+)?|@" + NAME + ")$");
 const READ_INPUT = new RegExp("^READ INPUT (" + NAME + ")$");
 const ALLOC = new RegExp("^ALLOC PIXELS (" + NAME + ")$");
@@ -29,6 +30,7 @@ const SEND_DEVICE = new RegExp("^SEND \\[(" + CELL_NAME + ")\\](?:, (OFF|\\d+(?:
 
 export function parseOpcode(line) {
   let match;
+  if ((match = WAIT_OUTPUT.exec(line))) return { op: "kernel-step", function: "WAIT OUTPUT", source: match[1], value: match[2], output: match[3] };
   if ((match = FILTER_SIGNAL.exec(line))) {
     return {
       op: "kernel-step", function: "CONDITION", spelling: match[1], source: match[2], operator: match[3],
@@ -44,7 +46,7 @@ export function parseOpcode(line) {
   if (line === "END EACH") return { op: "kernel-step", function: "END EACH" };
   if ((match = DEVICE.exec(line))) return { op: "device", type: match[1] };
   if ((match = SEND_DEVICE.exec(line))) return { op: "send-device", name: match[1], value: match[2] };
-  if (line === "SOUND") return { op: "sound-input" };
+  if (line === "SOUND" || line === "SOUND INPUT = OUTPUT") return { op: "sound-input", emit: line !== "SOUND" };
   if ((match = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "sound", hz: match[1] };
   if (line === "CLOSE") return { op: "close" };
   if ((match = /^DELAY\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "delay", time: match[1] };
