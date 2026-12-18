@@ -712,3 +712,84 @@ test("i due filtri ricevono ogni pressione e =>- scollega senza rimuovere cellul
   assert.equal(result.cells.find((cell) => cell.name === "cellulaCarattere_H").entanglements.output.length, 0);
   assert.deepEqual(result.cells.find((cell) => cell.name === "HELLO").places, ["cellulaCaratterex"]);
 });
+
+test("ordinatore composto e Kernel concorrenti nella stessa cellula", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-kernels-"));
+  const events = [];
+  try {
+    const source = [
+      "[Uno]( {Kernel: OUTPUT = 1;} )",
+      "[Due]( {Kernel: OUTPUT = 2;} )",
+      "[Ricevi]( {Kernel: DELAY 1; OUTPUT = INPUT;}{Kernel: SCRIVI DREAM;} )",
+      "[Raccolta](n-1=n) = [Uno][Due][Ricevi] =",
+    ].join("\n");
+    const result = await runProgram(source, dir, undefined, {
+      trace(event) { if (event.kind === "cell") events.push([event.cell.name, event.stimulus]); },
+      async instruction(step) {
+        if (step.function === "DELAY") {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      },
+    });
+    const receiver = result.cells.find((cell) => cell.name === "Ricevi");
+    assert.deepEqual(events.filter(([name]) => name === "Ricevi").map(([, value]) => value).sort(), ["1", "2"]);
+    assert.equal(receiver.kernels.length, 2);
+    assert.equal(receiver.areas.Dream.find((row) => row.memoria).output, "2");
+    const ordered = [];
+    await runProgram(source.replace("(n-1=n)", "(1..n-1=n)"), path.join(dir, "ordered"), undefined, {
+      trace(event) { if (event.kind === "cell") ordered.push([event.cell.name, event.stimulus]); },
+    });
+    assert.deepEqual(ordered, [["Uno", null], ["Ricevi", "1"], ["Due", null], ["Ricevi", "2"]]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("i gruppi di posti attraversano n anche se un posto compare sui due lati", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-groups-"));
+  const events = [];
+  const source = [
+    ...Array.from("ABCDEFG", (name, index) => "[" + name + "]( {Kernel: OUTPUT = " + (index + 1) + ";} )"),
+    "[Trama](1,4,6=n=3,4,2) = [A][B][C][D][E][F][G] =",
+  ].join("\n");
+  try {
+    await runProgram(source.replace("1,4,6=n=3,4,2", "1,n-3,n-1=n=n-4,4,2"), dir, undefined, {
+      trace(event) { if (event.kind === "cell") events.push([event.cell.name, event.stimulus]); },
+    });
+    assert.deepEqual(events.filter(([name]) => name === "G").map(([, value]) => value).sort(), ["1", "4", "6"]);
+    assert.deepEqual(events.filter(([, value]) => value === "7").map(([name]) => name).sort(),
+      ["B", "B", "B", "C", "C", "C", "D", "D", "D"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("una trama sequenziale attraversa i connettori delle trame annidate", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-nested-"));
+  const events = [];
+  try {
+    fs.writeFileSync(path.join(dir, "Bacio.cell"), "[Bacio]( {Kernel: OUTPUT = 3;} )");
+    const program = [
+      "[A]( {Kernel: OUTPUT = 1;} )",
+      "[B]( {Kernel: OUTPUT = 2;} )",
+      "[C]( {Kernel: OUTPUT = INPUT;} )",
+      "[Fuori]( {Kernel: OUTPUT = 7;} )",
+      "[Uomo](1..n) = [A][B] =",
+      "[Donna](1..n) = [C] =",
+      "[Indipendente](1..n) = [Fuori] =",
+      "[BACINO]\\(1..n)=[Uomo],(Bacio),[Donna]",
+    ].join("\n");
+    const result = await runProgram(program, dir, undefined, {
+      sourcePath: path.join(dir, "Programma.cell"),
+      trace(event) { if (event.kind === "cell") events.push([event.cell.name, event.stimulus]); },
+    });
+    assert.deepEqual(events.filter(([name]) => name !== "Fuori"),
+      [["A", null], ["B", "1"], ["Bacio", "2"], ["C", "3"]]);
+    assert.deepEqual(events.filter(([name]) => name === "Fuori"), [["Fuori", null]]);
+    const independent = result.cells.find((cell) => cell.name === "Fuori");
+    assert.equal(independent.entanglements.input[0].from, null);
+    assert.equal(independent.entanglements.output[0].to, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

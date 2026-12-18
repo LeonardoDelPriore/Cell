@@ -1,7 +1,8 @@
 const NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
 export const CELL_NAME = "[A-Za-z_][A-Za-z0-9_-]{0,19}";
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
-export const ORDINATORE_SRC = `(?:${PLACE_SRC})(?:\\.\\.(?:${PLACE_SRC}))?`;
+const PLACE_LIST = `(?:${PLACE_SRC})(?:,(?:${PLACE_SRC}))*`;
+export const ORDINATORE_SRC = `(?:(?:${PLACE_SRC})(?:\\.\\.(?:${PLACE_SRC}))?|(?:1\\.\\.)?n-1=n|${PLACE_LIST}=n=${PLACE_LIST})`;
 export const ORDINATORE = new RegExp(`^${ORDINATORE_SRC}$`);
 const CONSTANT = "\\(-?\\d+\\)";
 const VALUE = `${NAME}|-?\\d+|${CONSTANT}`;

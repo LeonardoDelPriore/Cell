@@ -15,10 +15,15 @@ export const SUPPRESS_OUTPUT = Symbol("OUTPUT = NULL");
 
 export function createCell(record) {
   const kernel = record.symbol === undefined ? [] : [{ function: "CARATTERE", value: record.symbol }];
+  const kernels = [kernel];
   const places = [];
   let ordinatore = null;
   let device = channels(record.meta, "device")[0] ?? null;
   for (const line of record.opcode ?? []) {
+    if (line === "BEGIN KERNEL") {
+      kernels.push([]);
+      continue;
+    }
     const op = parseOpcode(line);
     if (op?.op === "device") {
       device ??= op.type;
@@ -26,43 +31,43 @@ export function createCell(record) {
     }
     if (op?.op === "kernel-step") {
       const { op: _kind, ...step } = op;
-      kernel.push(step);
+      kernels.at(-1).push(step);
       continue;
     }
     if (op?.op === "send-device") {
-      kernel.push({ function: "SEND", target: op.name, value: op.value });
+      kernels.at(-1).push({ function: "SEND", target: op.name, value: op.value });
       continue;
     }
     if (op?.op === "sound-input") {
-      kernel.push({ function: "SOUND", ...(op.emit ? { emit: true } : {}) });
+      kernels.at(-1).push({ function: "SOUND", ...(op.emit ? { emit: true } : {}) });
       continue;
     }
     const sound = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line);
     if (sound) {
-      kernel.push({ function: "SOUND", hz: sound[1] });
+      kernels.at(-1).push({ function: "SOUND", hz: sound[1] });
       continue;
     }
     if (line === "CLOSE") {
-      kernel.push({ function: "CLOSE" });
+      kernels.at(-1).push({ function: "CLOSE" });
       continue;
     }
     if (line === "WRITE") {
-      kernel.push({ function: "WRITE" });
+      kernels.at(-1).push({ function: "WRITE" });
       continue;
     }
     const dreamWrite = /^SCRIVI DREAM(?:\s+(-?\d+))?$/.exec(line);
     if (dreamWrite) {
-      kernel.push(dreamWrite[1] === undefined ? { function: "SCRIVI DREAM" } : { function: "SCRIVI DREAM", value: dreamWrite[1] });
+      kernels.at(-1).push(dreamWrite[1] === undefined ? { function: "SCRIVI DREAM" } : { function: "SCRIVI DREAM", value: dreamWrite[1] });
       continue;
     }
     const character = /^\('([^']*)'\)$/.exec(line);
     if (record.symbol === undefined && character && [...character[1]].length === 1) {
-      kernel.push({ function: "CARATTERE", value: character[1] });
+      kernels.at(-1).push({ function: "CARATTERE", value: character[1] });
       continue;
     }
     const delay = /^DELAY\s+(\d+(?:\.\d+)?)$/.exec(line);
     if (delay) {
-      kernel.push({ function: "DELAY", time: delay[1] });
+      kernels.at(-1).push({ function: "DELAY", time: delay[1] });
       continue;
     }
     if (line.startsWith("(") && line.endsWith(")") && ORDINATORE.test(line.slice(1, -1))) {
@@ -80,12 +85,13 @@ export function createCell(record) {
     areas: {
       Dream: openDream(record.dream ?? [], (record.opcode ?? []).some((line) => line === "SCRIVI DREAM")),
       Fitness: record.fitness,
-      Kernel: kernel,
+      Kernel: kernels.flat(),
     },
     entanglements: { input: [], output: [], defined: false },
     stream: {},
     input: channels(record.meta, "input"),
     output: channels(record.meta, "output"),
+    kernels,
     genotype: (record.opcode ?? []).slice(),
     ordinatore,
     places,
@@ -119,6 +125,10 @@ function spanOf(ordinatore, length) {
 
 function wireSpan(tissue, fromIndex, toIndex) {
   const slice = tissue.placeCells.slice(fromIndex - 1, toIndex);
+  if (slice.some((place) => place.placeCells?.length)) {
+    wireNestedSpan(tissue, slice);
+    return;
+  }
   const first = slice[0];
   const last = slice[slice.length - 1];
   let previous = null;
@@ -173,6 +183,37 @@ export function connect(cells, entry = null, routes = []) {
       if (!other) throw new CellError(`cellula non trovata: ${name}`);
       return other;
     });
+    if (cell.ordinatore.includes("=n")) {
+      const [left, , right] = cell.ordinatore.split("=");
+      const target = cell.placeCells.at(-1);
+      const sources = right === undefined ? cell.placeCells.slice(0, -1)
+        : left.split(",").map((place) => cell.placeCells[resolvePlace(place, cell.placeCells.length) - 1]);
+      if (!sources.length) throw new CellError("(n-1=n) richiede almeno due posti: " + cell.name);
+      const tail = looseBond(cell, target, "output", { order: cell.placeCells.length });
+      const branches = right?.split(",").map((place) => {
+        const order = resolvePlace(place, cell.placeCells.length);
+        const destination = cell.placeCells[order - 1];
+        const link = looseBond(cell, target, "output", { order });
+        attachOutput(link, destination);
+        const onward = looseBond(cell, destination, "output", { order });
+        destination.entanglements.output.push(onward);
+        link.continues = onward;
+        target.entanglements.output.push(link);
+        return link;
+      });
+      if (!branches) target.entanglements.output.push(tail);
+      for (const [index, source] of sources.entries()) {
+        const input = looseBond(cell, source, "input", { order: index, together: left !== "1..n-1" });
+        const link = looseBond(cell, source, "output", { order: index + 1 });
+        attachOutput(link, target);
+        if (branches) link.branches = branches;
+        else link.continues = tail;
+        input.continues = link;
+        source.entanglements.input.push(input);
+        source.entanglements.output.push(link);
+      }
+      continue;
+    }
     const span = spanOf(cell.ordinatore, cell.placeCells.length);
     if (!span) {
       for (const to of cell.placeCells) {
@@ -257,10 +298,48 @@ export function connect(cells, entry = null, routes = []) {
   return cells;
 }
 
+function wireNestedSpan(tissue, places) {
+  const ports = places.map((place, index) => {
+    if (place.placeCells?.length) {
+      const inputs = openSide(place, "input");
+      const outputs = openSide(place, "output");
+      return {
+        input: inputs.length === 1 ? inputs[0] : null,
+        output: outputs.length === 1 ? outputs[0] : null,
+      };
+    }
+    const input = looseBond(tissue, place, "input", { order: index });
+    const output = looseBond(tissue, place, "output", { order: index + 1 });
+    input.continues = output;
+    place.entanglements.input.push(input);
+    place.entanglements.output.push(output);
+    return { input, output };
+  });
+  const first = ports[0].input;
+  const last = ports.at(-1).output;
+  if (first) first.tissue = tissue.name;
+  if (last) last.tissue = tissue.name;
+  for (let index = 1; index < ports.length; index += 1) {
+    const { output } = ports[index - 1];
+    const { input } = ports[index];
+    if (output && input && output.to == null && input.from == null && input.open === "input") {
+      joinOpen(output, input);
+      delete input.open;
+    }
+  }
+}
+
+function* boundaryCells(tissue) {
+  for (const place of tissue.placeCells ?? []) {
+    if (place.placeCells?.length) yield* boundaryCells(place);
+    else yield place;
+  }
+}
+
 function openSide(tissue, side) {
   const found = [];
   const seen = new Set();
-  for (const place of tissue?.placeCells ?? []) {
+  for (const place of boundaryCells(tissue ?? {})) {
     for (const bond of place.entanglements[side]) {
       if (bond.open !== side || bond.tissue !== tissue.name || seen.has(bond)) continue;
       if (side === "input" && bond.from != null) continue;
@@ -485,8 +564,7 @@ export function noteDream(cell, stimulus, output, tempo) {
   return row;
 }
 
-function writeDream(cell) {
-  const instruction = cell.areas.Kernel.find((item) => item.function === "SCRIVI DREAM");
+export function writeDream(cell, instruction = cell.areas.Kernel.find((item) => item.function === "SCRIVI DREAM")) {
   if (!instruction) return null;
   if (instruction.value !== undefined) return instruction.value;
   let row = cell.areas.Dream.find((item) => item.memoria);
@@ -569,13 +647,18 @@ function wakeFromInput(bond, stimulus, released, order) {
     released.push(hz);
     order.push(bond.to);
   }
-  if (bond.continues) wakeFromInput(bond.continues, carry(bond.to, stimulus), released, order);
+  const outgoing = carry(bond.to, stimulus);
+  if (bond.branches) {
+    for (const branch of bond.branches) wakeFromInput(branch, outgoing, released, order);
+  } else if (bond.continues) {
+    wakeFromInput(bond.continues, outgoing, released, order);
+  }
 }
 
 function openInputs(tissue) {
   const found = [];
   const seen = new Set();
-  for (const place of tissue.placeCells ?? []) {
+  for (const place of boundaryCells(tissue)) {
     for (const bond of place.entanglements.input) {
       if (bond.open !== "input" || bond.from != null || bond.tissue !== tissue.name || seen.has(bond)) continue;
       seen.add(bond);
@@ -662,6 +745,13 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
     const line = bond.to.device && channel ? channel : bond.together ? bond.to.name : bond.tissue;
     const outcome = await execute?.(bond.to, line, stimulus, undefined, bond.tissue);
     if (outcome === SUPPRESS_OUTPUT) return;
+    if (bond.branches || outcome?.branches) {
+      const links = bond.branches ?? [bond.continues];
+      const outputs = outcome?.branches ?? [outcome];
+      await Promise.all(outputs.filter((part) => part !== SUPPRESS_OUTPUT).flatMap((part) =>
+        links.map((link) => wakeLiving(link, carry(bond.to, part?.output ?? stimulus), released, order, execute, trace, channel))));
+      return;
+    }
     stimulus = carry(bond.to, outcome?.output ?? stimulus);
   }
 }
@@ -702,6 +792,11 @@ export async function runStimulatedCell(cell, stimulus, execute, trace) {
     return [];
   }
   if (openInputs(cell).length) return runTissue(cell, stimulus, execute, trace);
+  if (execute && cell.kernels.length > 1) {
+    const start = begin(cell, stimulus, false);
+    await execute(cell, cell.name, stimulus);
+    return start.released;
+  }
   const taken = answerDream(cell, stimulus);
   if (execute) await execute(cell, cell.name, taken.stimulus);
   return taken.released;

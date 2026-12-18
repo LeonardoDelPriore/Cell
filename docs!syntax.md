@@ -37,7 +37,7 @@ Gli operatori stanno nelle parentesi, insieme a `=`.
 | --- | --- |
 | `=` | Invia uno stimolo. Dentro un'etichetta indica come inviare lo stimolo. Davanti a un programma, `= [brilla.cell]` crea le cellule se non esistono, poi i legami, e il programma vive. Se il sistema esiste già, `=` invia solo uno stimolo nullo, che attiva le cellule nella loro catena. |
 | `..` | Continuità di ponte. `1..4` è `1,2,3,4`. `4..7` è `4,5,6,7`. `1..n` è la sequenzialità, da 1 fino a n. `6..n-1` va dal posto 6 fino al posto prima dell'ultimo. |
-| `.` | Primo posto della catena. Lo stimolo torna lì. |
+| `.` | Primo elemento della trama da cui parte la catena. In `= .`, lo stimolo torna a quell'elemento. Se il primo elemento è una trama, lo stimolo entra in parallelo dai suoi connettori di ingresso aperti. |
 | `n` | Parallelismo puro. Le cellule suonano insieme. |
 | `-1` | Un posto contato dalla fine. `n-1` è il posto prima dell'ultimo, come in `n-1=n` e in `1..n-1=n`. `n-4` è quattro posti prima dell'ultimo. |
 | `,` | Nomina un posto. Non invia e non riempie i posti in mezzo. Una lista separata da virgole invia in parallelo. |
@@ -50,7 +50,7 @@ L'ordinatore lavora mentre le cellule vengono create. Serve a descrivere in fret
 
 `=` e la virgola sono gli stessi operatori anche fra etichette. Il compilatore crea prima i legami di ogni sequenza. Poi sistema i legami ancora aperti secondo l'ordinatore delle etichette. Se quell'ordinatore non è scritto, è la virgola delle etichette: gli input aperti restano aperti, e lo stimolo nullo entra in quelle linee. Scrivere la virgola non cambia i legami. `= [A] = [B]` lega le cellule con input aperto di `[B]` agli output aperti di `[A]`.
 
-Senza un invio iniziale esplicito, ogni trama a monte con un legame di ingresso aperto riceve uno stimolo `NULL`, come se avesse davanti un `=` implicito. Le trame indipendenti partono in parallelo. Gli ingressi già collegati a una trama a monte ricevono lo stimolo attraverso quel legame. In Brilla, `[MELODIA]` e `[ACCOMPAGNAMENTO]` sono entrambe a monte di `[Audio]` e ricevono ciascuna il proprio stimolo iniziale.
+Senza un invio iniziale esplicito, ogni trama a monte con un legame di ingresso aperto riceve uno stimolo `NULL`, come se avesse davanti un `=` implicito. Le trame indipendenti partono in parallelo. Gli ingressi già collegati a una trama a monte ricevono lo stimolo attraverso quel legame. In Brilla, `[MELODIA]` e `[ACCOMPAGNAMENTO]` sono a monte rispettivamente di `[Audio]` e `[Audio2]` e ricevono ciascuna il proprio stimolo iniziale.
 
 `1..n`, in quella creazione, mette su ogni thread il legame di input e il legame di output. Sulla prima cellula il legame di input è scollegato da un lato. Quel lato aperto intercetta lo stimolo che arriva da fuori, nullo o di un valore qualunque. Ogni thread aspetta lo stimolo sul proprio legame di input. Quando lo esegue, lo stimolo esce sul legame di output e sveglia il thread successivo. Sull'ultima cellula il legame di output è scollegato da un lato e lo stimolo esce verso l'esterno. `n`, da solo, mette su ogni cellula un legame di input scollegato da un lato: lo stimolo esterno arriva su tutte insieme.
 
@@ -58,17 +58,21 @@ Un intervallo come `4..7` o `6..n-1` fa la stessa cosa sui posti che nomina: leg
 
 `(n-1=n)` mette tutti gli stimoli della catena sull'ultimo elemento, insieme. `1..n-1=n` è lo stesso arrivo, in ordine: dal primo elemento fino a quello prima dell'ultimo.
 
-In `1,4,6=n=3,4,2` i posti `1`, `4` e `6` inviano insieme a `n`, e `n` invia insieme a `3`, `4` e `2`.
+In `1,4,6=n=3,4,2` i posti `1`, `4` e `6` inviano insieme a `n`, e l'ultimo posto `n` invia ogni risposta a `3`, `4` e `2` in parallelo. Il posto `4` partecipa a entrambi i gruppi. Quando riceve da `n`, lo stimolo prosegue verso l'uscita del gruppo di destinazione.
 
 `=(1)=(2)=.` invia da `(1)` a `(2)` e poi a `.`. Qui `.` è `(1)`, quindi il segnale di 1 e di 2 torna e non finisce. In `=qui=quo=qua=.` il punto è `qui`.
 
-In `[MELODIA] = [Audio] = .`, le cellule di `[MELODIA]` inviano le frequenze ad `[Audio]`. Dopo il completamento dell’ultimo posto, lo stimolo torna al primo posto di `[MELODIA]`. Se anche `[ACCOMPAGNAMENTO] = [Audio] = .`, i due tessuti si autostimolano in parallelo e ciascuno segue i propri `DELAY`. In Cell Studio, **Termina** interrompe il ricircolo.
+In `[MELODIA] = [Audio] = .`, le cellule di `[MELODIA]` inviano le frequenze ad `[Audio]`. Dopo il completamento dell’ultimo posto, lo stimolo torna al primo posto di `[MELODIA]`. In Brilla `[ACCOMPAGNAMENTO] = [Audio2] = .` ritorna al primo posto del basso, che aspetta la prossima frequenza corrispondente da `OUTPUT(Audio)`. In Cell Studio, **Termina** interrompe il ricircolo.
 
 Un ordinatore può contenere un sotto-ordinatore, con un altro paio di parentesi. La scrittura interna non è ancora un esempio.
 
 ## Funzioni cellulari
 
 `+`, `-`, `*`, `/` e gli altri segni elencati sui fogli come operatori matematici o logici non sono operatori. Sono funzioni cellulari: sono cellule. `(+)` è la cellula della somma.
+
+Con `(n-1=n)` i posti da 1 a n-1 mandano i loro stimoli in parallelo al posto n. La cellula che occupa il posto n si attiva a ogni arrivo. Con `1..n-1=n` gli stimoli le arrivano in sequenza secondo l'ordinatore.
+
+In `[somma](n-1=n) = (1)(2)(+)`, il simbolo `+` identifica una cellula specializzata. I nomi `+`, `sum`, `somma` e `Audio` seguono la stessa regola di riferimento. Se la definizione della cellula non è conosciuta, il compilatore cerca il file `.cell` con quel nome. Una definizione del programma può ridefinire la cellula specializzata. Il Kernel della somma mantiene un totale, aggiunge il valore dello stimolo appena ricevuto e rilascia il totale aggiornato. Se il totale iniziale è zero e arrivano prima 1 e poi 2, le uscite sono 1 e 3. Se arriva prima 2, le uscite sono 2 e 3. In un tessuto matematico, una cellula come `azzerasomma` può ricevere il totale emesso da `somma`, moltiplicarlo per `-1` e rimandare il risultato a `somma` come stimolo. Per esempio, restituendo `-3` quando il totale vale `3`, il Kernel di `somma` emette `0` dopo la nuova addizione.
 
 ## Creare una cellula
 
@@ -101,6 +105,8 @@ La voce mantiene la frequenza fino a un nuovo stimolo. Due frequenze successive 
 
 Il `Dream` è la memoria interna della cellula. Oltre a ciò che il `Kernel` ci scrive, costruisce la tabella degli stimoli di input e di output e tiene il tempo tra i due, insieme alla frequenza. Una riga già scritta nel dream è memoria e risponde subito. Un legame imparato, in base a quel tempo e a quella frequenza, può essere fissato: la cellula non esegue il `Kernel` e rilascia direttamente l'output. È la cache.
 
+Una cellula può dichiarare più blocchi `{Kernel: ...}` nello stesso schema. Ogni stimolo avvia un subthread per blocco. I subthread hanno registri locali e condividono il `Dream` della cellula. Nel bootstrap avanzano come attività asincrone. I risultati destinati alla continuazione ordinata vengono propagati al termine dei blocchi.
+
 ## Etichetta
 
 ```text
@@ -126,6 +132,14 @@ Qui `(1..n)` è l’ordinatore del tessuto e `(RasterizeText)` occupa un posto n
 `[Testo] = ('Hello')` è la forma implicita della composizione per una stringa nominata. Dichiara un tessuto con il nome `Testo`. L’invio `= [Testo]` stimola quel tessuto. L’espansione è `[Testo](1..n)=('H'),('e'),('l'),('l'),('o')`, dove `1..n` ordina i simboli. Ogni occorrenza anonima della forma implicita `('Hello')` crea un tessuto anonimo con la stessa sequenza. Il compilatore gli assegna un identificatore interno progressivo, mostrato come `[1]`, `[2]` e così via nel debugger. Le virgole qui elencano i posti del tessuto e l'ordinatore stabilisce il percorso dello stimolo. I due posti di `('l')` raggiungono la stessa cellula simbolo. Una riga `('Hello')` seguita più avanti da `=('Hello')` crea due tessuti. Il secondo riceve lo stimolo della riga di invio. Tutti e due rilasciano `Hello` quando sono stimolati.
 
 Una cellula può avere più Entanglement. I legami possono essere definiti dal codice o inizializzati dall’ordinatore e possono mutare. Un lato aperto dell’Entanglement è privo di cellula.
+
+Una composizione sequenziale può contenere trame già dichiarate e riferimenti a cellule. Le virgole separano i posti.
+
+```cell
+[BACINO]\(1..n)=[Uomo],(Bacio),[Donna]
+```
+
+Qui `[Uomo]` e `[Donna]` sono trame e `(Bacio)` è una cellula. Per ogni passaggio, il compilatore unisce l'uscita aperta del posto precedente all'ingresso aperto del successivo quando entrambi sono univoci. I connettori che non vengono selezionati restano aperti. Se un lato espone più connettori, questa forma lascia aperto quel passaggio.
 
 ## Tessuti dei dispositivi
 
@@ -224,6 +238,19 @@ Con `SOUND INPUT = OUTPUT` la cellula audio emette la frequenza ricevuta (oppure
 
 Il bootstrap mostra il video nel terminale, usa l'uscita audio di Windows e presenta la stampante come anteprima testuale. I flag `--keyboard` e `--mouse` consegnano stimoli testuali simulati, nell'ordine indicato, dopo l'eventuale stimolo iniziale del programma. Le forme precedenti `WRITE`, `SOUND` con operando e `CLOSE` restano leggibili per i programmi esistenti.
 
+## Stato delle regole
+
+| Regola | Stato nel bootstrap |
+| --- | --- |
+| Composizione, riferimenti, costanti e tessuti di simboli | Verificati negli esempi e nei test. |
+| Sequenza, intervalli, posti da fine catena e parallelismo | Verificati, compreso l'avvio implicito delle trame con ingresso aperto. |
+| Ricircolo con `.` | Verificato per il collegamento di una trama ordinata a un dispositivo di uscita. Le forme generali e il ritorno attraverso trame annidate restano aperti. |
+| Mutazioni dei legami e clonazione | Verificati aggiunta e distacco in coda ai tessuti di simboli e clonazione dichiarativa in Brilla. Clonazione sotto carico e raccolta delle cellule inattive restano aperte. |
+| Sincronizzazione osservando `OUTPUT(Audio)` | Verificata in Brilla. Restano aperte le attese su più sorgenti. |
+| Dream e Fitness | Verificati memoria, cache e regole di Fitness negli esempi numerici. Il riuso dei campioni audio nel Dream resta aperto. |
+| Ordinatori composti | `(n-1=n)` funziona in parallelo e `1..n-1=n` in sequenza. Le liste combinate come `1,4,6=n=3,4,2` collegano le sorgenti all'ultimo posto e la sua uscita alle destinazioni. Il sotto-ordinatore e l'indice relativo `=1` richiedono una regola completa. |
+| Monitor | Il video riceve bitmap. Resta aperta l'inizializzazione delle cellule a partire dalla risoluzione. |
+
 ## Cosa compila oggi
 
-Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness` e `Kernel`, gli Entanglement, lo stream, i canali di ingresso e di uscita e il genotipo. Per le note l'ordinatore `(1..n)` crea gli Entanglement in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della nota rilascia la frequenza con `OUTPUT`. `Audio` la riceve attraverso l’Entanglement, mentre `DELAY` trattiene la continuazione della frase. La pausa invia `OFF` al tessuto audio. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Non compila ancora l'ordinatore `(n-1=n)`.
+Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness` e `Kernel`, gli Entanglement, lo stream, i canali di ingresso e di uscita e il genotipo. Per le note l'ordinatore `(1..n)` crea gli Entanglement in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della nota rilascia la frequenza con `OUTPUT`. `Audio` la riceve attraverso l’Entanglement, mentre `DELAY` trattiene la continuazione della frase. La pausa invia `OFF` al tessuto audio. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Compila anche `(n-1=n)` per collegare in parallelo i posti precedenti al posto finale.

@@ -2,7 +2,7 @@ import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import path from "node:path";
-import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT } from "./cell.mjs";
+import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT, writeDream } from "./cell.mjs";
 import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, holderName, isFitnessRule } from "./compile.mjs";
 import { kernelSteps, readRegister } from "./kernel.mjs";
 import { encodePixels } from "./video.mjs";
@@ -351,11 +351,25 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     if (OUTPUT_DEVICES.has(cell.device) && !soundKernel) {
       await output?.(cell, line, stimulus);
     }
+    if (cell.kernels.length === 1) return executeKernel(cell, cell.kernels[0], line, stimulus, senders, scope);
+    const branches = await Promise.all(cell.kernels.map((kernel) => executeKernel(cell, kernel, line, stimulus, senders, scope)));
+    return { branches };
+  }
+
+  async function executeKernel(cell, kernel, line, stimulus, senders, scope) {
+    const soundKernel = cell.device === "AUDIO";
     const memory = new Map();
-    let outgoing = stimulus;
+    const constant = cell.genotype.find((opcode) => opcode.startsWith("RILASCIO "));
+    let outgoing = constant === undefined ? stimulus : constant.slice("RILASCIO ".length);
     let outputWritten = false;
     const onStep = trace && ((step) => trace({ kind: "kernel", cell, tissue: line, step }));
-    for (const step of kernelSteps(cell.areas.Kernel, memory, stimulus, onStep)) {
+    for (const step of kernelSteps(kernel, memory, stimulus, onStep)) {
+      if (cell.kernels.length > 1 && step.function === "SCRIVI DREAM") {
+        onStep?.(step);
+        outgoing = writeDream(cell, step);
+        outputWritten = true;
+        continue;
+      }
       if (step.function === "OUTPUT" || step.function === "CONDITION" || step.function === "WAIT OUTPUT") {
         onStep?.(step);
         const tested = step.source === "OUTPUT" ? outgoing : stimulus;

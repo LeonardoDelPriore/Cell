@@ -175,6 +175,11 @@ export function parseCellInit(line, lineNo) {
   let cursor = 0;
   while ((match = area.exec(body))) {
     if (body.slice(cursor, match.index).trim() !== "") throw new CellError(`riga ${lineNo}: area non ammessa`);
+    if (match[1] === "Kernel") {
+      (areas.Kernel ??= []).push(match[2]);
+      cursor = area.lastIndex;
+      continue;
+    }
     if (areas[match[1]]) throw new CellError(`riga ${lineNo}: area già presente: ${match[1]}`);
     areas[match[1]] = match[2];
     cursor = area.lastIndex;
@@ -190,7 +195,9 @@ export function parseCellInit(line, lineNo) {
   return {
     name,
     meta: device ? ["device " + device] : [],
-    opcode: areas.Kernel ? kernelFromSchema(areas.Kernel, lineNo) : [],
+    opcode: areas.Kernel?.flatMap((kernel, index) => [
+      ...(index ? ["BEGIN KERNEL"] : []), ...kernelFromSchema(kernel, lineNo),
+    ]) ?? [],
     dream: areas.Dream === undefined ? null : dreamFromSchema(areas.Dream, lineNo),
     fitness: areas.Fitness === undefined ? null : fitnessFromSchema(areas.Fitness, lineNo),
   };
@@ -243,7 +250,8 @@ export function parseChainLabel(line, lineNo, knownNames, requireCell) {
   const file = "\\((" + CELL_NAME + ")\\)";
   const member = "(?:" + local + "|" + file + ")";
   const match = new RegExp(
-    "^\\[(" + CELL_NAME + ")\\]\\((" + ORDINATORE_SRC + ")\\)\\s*=\\s*((?:" + member + "\\s*)+)\\s*=\\s*$",
+    "^\\[(" + CELL_NAME + ")\\]\\\\?\\((" + ORDINATORE_SRC + ")\\)\\s*=\\s*("
+    + member + "(?:\\s*,?\\s*" + member + ")*)\\s*=?\\s*$",
   ).exec(line);
   if (!match) return null;
   const [, name, ordinatore, members] = match;
