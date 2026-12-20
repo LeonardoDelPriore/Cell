@@ -67,12 +67,132 @@ function valueOf(value) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
+let endpoint = localStorage.getItem("cell.endpoint") || "http://127.0.0.1:5182";
+let accessToken = "";
+let activeProgram;
+get("endpoint").value = endpoint;
+function endpointURL(text) {
+  const value = text.trim();
+  const url = new URL(value.includes("://") ? value : (/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(value) ? "http://" : "https://") + value);
+  if (!["http:","https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw Error("Indica un IP con porta o un URL HTTP o HTTPS.");
+  return url.href.replace(/\/$/, "");
+}
+
+function machineFetch(path, options = {}, url = endpoint, token = accessToken) {
+  const headers = new Headers(options.headers);
+  if (token) {
+    const target = new URL(url);
+    if (target.protocol !== "https:" && !["localhost","127.0.0.1","[::1]"].includes(target.hostname)) {
+      throw Error("Per inviare il token a una macchina remota usa HTTPS.");
+    }
+    headers.set("Authorization", "Bearer " + token);
+  }
+  return fetch(url + path, { ...options, headers, redirect:"error", credentials:"omit", cache:"no-store" });
+}
+
+get("endpoint").addEventListener("input", () => { get("access-token").value = ""; });
+get("endpoint-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (recording) return machineStatus("Scollega la sessione prima di cambiare server.", true);
+  try {
+    const url = endpointURL(get("endpoint").value);
+    const token = get("access-token").value.trim();
+    const response = await machineFetch("/api/machines", {signal:AbortSignal.timeout(6000)}, url, token);
+    const inventory = await response.json();
+    if (!response.ok || !inventory.machines?.length) throw Error(inventory.error || "Server Cell Machine non riconosciuto.");
+    if (inventory.discovery) {
+      return machineStatus(inventory.machines.map(m => "MACHINE " + m.machine + " · VERSION " + m.version).join(", ") +
+        ". Controllo HTTPS · " + (inventory.control || "token richiesto"));
+    }
+    endpoint = url;
+    accessToken = token;
+    get("access-token").value = "";
+    get("endpoint").value = endpoint;
+    localStorage.setItem("cell.endpoint", endpoint);
+    optedOut.clear();
+    await refreshMachines();
+  } catch (error) {
+    machineStatus("Connessione non riuscita. " + error.message, true);
+  }
+});
+
 async function request(path, options) {
-  const response = await fetch(path, options);
+  const response = path.startsWith("/api/examples") ? await fetch(path, options)
+    : await machineFetch(path, {signal:AbortSignal.timeout(6000), ...options});
   const data = await response.json();
   if (!response.ok) throw Error(data.error);
   return data;
 }
+
+const connected = new Set();
+const optedOut = new Set();
+let subscription;
+let watching = false;
+
+function machineStatus(message, failed = false) {
+  get("machine-status").textContent = message;
+  get("machine-status").classList.toggle("error", failed);
+}
+
+async function refreshMachines() {
+  const button = get("refresh-machines");
+  button.disabled = true;
+  try {
+    const data = await request("/api/machines");
+    if (data.discovery) throw Error("Indirizzo pubblico. Per il debug collega il server HTTPS.");
+    const chosen = data.machines.filter(m => m.online && !optedOut.has(m.machine)).map(m => m.machine);
+    if (subscription && (connected.size !== chosen.length || chosen.some(id => !connected.has(id)))) {
+      await request("/api/studio/subscriptions", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({subscription, machines:chosen}),
+      });
+    }
+    connected.clear();
+    chosen.forEach(id => connected.add(id));
+    renderTransport();
+    const list = get("machine-list");
+    list.replaceChildren();
+    for (const {machine, version, online, states, transport, error} of data.machines) {
+      const row = element("div", undefined, "machine-row" + (online ? "" : " offline"));
+      const details = element("div");
+      details.append(element("strong", "MACHINE " + machine),
+        element("small", online ? "VERSION " + version + " · " + transport : "Non raggiungibile"));
+      details.title = online ? Object.keys(states).join(" · ") : error;
+      const active = connected.has(machine);
+      const toggle = control(active ? "Scollega" : "Connetti", async () => {
+        toggle.disabled = true;
+        if (active) optedOut.add(machine);
+        else optedOut.delete(machine);
+        await refreshMachines();
+      });
+      toggle.setAttribute("aria-label", toggle.textContent + " " + machine);
+      toggle.setAttribute("aria-pressed", String(active));
+      toggle.disabled = !online;
+      row.append(details, toggle);
+      list.append(row);
+    }
+    const programs = get("running-programs");
+    programs.replaceChildren();
+    for (const program of data.programs) {
+      const row = element("div", undefined, "machine-row");
+      const details = element("div", program.name);
+      details.append(element("small", "In esecuzione · " + program.id.slice(0, 6)));
+      const attach = control("Osserva", () => run(true, program.id));
+      attach.disabled = recording || !connected.size;
+      const resume = control("Gestisci", () => run(true, program.id, true));
+      resume.disabled = attach.disabled;
+      row.append(details, attach, resume);
+      programs.append(row);
+    }
+    machineStatus(connected.size ? endpoint + " · " + [...connected].join(", ") :
+      "Connetti una macchina per osservare gli stimoli.", !connected.size);
+  } catch (error) {
+    machineStatus(endpoint + " · " + error.message, true);
+  } finally { button.disabled = false; }
+}
+
+get("refresh-machines").addEventListener("click", refreshMachines);
 
 function updateInputs(preset) {
   const numeric = /Line Input #1/.test(source.value);
@@ -108,6 +228,10 @@ async function openExample(name) {
 }
 
 function endRun() {
+  activeProgram = undefined;
+  subscription = undefined;
+  watching = false;
+  get("end").textContent = "Termina";
   connection?.abort();
   connection = undefined;
   recording = false;
@@ -151,8 +275,11 @@ function showOutput(event) {
 function receive(message) {
   switch (message.type) {
     case "graph":
+      subscription = message.subscription;
       setResult({ cells: message.cells, links: message.links, timeline: [] });
     case "ready":
+      activeProgram = message.program;
+      renderTransport();
       keyboardSession = message.keyboard;
       if (keyboardSession) {
         get("live-controls").hidden = false;
@@ -176,8 +303,12 @@ function receive(message) {
   }
 }
 
-async function run(debug) {
+async function run(debug, program, control = false) {
+  if (debug && !connected.size) return machineStatus("Connetti almeno una Cell Machine per avviare il debug.", true);
+  if (recording) return;
   endRun();
+  watching = Boolean(program) && !control;
+  if (watching) get("end").textContent = "Scollega debugger";
   pause();
   setMode(debug);
   setResult({ cells: [], links: [], timeline: [] });
@@ -185,7 +316,7 @@ async function run(debug) {
   connection = session;
   recording = true;
   keyTail = Promise.resolve();
-  status("Esecuzione in corso…");
+  status(watching ? "Osservazione in corso · " + program.slice(0, 6) : "Esecuzione in corso…");
   if (debug) play();
   else {
     renderTransport();
@@ -197,11 +328,12 @@ async function run(debug) {
       { type: "MOUSE", value: get("mouse").value, hidden: get("mouse-label").hidden },
     ].filter((event) => !event.hidden && event.value !== "");
     const inputs = get("numeric-label").hidden ? [] : get("numeric").value.split(",").map((value) => value.trim()).filter(Boolean);
-    const response = await fetch("/api/studio/run", {
+    const machines = [...connected];
+    const response = await machineFetch(program ? "/api/studio/attach" : "/api/studio/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: session.signal,
-      body: JSON.stringify({ source: source.value, inputs, events: deviceEvents, debug }),
+      body: JSON.stringify(program ? {program, machines, control} : { source: source.value, name:fileName, inputs, events: deviceEvents, debug, machines }),
     });
     if (!response.ok) throw Error((await response.json()).error);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -212,7 +344,7 @@ async function run(debug) {
       pending += chunk.value;
       const lines = pending.split("\n");
       pending = lines.pop();
-      for (const line of lines) if (line) receive(JSON.parse(line));
+      for (const line of lines) if (line && connection === session) receive(JSON.parse(line));
     }
     if (connection === session) status(!debug || rows.length ? "Esecuzione completata." : "Esecuzione completata senza stimoli.");
   } catch (error) {
@@ -223,6 +355,7 @@ async function run(debug) {
   } finally {
     if (connection === session) {
       endRun();
+      refreshMachines();
       if (debug) scheduleTick();
       else silence();
     }
@@ -248,7 +381,10 @@ function eventTitle(event) {
   switch (event.kind) {
     case "bond": return (event.from ?? "Esterno") + " → " + (event.to ?? "Esterno") + (event.stimulus?.type === "pixels" ? " · Pixel" : "");
     case "send": return event.from + " → " + event.to + (event.stimulus?.type === "pixels" ? " · Pixel" : " · SEND");
-    case "growth": return event.to + (event.operation === "-" ? " · rimozione in coda" : " · aggiunta in coda");
+    case "state": return event.to + " · Stato";
+    case "fifo": return event.to + " · In coda";
+    case "dequeue": return event.to + " · Invio";
+    case "growth": return event.to + " · " + ({clone:"Clonazione", rewire:"Collegamento", "-":"Rimozione in coda", "+":"Aggiunta in coda"}[event.operation] ?? event.operation);
     case "kernel": return event.to + " · " + event.detail;
     case "cell": return event.to + (event.detail ? " · " + event.detail : "");
     case "input": return "Ingresso · " + event.to;
@@ -280,11 +416,21 @@ function eventRow(event, index) {
   }, "event");
   row.append(element("span", String(index + 1).padStart(2, "0"), "event-index"),
     element("strong", eventTitle(event)), element("span", valueOf(event.stimulus) + (event.kind === "delay" ? " ms" : ""), "event-data"));
+  if (event.machine) {
+    const machine = event.fromMachine && event.fromMachine !== event.machine
+      ? event.fromMachine + " → " + event.machine : event.machine;
+    row.querySelector("strong").prepend(element("span", machine, "machine-badge"));
+  }
   row.title = eventTitle(event) + " · " + valueOf(event.stimulus);
   return row;
 }
 
 function appendEvent(event) {
+  if (rows.length >= 10000) {
+    detach();
+    status("Limite della traccia raggiunto. Il programma continua sulla Cell Machine.");
+    return;
+  }
   const row = eventRow(event, rows.length);
   result.timeline.push(event);
   rows.push(row);
@@ -328,6 +474,7 @@ function graphItem(cell, parents = []) {
   title.title = name;
   title.append(element("strong", isTissue ? "[" + name + "]" : name),
     element("small", isTissue ? cell.ordering + " · " + cell.places.length + " posti" : cell.device ?? "Cellula"));
+  if (!isTissue && cell.runtime) title.append(element("small", cell.runtime.machine, "machine-name"));
   if (!positions.has(name)) positions.set(name, []);
   positions.get(name).push({ anchor: title, parents });
 
@@ -337,7 +484,12 @@ function graphItem(cell, parents = []) {
   const contents = element("div", undefined, "layer-members");
   const nextParents = [...parents, name];
   for (const member of new Set(cell.places)) {
-    if (cells.has(member)) contents.append(graphItem(cells.get(member), nextParents));
+    if (!cells.has(member)) continue;
+    const replicas = [...cells.values()].filter(item => item.replicaOf === member);
+    const slot = replicas.length ? element("div", undefined, "replica-slot") : contents;
+    slot.append(graphItem(cells.get(member), nextParents));
+    for (const replica of replicas) slot.append(graphItem(replica, nextParents));
+    if (slot !== contents) contents.append(slot);
   }
   layer.append(title, contents);
   return layer;
@@ -365,7 +517,7 @@ function renderGraph() {
   const owner = cells.get(tissue);
   if (!owner) {
     const members = new Set(ordered.flatMap((cell) => cell.places));
-    const roots = [...cells.values()].filter((cell) => !members.has(cell.name));
+    const roots = [...cells.values()].filter((cell) => !members.has(cell.name) && !members.has(cell.replicaOf));
     graph.replaceChildren(...roots.map((cell) => graphItem(cell)));
     return;
   }
@@ -486,6 +638,8 @@ function renderInspector() {
   get("cell-meta").textContent = cell ? [
     cell.ordering ? "Tessuto · " + cell.ordering : cell.device ?? "Cellula",
     cell.starts + " attivazioni",
+    cell.runtime && !cell.ordering ? [cell.runtime.previous, cell.runtime.state, cell.runtime.next].filter(Boolean).join(" → ") : "",
+    cell.runtime ? cell.runtime.machine + " · v" + cell.runtime.version : "",
     cell.lastKey !== undefined ? "Ultimo carattere " + JSON.stringify(cell.lastKey) : cell.stimulus !== undefined ? "Stimolo " + valueOf(cell.stimulus) : "",
     cell.cached ? "Risposta dal Dream" : "",
   ].filter(Boolean).join(" · ") : "";
@@ -527,6 +681,10 @@ function renderInspector() {
     if (decision) inspection.append(element("p", decision.detail), element("p", "Tessuto: " + decision.members.join(", ")));
   } else {
     const links = visibleLinks.filter((link) => link.from === cell.name || link.to === cell.name || link.tissue === cell.name);
+    if (cell.runtime?.ports.length) {
+      inspection.append(makeTable(["Canale", "Cellula", "In FIFO", "SIGNAL / Output"], cell.runtime.ports.map(port =>
+        [port.label, port.peer ?? "Aperto", port.depth, valueOf(port.last)])));
+    }
     if (!links.length) return message("Nessun legame.");
     const input = links.filter((link) => link.to === cell.name || (!link.from && link.tissue === cell.name));
     const output = links.filter((link) => link.from === cell.name || (!link.to && link.tissue === cell.name));
@@ -690,7 +848,10 @@ function renderTransport() {
   get("play").disabled = playing || (!rows.length && !recording);
   get("play").textContent = !recording && cursor === rows.length && rows.length ? "Riproduci" : "Riprendi";
   get("pause").disabled = !playing;
-  get("end").disabled = !recording;
+  get("end").disabled = !recording || !activeProgram;
+  get("detach").hidden = !activeProgram || watching;
+  get("run").disabled = recording;
+  get("debug").disabled = recording || !connected.size;
 }
 
 function stopMotion() {
@@ -846,10 +1007,28 @@ get("run").addEventListener("click", () => run(false));
 get("debug").addEventListener("click", () => run(true));
 get("play").addEventListener("click", play);
 get("pause").addEventListener("click", pause);
-get("end").addEventListener("click", () => {
+function detach() {
   endRun();
   pause();
-  status(debugging ? "Esecuzione terminata. La traccia resta disponibile." : "Esecuzione terminata.");
+  refreshMachines();
+  status("Debugger scollegato. Il programma continua sulla Cell Machine.");
+}
+get("detach").addEventListener("click", detach);
+get("end").addEventListener("click", async () => {
+  if (watching) return detach();
+  const program = activeProgram;
+  if (!program) return;
+  try {
+    await request("/api/studio/stop", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({program}),
+    });
+    if (activeProgram === program) {
+      endRun();
+      pause();
+    }
+    refreshMachines();
+    status("Programma terminato sulla Cell Machine.");
+  } catch (error) { status(error.message, true); }
 });
 const liveKeyboard = get("live-keyboard");
 liveKeyboard.addEventListener("input", (event) => {
@@ -883,6 +1062,7 @@ tabs.addEventListener("click", (event) => {
 new ResizeObserver(draw).observe(stage);
 
 setResult(result);
+refreshMachines();
 try {
   const files = await request("/api/examples");
   const custom = element("option", "File locale");

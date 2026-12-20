@@ -1,0 +1,6 @@
+' Avviare Cell Studio con node src/editor/server.mjs 4174 M2
+' Premi + una volta e poi digita altri caratteri per vedere la macchina scelta.
+[Elabora]({Kernel: IF INPUT == '+' : CLONE 'M2'; OUTPUT = MACHINE;})
+[Ingresso](1..n) = (KEYBOARD), [Elabora]
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Elabora] = [VIDEO-TEXT]

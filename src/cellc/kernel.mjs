@@ -6,12 +6,12 @@ export function readRegister(memory, name) {
   return memory.get(name);
 }
 
-export function* kernelSteps(code, memory, stimulus, trace) {
+export function* kernelSteps(code, memory, stimulus, trace, readInput = () => stimulus) {
   const loops = [];
   for (let pc = 0; pc < code.length; pc += 1) {
     const step = code[pc];
     if (step.function === "READ INPUT") {
-      memory.set(step.target, stimulus);
+      memory.set(step.target, readInput());
     } else if (step.function === "ALLOC PIXELS") {
       memory.set(step.target, { type: "pixel-buffer", tiles: [] });
     } else if (step.function === "EACH") {

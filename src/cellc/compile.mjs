@@ -65,7 +65,7 @@ export function dreamFromBackup(cbkText) {
 
 export function fitnessFromBackup(cbkText) {
   const parts = cbkText.split(/\r?\n/);
-  const at = parts.indexOf("FITNESS");
+  const at = parts.findIndex((line, i) => line === "FITNESS" && parts[i + 1] === "Clean");
   if (at === -1) return null;
   const fitness = { Clean: [], Clone: [], Mutation: [] };
   let phase = null;
@@ -248,19 +248,28 @@ export function parseChainLabel(line, lineNo, knownNames, requireCell) {
   if (!line.startsWith("[")) return null;
   const local = "\\[(" + CELL_NAME + ")\\]";
   const file = "\\((" + CELL_NAME + ")\\)";
-  const member = "(?:" + local + "|" + file + ")";
+  const member = "(?:" + local + "|" + file + "|\\((-?\\d+)\\))";
+  const priority = "(?:>\\+|\\+>|>-|->)";
+  const separator = "(?:,|" + priority + ")?";
   const match = new RegExp(
-    "^\\[(" + CELL_NAME + ")\\]\\\\?\\((" + ORDINATORE_SRC + ")\\)\\s*=\\s*("
-    + member + "(?:\\s*,?\\s*" + member + ")*)\\s*=?\\s*$",
+    "^\\[(" + CELL_NAME + ")\\]\\s*\\\\?\\((" + ORDINATORE_SRC + ")\\)\\s*=\\s*("
+    + member + "(?:\\s*" + separator + "\\s*" + member + ")*)\\s*=?\\s*$",
   ).exec(line);
   if (!match) return null;
   const [, name, ordinatore, members] = match;
-  const cells = [...members.matchAll(new RegExp(member, "g"))].map(([, declared, external]) => {
-    if (external) requireCell?.(external, lineNo);
-    const cell = declared ?? external;
-    if (!knownNames.has(cell)) throw new CellError("riga " + lineNo + ": cellula non creata: " + cell);
-    return cell;
-  });
+  const cells = [];
+  for (const [, operator, declared, external, literal] of members.matchAll(new RegExp("(" + priority + ")?\\s*" + member, "g"))) {
+    const cell = declared ?? external ?? holderName("number", literal);
+    if (operator === ">-" || operator === "->") {
+      const index = cells.lastIndexOf(cell);
+      if (index >= 0) cells.splice(index, 1);
+      continue;
+    }
+    if (external && !(cell === "+" && knownNames.has(cell))) requireCell?.(external, lineNo);
+    if (literal === undefined && !knownNames.has(cell)) throw new CellError("riga " + lineNo + ": cellula non creata: " + cell);
+    if (operator === "+>") cells.unshift(cell);
+    else if (operator !== ">+" || cells.at(-1) !== cell) cells.push(cell);
+  }
   const meta = [];
   const seenRefs = new Set();
   for (const cell of cells) {
@@ -520,6 +529,35 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
       skipBlanks();
       continue;
     }
+    // Resolve logical positions before connect() applies the ordinatore once.
+    const edit = /^\[([\w+-]+)\]\s*(?:\\?\(([^)]+)\))?\s*=\s*(>\+|\+>|>-|->)\s*\(([\w+-]+)\)$/.exec(rawLine);
+    if (edit) {
+      const [, name, ordering, operator, member] = edit;
+      let tissue = cells.find(c => c.name === name);
+      if (!tissue) {
+        if (!parseOpcode("(" + (ordering ?? "n") + ")")) throw new CellError("Ordinatore non valido");
+        tissue = { name, meta: [], opcode: ["(" + (ordering ?? "n") + ")"], dream: null, fitness: null };
+        cells.push(tissue);
+        seen.add(name);
+        labels.add(name);
+      }
+      if (parseOpcode(tissue.opcode[0])?.op !== "ordering" || (ordering && tissue.opcode[0] !== "(" + ordering + ")")) {
+        throw new CellError("Ordinatore incompatibile per " + name);
+      }
+      const ref = "=(" + member + ")";
+      if (operator.includes("-")) {
+        const pos = tissue.opcode.lastIndexOf(ref);
+        if (pos > 0) tissue.opcode.splice(pos, 1);
+      } else {
+        if (!seen.has(member)) requireCell(member, lineNo);
+        if (operator === "+>") tissue.opcode.splice(1, 0, ref);
+        else if (tissue.opcode.at(-1) !== ref) tissue.opcode.push(ref);
+      }
+      tissue.meta = [...new Set(tissue.opcode.slice(1).map(item => "input " + item.slice(2, -1)))];
+      i++;
+      skipBlanks();
+      continue;
+    }
     const clone = CLONE_LINK.exec(rawLine);
     if (clone) {
       const [, original, target] = clone;
@@ -560,6 +598,13 @@ export function compileSource(source, { sourcePath, modules = new Map(), loading
     }
     const chain = parseChainLabel(rawLine, lineNo, seen, requireCell);
     if (chain) {
+      for (const [, value] of rawLine.matchAll(/\((-?\d+)\)/g)) {
+        const leaf = leafCell("number", value);
+        if (chain.opcode.includes("=(" + leaf.name + ")") && !seen.has(leaf.name)) {
+          seen.add(leaf.name);
+          cells.push(leaf);
+        }
+      }
       if (seen.has(chain.name)) throw new CellError(`riga ${lineNo}: cellula già dichiarata: ${chain.name}`);
       seen.add(chain.name);
       labels.add(chain.name);

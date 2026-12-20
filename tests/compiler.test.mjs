@@ -562,6 +562,7 @@ test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", asy
   try {
     await assert.rejects(runProgram(source, dir, undefined, {
       signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]),
+      instruction() {}, // orologio virtuale per verificare due giri senza attese reali
       trace(event) {
         if (event.kind === "bond" && event.bond.feedback) returns.add(event.bond.tissue);
       },
@@ -692,7 +693,7 @@ test("=>+ estende il tessuto prima di inviarlo al video", async () => {
 
 test("i due filtri ricevono ogni pressione e =>- scollega senza rimuovere cellule", async () => {
   const hello = fs.readFileSync(path.join(root, "examples", "hello-cell.cell"), "utf8");
-  const source = hello.replace("IF INPUT != BACKSPACE", "? SIGNAL != BACKSPACE");
+  const source = hello.replace("IF INPUT != BACKSPACE", "READ INPUT key; ? SIGNAL != BACKSPACE");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hello-elimina-"));
   const frames = [];
   const paths = [];

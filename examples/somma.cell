@@ -1,0 +1,6 @@
+' Due sorgenti in parallelo. La cellula (+) arriva dalla libreria +.cell.
+[Prima]({Kernel: OUTPUT = 10;})
+[Seconda]({Kernel: OUTPUT = 12;})
+[Somma](n-1=n) = [Prima], [Seconda], (+)
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[+] = [VIDEO-TEXT]

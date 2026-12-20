@@ -19,10 +19,22 @@
     </div>
     <button id="run" class="primary">▶ Esegui</button>
     <button id="debug">Debug</button>
+    <button id="detach" hidden>Scollega</button>
     <button id="end" disabled>Termina</button>
   </header>
   <main>
     <section class="source pane" aria-label="Editor sorgente">
+      <section id="machines" aria-label="Connessioni Cell Machine">
+        <div class="heading"><h2>Cell Machine</h2><button id="refresh-machines">Aggiorna</button></div>
+        <form id="endpoint-form">
+          <label for="endpoint">IP e porta o URL del server</label>
+          <div><input id="endpoint" required spellcheck="false" placeholder="127.0.0.1:5182" autocomplete="off"><button type="submit">Collega</button></div>
+          <input id="access-token" type="password" placeholder="Token, se richiesto" aria-label="Token Cell Machine" autocomplete="off">
+        </form>
+        <div id="machine-list"></div>
+        <div id="running-programs"></div>
+        <p id="machine-status" role="status">Connessione in corso…</p>
+      </section>
       <div class="heading"><h2>Sorgente</h2><span id="filename">.cell</span></div>
       <textarea id="source" aria-label="Sorgente Cell" spellcheck="false" wrap="off"></textarea>
       <details id="inputs"><summary>Stimoli di ingresso</summary>

@@ -1,5 +1,7 @@
+import { parseAction } from "./expressions.mjs";
+
 const NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
-export const CELL_NAME = "[A-Za-z_][A-Za-z0-9_-]{0,19}";
+export const CELL_NAME = "(?:[A-Za-z_][A-Za-z0-9_-]{0,19}|\\+)";
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
 const PLACE_LIST = `(?:${PLACE_SRC})(?:,(?:${PLACE_SRC}))*`;
 export const ORDINATORE_SRC = `(?:(?:${PLACE_SRC})(?:\\.\\.(?:${PLACE_SRC}))?|(?:1\\.\\.)?n-1=n|${PLACE_LIST}=n=${PLACE_LIST})`;
@@ -31,6 +33,7 @@ const SEND_DEVICE = new RegExp("^SEND \\[(" + CELL_NAME + ")\\](?:, (OFF|\\d+(?:
 
 export function parseOpcode(line) {
   let match;
+  if (line === "ADD INPUT") return { op: "kernel-step", function: "ADD INPUT" };
   if ((match = WAIT_OUTPUT.exec(line))) return { op: "kernel-step", function: "WAIT OUTPUT", source: match[1], value: match[2], output: match[3] };
   if ((match = FILTER_SIGNAL.exec(line))) {
     return {
@@ -51,7 +54,7 @@ export function parseOpcode(line) {
   if ((match = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "sound", hz: match[1] };
   if (line === "CLOSE") return { op: "close" };
   if ((match = /^DELAY\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "delay", time: match[1] };
-  if ((match = /^=\(([A-Za-z_][A-Za-z0-9_-]*)\)$/.exec(line))) return { op: "send", name: match[1] };
+  if ((match = /^=\(([A-Za-z_][A-Za-z0-9_-]*|\+)\)$/.exec(line))) return { op: "send", name: match[1] };
   if ((match = /^RILASCIO (.*)$/.exec(line))) return { op: "release", value: match[1] };
   if (line.startsWith("(") && line.endsWith(")") && ORDINATORE.test(line.slice(1, -1))) return { op: "ordering" };
   if ((match = /^=\s*\('([^']*)'\)$/.exec(line))) return { op: "char", value: match[1] };
@@ -72,5 +75,5 @@ export function parseOpcode(line) {
   if ((match = NEXT.exec(line))) return { op: "next", name: match[1] };
   if ((match = ASSIGN.exec(line))) return { op: "assign", name: match[1], source: match[2] };
   if ((match = MUL.exec(line))) return { op: "mul", name: match[1], source: match[2] };
-  return null;
+  return parseAction(line);
 }

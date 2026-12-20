@@ -1,0 +1,7 @@
+' La sorgente comunica il proprio indirizzo sul primo canale.
+[Sorgente]({Kernel: OUTPUT = ADDRESS;})
+' Leggere ADDRESS non consuma il messaggio. INPUT consuma e aggiorna SIGNAL.
+[Verifica]({Kernel: IF ADDRESS(INPUT[1]) == INPUT : OUTPUT = SIGNAL;})
+[Percorso](1..n) = [Sorgente], [Verifica]
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Verifica] = [VIDEO-TEXT]

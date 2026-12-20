@@ -1,0 +1,5 @@
+' Digita + per creare una replica. Gli altri tasti mostrano la cellula scelta.
+[Elabora]({Kernel: IF INPUT == '+' : CLONE; OUTPUT = ADDRESS;})
+[Ingresso](1..n) = (KEYBOARD), [Elabora]
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Elabora] = [VIDEO-TEXT]

@@ -1,3 +1,4 @@
+import { Bridge } from "./bridge.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -211,7 +212,7 @@ function deviceEvents(args) {
     const flag = args[index];
     const value = args[index + 1];
     if (value === undefined) throw new CellError("manca il valore per " + flag);
-    if (flag === "--out") continue;
+    if (flag === "--out" || flag === "--peer") continue;
     if (!types.has(flag)) throw new CellError("opzione sconosciuta: " + flag);
     events.push({ type: types.get(flag), value });
   }
@@ -246,9 +247,12 @@ try {
     if (file.endsWith(".cell")) {
       const outDir = argValues(rest, "--out")[0] ?? "build";
       const source = fs.readFileSync(file, "utf8");
+      const bridge = new Bridge();
       try {
+        for (const id of argValues(rest, "--peer")) bridge.spawn(id);
         const result = await runProgram(source, outDir, undefined, {
           sourcePath: file,
+          machine: { bridge },
           instruction: executeInstruction,
           output: outputDevice,
           events: deviceEvents(rest),
@@ -256,6 +260,7 @@ try {
         process.stdout.write(`${formatLiving(result)}\n`);
       } finally {
         voice?.close();
+        await bridge.close();
       }
     } else {
     const values = argValues(rest, "--input");

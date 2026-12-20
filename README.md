@@ -1,15 +1,13 @@
 # CELL — Cellular Evolutionary Language
 
-**Status, 7 December 2026.** Concept, with a first local compiler. That compiler executes programs written in Cell. The files in `examples/` are programs. The draft specification is `CELL-0.2`. It is not a transcription of the original papers. The operators inside parentheses, `=`, `..`, `.`, `n`, and `-1`, are the record of 3 December 2026. On a label they order the stimuli, and otherwise the parentheses define a cell. On 5 December 2026 the signs listed on the papers as operators are cellular functions. The compiler does not yet compile the ordinatore `(n-1=n)`. `[somma]` is the name of that example.
+**Cell 0.2 bootstrap** runs locally on Node.js. The [syntax document](docs!syntax.md) describes the language, the examples and current implementation limits. Cell Studio includes normal execution and a debugger for tissues, cells, Kernel instructions, Dream, Fitness and connector queues.
 
-| | |
-|---|---|
-| Runs locally | `examples/fattoriale.cell`, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/brilla.cell`, `examples/dispositivi.cell`, and `tests/compiler.test.mjs` |
-| Host | JavaScript on Node, chosen 27 November 2026 |
-| 3 December 2026 | A cell compiles to opcode. The native program is the CVM interpreter. The compiler is later written in Cell. A symbol is a cell. `('Hello')` is an ordered tissue. The bootstrap accepts `(1..n)`, `(n)`, and a place or a span such as `(4..7)`, `(6..n-1)`, and `(n-4)`. It does not yet compile the other ordinatori. |
-| 5 December 2026 | The signs listed on the papers as operators are cellular functions. `[somma](n-1=n) = (1)(2)(+)` brings 1 and 2 to `(+)`. `=[somma]` stimulates `(+)` to release output. The compiler does not yet compile the ordinatore `(n-1=n)`. `[somma]` is the name of that example. It accepts the ordinatore of the labels. Dream is the cell's internal memory: the input and output table, the time between them, and a cache. `examples/contatore.cell` writes the count into that memory. |
-| Not in this compiler | Dream as a network, quorum, liquidity, the editor |
-| Next | A text stream, then one cell that reads a source and writes `.CELL`, `.CEX`, and `.CBK` |
+```powershell
+node --test tests/compiler.test.mjs tests/machine.test.mjs tests/studio-machines.test.mjs
+node src/editor/server.mjs 4174 M2 M3
+```
+
+Open [Cell Studio](http://127.0.0.1:4174/) and select `bridge.cell`. The Cell Machine panel shows each runtime's identity and version. The optional `M2` and `M3` arguments enable two additional local worker threads. Press `+` once and type several characters. The display shows which machine handled each character. Use **Connetti** and **Scollega** to change which machines report debug events. In another Studio tab, choose **Aggiorna** and **Osserva** to follow a running program without restarting it.
 
 The dated record is [PROGRESS.md](PROGRESS.md). The same state is on the public page [umainnovation.com/cell](https://www.umainnovation.com/cell.html). The model below is the language, not a claim that the compiler already does all of it.
 

@@ -6,7 +6,7 @@ Ciò che non è scritto qui non è ancora sintassi.
 
 ## Cellula
 
-La cellula è l'unità. Una cellula formata si esegue quando arriva uno stimolo. Una volta in esecuzione non ha una procedura di avvio. La stessa cellula può avere più avvii insieme, oppure nessuno.
+La cellula è l'unità. I suoi Kernel sono ciclici e restano attivi anche in assenza di stimoli. La Cell Machine decide quando eseguirli. Più Kernel possono ascoltare contemporaneamente lo stesso ingresso. Il primo che legge lo stimolo lo consuma.
 
 Una cellula è un thread e un tessuto è un gruppo di thread collegati. Gli stimoli possono percorrere più rami contemporaneamente. Il bootstrap apre insieme le cellule come attività asincrone di Node.js. Una pausa scritta nel codice resta nel codice. Non è una pausa dell'oggetto.
 
@@ -16,7 +16,7 @@ Una cellula è composta di aree. Un'area si scrive nello schema inline, sotto. I
 
 Il significato delle parentesi tonde dipende dalla posizione e dal contenuto.
 
-- Dopo un'etichetta sono l'ordinatore: ordinano gli stimoli.
+- Dopo un'etichetta racchiudono l'ordinatore che inizializza gli Entanglement della trama.
 - Un valore letterale tra parentesi tonde definisce una cellula costante, simbolo o un tessuto di simboli. `(+)` indica la funzione cellulare.
 - Un nome tra parentesi tonde, come `(RasterizeText)`, chiede di leggere `RasterizeText.cell`. `[RasterizeText]` usa una definizione già dichiarata o caricata.
 
@@ -46,7 +46,7 @@ Gli operatori stanno nelle parentesi, insieme a `=`.
 
 `= [brilla.cell]` invia lo stimolo al programma. La prima volta, se le cellule non esistono, bisogna crearle. Una volta che ci sono, si creano i legami con gli ordinatori. Dopodiché partono tutte le funzioni, con gli stimoli, i dream, il kernel e i fitness, e il programma inizia a vivere. In `examples/brilla.cell` la prima cellula definita è `Do`.
 
-L'ordinatore lavora mentre le cellule vengono create. Serve a descrivere in fretta i legami tra i thread. Poi non guida più lo stimolo: lo stimolo segue i legami già scritti sulle cellule.
+L'ordinatore si applica una sola volta, alla prima definizione della trama. Stabilisce come collegare gli ingressi e le uscite degli elementi della trama. Durante l'esecuzione gli stimoli seguono gli Entanglement esistenti. Solo i Kernel possono modificarli. L'ordinatore non viene riapplicato quando la trama cambia.
 
 `=` e la virgola sono gli stessi operatori anche fra etichette. Il compilatore crea prima i legami di ogni sequenza. Poi sistema i legami ancora aperti secondo l'ordinatore delle etichette. Se quell'ordinatore non è scritto, è la virgola delle etichette: gli input aperti restano aperti, e lo stimolo nullo entra in quelle linee. Scrivere la virgola non cambia i legami. `= [A] = [B]` lega le cellule con input aperto di `[B]` agli output aperti di `[A]`.
 
@@ -105,7 +105,273 @@ La voce mantiene la frequenza fino a un nuovo stimolo. Due frequenze successive 
 
 Il `Dream` è la memoria interna della cellula. Oltre a ciò che il `Kernel` ci scrive, costruisce la tabella degli stimoli di input e di output e tiene il tempo tra i due, insieme alla frequenza. Una riga già scritta nel dream è memoria e risponde subito. Un legame imparato, in base a quel tempo e a quella frequenza, può essere fissato: la cellula non esegue il `Kernel` e rilascia direttamente l'output. È la cache.
 
-Una cellula può dichiarare più blocchi `{Kernel: ...}` nello stesso schema. Ogni stimolo avvia un subthread per blocco. I subthread hanno registri locali e condividono il `Dream` della cellula. Nel bootstrap avanzano come attività asincrone. I risultati destinati alla continuazione ordinata vengono propagati al termine dei blocchi.
+Una cellula può dichiarare più blocchi `{Kernel: ...}` nello stesso schema. Ogni Kernel è un subthread ciclico con registri locali. I subthread condividono il `Dream` e gli ingressi della cellula. Ciascun Kernel può emettere uno stimolo indipendentemente dal punto raggiunto dagli altri nel proprio ciclo.
+
+Un semaforo protegge le scritture sul `Dream` condiviso. Anche le scritture sullo stesso `Output` sono protette da un semaforo. Se due Kernel tentano di scrivere contemporaneamente sulla stessa risorsa, scrive un Kernel alla volta. Chi progetta la cellula deve tenere conto dell'ordine in cui le scritture concorrenti possono avvenire.
+
+### Cell Machine e stato della cellula
+
+Nel Kernel, `INPUT(A)` indica l'insieme ordinato degli Entanglement di ingresso della cellula `A`. Gli indici partono da 1. `INPUT(A)[1]` seleziona il primo connettore di ingresso di `A`, `INPUT(A)[2]` il secondo. L'indice identifica il connettore. L'ordine di lettura degli stimoli dipende dalla FIFO di quel connettore.
+
+#### Accesso agli Entanglement dal Kernel
+
+Tramite `INPUT` e `OUTPUT` il Kernel può operare sul singolo Entanglement. Per esempio, sul lato `INPUT[2]` la cellula collegata è quella che invia gli stimoli, mentre sul lato `OUTPUT[2]` è quella che li riceve.
+
+Quando il connettore è collegato, il Kernel può consultare informazioni di base sulla cellula all'altro capo del legame e ottenerne l'indirizzo. Può scollegare il connettore, lasciarlo aperto oppure collegarlo a un'altra cellula di cui conosce l'indirizzo, nella stessa trama o in una trama diversa. Queste modifiche avvengono durante l'esecuzione senza riapplicare gli ordinatori.
+
+`ADDRESS` senza argomenti restituisce l'indirizzo della cellula che esegue il Kernel. Per comunicarlo come stimolo sulla prima uscita, il Kernel scrive
+
+```cell
+OUTPUT = ADDRESS;
+```
+
+`ADDRESS(INPUT[2])` legge la proprietà indirizzo dell'Entanglement sul secondo canale di ingresso. Restituisce l'indirizzo della cellula che invia gli stimoli su quel canale. In questa espressione `INPUT[2]` identifica il connettore. La consultazione lascia invariati sia la FIFO sia `SIGNAL[2]`.
+
+Per esempio, se `SIGNAL[2]` vale `10` e la FIFO contiene `20` e `30`, dopo `ADDRESS(INPUT[2])` la cache vale ancora `10` ed entrambi gli stimoli restano in coda. La successiva lettura diretta di `INPUT[2]` restituisce `20` e aggiorna `SIGNAL[2]` a `20`.
+
+Il Kernel può modificare il legame scrivendo nella proprietà `ADDRESS`. Per esempio, per collegare la prima uscita alla cellula da cui provengono gli stimoli del secondo ingresso, scrive
+
+```cell
+ADDRESS(OUTPUT[1]) = ADDRESS(INPUT[2]);
+```
+
+Il secondo ingresso rimane collegato. L'assegnazione modifica la destinazione della prima uscita senza inviare l'indirizzo come stimolo. Per scollegare la prima uscita e lasciare aperto il connettore, il Kernel scrive
+
+```cell
+ADDRESS(OUTPUT[1]) = NULL;
+```
+
+Dopo lo scollegamento il Kernel non può più recuperare da quel connettore l'indirizzo della cellula precedente. Se gli servirà per ristabilire il legame, può leggerlo prima dello scollegamento e conservarlo nel `Dream`. Per raggiungere una cellula con cui non ha legami e di cui non conosce l'indirizzo, può farselo comunicare tramite uno stimolo su un collegamento esistente. `ADDRESS` consulta il singolo Entanglement e non offre una ricerca globale delle cellule.
+
+L'indirizzo è un riferimento utilizzabile dal programma Cell. L'ID locale di esecuzione e la firma di origine restano interni alla Cell Machine. Nel bootstrap 0.2 l'indirizzo è un valore opaco rappresentato da una stringa. La lettura su un connettore aperto restituisce `NULL`. Sono scelte di questa implementazione. Il programma non deve interpretare il formato dell'indirizzo.
+
+#### Lettura e invio degli stimoli
+
+Ogni connettore di ingresso ha una propria coda FIFO. Gli stimoli si accodano nell'ordine in cui arrivano su quel connettore. Se arrivano `10`, `20` e `30` mentre i Kernel sono impegnati, le tre letture successive da quel connettore restituiscono `10`, `20` e `30`. Le altre code conservano i propri stimoli.
+
+Nel Kernel della cellula corrente, `INPUT` equivale a `INPUT[1]`. Se la prima FIFO è vuota e la seconda contiene `10`, la lettura di `INPUT` restituisce `NULL`. Il valore `10` resta disponibile per `INPUT[2]`.
+
+La lettura di `INPUT` preleva e rimuove in un'unica operazione lo stimolo in testa alla FIFO del connettore letto. Anche se più Kernel tentano di leggere lo stesso stimolo contemporaneamente, solo il primo lo riceve. La lettura successiva sullo stesso connettore restituisce lo stimolo seguente oppure `NULL` se la coda è vuota.
+
+Per condividere il valore con tutti i Kernel, il programma può farlo scrivere nel `Dream` dal Kernel che ha letto `INPUT`. Una volta completata la scrittura, tutti i Kernel della cellula possono leggere quel valore dalla memoria condivisa.
+
+`SIGNAL` restituisce l'ultimo valore letto da `INPUT` nella cellula. Ogni ingresso ha una propria cache veloce, condivisa da tutti i Kernel della cellula e mantenuta fuori dal `Dream`. Per i Kernel `SIGNAL` è di sola lettura. Leggerlo lascia intatta la FIFO. La Cell Machine aggiorna la cache del connettore a ogni lettura di `INPUT`, anche quando la lettura restituisce `NULL`.
+
+Se la seconda FIFO contiene `10` e `20`, un Kernel che legge `INPUT[2]` consuma `10`. Tutti i Kernel possono ora leggere `10` tramite `SIGNAL[2]`, anche più volte. La seconda lettura di `INPUT[2]` consuma `20` e lascia la FIFO vuota. A questo punto `SIGNAL[2]` vale `20`. Se la FIFO è ancora vuota alla terza lettura di `INPUT[2]`, questa restituisce `NULL` e anche `SIGNAL[2]` diventa `NULL` per tutti i Kernel della cellula.
+
+`OUTPUT` conserva l'ultimo valore inviato.
+
+Ogni connettore di uscita ha una propria coda FIFO. Quando il Kernel scrive `OUTPUT` senza specificare un connettore, usa il primo connettore di uscita della cellula. Per esempio, `OUTPUT = 10` accoda `10` soltanto alla FIFO del primo connettore.
+
+Gli stimoli attraversano il connettore nell'ordine in cui sono stati accodati. Due invii dello stesso valore producono due stimoli distinti. Se un Kernel invia `10`, `20` e `30` sullo stesso connettore prima che inizi la consegna, la FIFO contiene ancora tutti e tre gli stimoli in quest'ordine e `OUTPUT` vale già `30`.
+
+Per decidere se eseguire i Kernel, la Cell Machine valuta gli stimoli disponibili, le associazioni tra input e output nel `Dream` e lo stato della cellula. Considera in particolare la duplicazione, il trasferimento, l'esecuzione della Fitness e la cancellazione imminente. Quando il Dream può già fornire la risposta, la Cell Machine può evitare di rieseguire il Kernel.
+
+Ogni Entanglement tra due cellule collega due FIFO indipendenti. Per un legame da `A` a `B`, lo stimolo parte dalla FIFO di uscita di `A` e, dopo la trasmissione, entra nella FIFO di ingresso di `B`. Ciascuna cellula mantiene le proprie code anche quando le due cellule vivono su Cell Machine differenti.
+
+Ogni Cell Machine gestisce la capacità e il bilanciamento delle FIFO di ingresso e di uscita delle cellule che ospita. Il bilanciamento preserva l'ordine di arrivo degli stimoli in ciascuna coda.
+
+Quando la Cell Machine clona una cellula, la copia eredita la struttura, il codice di tutti i Kernel, la Fitness e il contenuto del `Dream` al momento della duplicazione. Il clone nasce con le FIFO di ingresso e di uscita vuote e con la cache `SIGNAL` di ciascun ingresso vuota. Gli stimoli già accodati restano nella cellula originale.
+
+Il `Dream` appartiene alla singola cellula ed è condiviso tra i suoi Kernel. Il clone ne riceve una copia indipendente. Da quel momento ogni cellula aggiorna il proprio `Dream` senza propagare le modifiche alla madre o alle altre repliche. La Cell Machine non sincronizza periodicamente i `Dream` delle cellule che lavorano in parallelo.
+
+Il clone inizia una propria sequenza di stati. Alla nascita `STATE` vale `BIRTH` e `PREVIOUS STATE` vale `NULL`. La Cell Machine determina le successive transizioni del clone indipendentemente dalla cronologia dell'originale.
+
+### Clonazione per parallelismo e bilanciamento degli stimoli
+
+Quando la cellula `A` si clona in `B` per ripartire il carico, `A` continua a elaborare tutti gli stimoli già presenti nella propria FIFO di ingresso. `B` nasce con le FIFO vuote e partecipa al bilanciamento solo quando è pronta.
+
+Da quel momento lo stesso Entanglement offre due percorsi, ciascuno con un peso. Per ogni nuovo stimolo la Cell Machine sceglie un solo percorso e consegna lo stimolo alla FIFO di ingresso della cellula selezionata. La Cell Machine adegua i pesi in base alla capacità prevista di ciascuna cellula di gestire il carico. A parità di capacità prevista, l'obiettivo è ripartire a metà il nuovo carico. Ogni FIFO conserva l'ordine degli stimoli ricevuti.
+
+Per esempio, se la FIFO di `A` contiene già `10, 12, 45, 67` quando `B` è pronta, tutti e quattro gli stimoli restano a carico di `A`. Solo gli stimoli successivi possono essere indirizzati a `B`.
+
+Ogni cellula elabora gli stimoli alla propria velocità. La Cell Machine misura la velocità di elaborazione di ciascuna cellula e usa le misure per ricalibrare i pesi dei percorsi dell'Entanglement per gli stimoli successivi.
+
+Salvo i vincoli imposti dagli ordinatori programmati nelle trame, i risultati che confluiscono nella stessa FIFO escono in ordine di arrivo. La Cell Machine non ricostruisce l'ordine degli ingressi prima della distribuzione. Per esempio, se `A` riceve `10` e subito dopo `B` riceve `12`, il risultato di `B` esce per primo se raggiunge la FIFO prima di quello di `A`.
+
+Quando il peso di un percorso scende a zero, la Cell Machine smette di indirizzarvi nuovi stimoli e può candidare la cellula all'apoptosi per inefficienza. Il peso zero da solo non determina il passaggio a `APOPTOSIS`.
+
+#### Posizione di una cellula nella trama
+
+Gli operatori `>+` e `+>` indicano la priorità di inserimento. La Cell Machine usa questa indicazione per assegnare all'elemento un ID logico nella trama. La posizione logica è distinta dall'ID di esecuzione della cellula e dalla direzione degli Entanglement. Senza ordinatore, la posizione predefinita per un nuovo elemento è in fondo alla collezione.
+
+Un clone che ripartisce il carico della madre nella stessa trama condivide la sua posizione logica e lavora in parallelo con lo stesso ordinamento. Per esempio, se la madre occupa il posto 2 di una sequenza di tre elementi, anche il clone lavora al posto 2. Il posto 3 rimane invariato.
+
+| Espressione | Effetto |
+| --- | --- |
+| `[somma] (1..n) =>+ (+)` | Aggiunge `(+)` in fondo alla catena solo se l'ultimo elemento non è già `(+)`. |
+| `[somma] (1..n) =+> (+)` | Inserisce `(+)` come primo elemento della catena. |
+
+Il controllo sull'ultimo elemento riguarda la cellula indicata a destra della trama. Quando invece si accoda uno stimolo a un tessuto di simboli, come in `[FilterChar] =>+ [HELLO]`, anche due simboli uguali consecutivi occupano due posti.
+
+Gli operatori `>-` e `->` hanno lo stesso effetto. Rimuovono l'elemento dalla trama se presente. Se manca, la trama resta invariata. La rimozione non distrugge la cellula. Le forme `<+` e `<-` non hanno ancora una semantica definita.
+
+In `[Contenitore] (n) = [Interna] >+ (Cellula)`, `>+` indica la posizione di inserimento di `(Cellula)` in `[Contenitore]`. Gli Entanglement iniziali dipendono dalla definizione di `[Contenitore]` e dal suo ordinatore. Da `>+` da solo non si può dedurre quali uscite raggiungano la cellula.
+
+#### Somma distribuita
+
+La Cell Machine tende a clonare raramente una cellula come `(+)` di propria iniziativa. Chi programma la trama deve comunque tenere conto della clonazione, soprattutto quando la richiede con `CLONE`. Se due copie lavorano in parallelo su Cell Machine diverse, ciascuna accumula un totale parziale nel proprio `Dream`.
+
+Le uscite dei cloni confluiscono già nell'uscita della trama nell'ordine in cui i cloni restituiscono i risultati. La trama esterna può elaborare questi stimoli con una sola cellula finale.
+
+```cell
+[sommatoria] (1..n) = [somma] >+ (+)
+```
+
+Qui `[somma]` e `(+)` occupano rispettivamente il primo e il secondo posto di `[sommatoria]`. L'ordinatore `(1..n)` collega in sequenza i due posti. Con `(n)` i posti sarebbero in parallelo. I cloni interni a `[somma]` lavorano alla posizione delle rispettive madri. La cellula finale riceve gli stimoli emessi da `[somma]`, compresi gli eventuali totali progressivi.
+
+In questo esempio il Kernel della cellula finale può bloccare la propria clonazione con `IF NEXT STATE == CLONING : NOT CLONE;`. Il Kernel di ciascun accumulatore può verificare `STATE == BIRTH` e azzerare il valore di uscita nel proprio `Dream` per partire da zero anche quando nasce da un clone. Entrambe le scelte dipendono dalla funzione programmata nei Kernel.
+
+Il compilatore 0.2 risolve queste priorità durante la composizione della trama, prima di applicare l'ordinatore. Per modificare un Entanglement in esecuzione si usa `ADDRESS`. La libreria `library/+.cell` usa l'istruzione sperimentale `ADD INPUT` del bootstrap. Legge il canale su cui è arrivato lo stimolo numerico, lo somma al valore della riga `0` del Dream e rilascia il totale. La somma dipende dal codice della cellula e può essere ridefinita.
+
+### Trasferimento e apoptosi
+
+Il trasferimento su un'altra Cell Machine inizia con una clonazione. Gli Entanglement della cellula trasferita restano attivi. Quando un legame collega cellule su macchine diverse, le Cell Machine gestiscono un bridge che trasmette gli stimoli dalla FIFO di uscita alla FIFO di ingresso. Il bridge è trasparente al programma Cell, che usa gli stessi riferimenti e connettori come in un unico ambiente di esecuzione.
+
+La continuità dei legami è indipendente dalla gestione degli stimoli già accodati. Il programma sceglie, in base al compito della cellula, se trasferire al clone gli stimoli ancora in attesa nelle FIFO di ingresso.
+
+- **Se l'originale resta attiva**, può continuare a elaborare le proprie code. Il clone riceve gli stimoli attraverso gli Entanglement del nuovo contesto.
+- **Se l'originale entra in apoptosi**, un suo Kernel può rilevare lo stato di eliminazione, collegarsi al clone e inoltrargli gli stimoli di ingresso ancora da elaborare. Il programma decide quali ingressi trasferire e quando, tenendo conto dei nuovi Entanglement del clone. Uno stimolo valido nel contesto di origine potrebbe avere un significato diverso a destinazione.
+
+Durante l'apoptosi, gli stimoli già accodati in uscita vengono consegnati dagli Output dell'originale fino allo svuotamento delle rispettive FIFO. Terminata la gestione degli ingressi prevista dal programma e svuotate le uscite, la Cell Machine elimina la cellula originale.
+
+### Repliche e interruzioni della comunicazione
+
+Le Cell Machine riconoscono le repliche dalla firma identificativa ereditata a ogni clonazione. La firma è l'ID della cellula di origine e si conserva anche quando si clona un clone. Ogni replica riceve inoltre un proprio ID locale di esecuzione. Entrambi gli identificativi sono interni alle Cell Machine e invisibili al programma Cell.
+
+Ogni clonazione crea una nuova cellula, anche quando la destinazione ospita già una replica con la stessa firma. La nuova cellula nasce in `BIRTH` con una copia del `Dream` della sorgente, le FIFO vuote e la cache `SIGNAL` vuota. Durante la clonazione la replica precedente rimane disponibile e può continuare a elaborare stimoli. Solo a clonazione completata la nuova replica può sostituirla.
+
+La logica dei Kernel determina se la replica precedente continua a lavorare insieme alla nuova per ripartire il carico. Se dopo la sostituzione la replica precedente rimane inutilizzata, la Cell Machine la porta automaticamente in apoptosi (`APOPTOSIS`). Si applicano le regole di gestione delle FIFO descritte in «Trasferimento e apoptosi». I Kernel possono leggere lo stato e reagire alla transizione, mentre la Cell Machine gestisce il cambiamento di stato.
+
+Se la Cell Machine di destinazione diventa irraggiungibile, gli stimoli in attesa di trasmissione restano nella FIFO di uscita del mittente. La Cell Machine può attendere il ripristino del collegamento oppure cercare su altre Cell Machine una replica disponibile con la stessa firma. Il passaggio è trasparente al programma Cell.
+
+Per esempio, una cellula che calcola il fattoriale può essere presente su tre Cell Machine. Una sola copia è in `RUNNING` e le altre due restano in attesa. Se il collegamento con la copia attiva si interrompe mentre una delle macchine sta creando una nuova replica, su quella macchina può ancora subentrare la replica precedente.
+
+### Lettura dello stato
+
+Ogni cellula nasce in `BIRTH` e ha un solo stato corrente alla volta. La Cell Machine determina le transizioni. Tutti i Kernel della cellula possono consultare in sola lettura le tre espressioni seguenti.
+
+| Espressione | Valore |
+| --- | --- |
+| `PREVIOUS STATE` | Stato immediatamente precedente a quello corrente. |
+| `STATE` | Stato corrente. |
+| `NEXT STATE` | Prossimo stato previsto dalla Cell Machine. |
+
+La Cell Machine in esecuzione definisce le costanti enumerative numeriche degli stati. Ogni versione della Cell Machine può introdurre ulteriori stati. I Kernel possono confrontare le costanti disponibili con ciascuna delle tre espressioni.
+
+| Costante | Significato |
+| --- | --- |
+| `BIRTH` | Nascita della cellula |
+| `RUNNING` | Esecuzione ordinaria |
+| `SLEEP` | Riposo |
+| `CLONING` | Clonazione |
+| `MIGRATION` | Trasferimento |
+| `FITNESS` | Esecuzione della Fitness |
+| `APOPTOSIS` | Eliminazione programmata |
+
+Negli esempi i puntini indicano l'istruzione da eseguire quando la condizione è vera.
+
+```cell
+IF STATE == APOPTOSIS : ...
+IF STATE == CLONING : ...
+IF STATE == MIGRATION : ...
+IF PREVIOUS STATE == FITNESS : ...
+IF NEXT STATE == MIGRATION : ...
+```
+
+`PREVIOUS STATE` restituisce `NULL` finché la cellula non ha avuto uno stato precedente. `NEXT STATE` restituisce `NULL` ogni volta che la Cell Machine non ha ancora previsto la prossima transizione, anche durante l'esecuzione.
+
+Durante `CLONING`, il Kernel può consultare `NEXT STATE` per conoscere lo scopo della clonazione, se la Cell Machine ha già previsto il passaggio successivo. Per esempio, nella sequenza `CLONING` → `FITNESS`, durante la clonazione `STATE` vale `CLONING` e `NEXT STATE` vale `FITNESS`. Dopo il passaggio, `PREVIOUS STATE` vale `CLONING` e `STATE` vale `FITNESS`. Una clonazione può anche precedere un trasferimento (`MIGRATION`) o un'apoptosi (`APOPTOSIS`).
+
+### Trasformazioni avviate dal Kernel
+
+La Cell Machine può avviare autonomamente una trasformazione in base alle metriche che raccoglie. Un Kernel può anche impartire un'istruzione diretta alla Cell Machine. In questo caso la Cell Machine prepara la cellula alla trasformazione indicata senza attendere che le metriche soddisfino i criteri automatici.
+
+| Istruzione del Kernel | Operazione da preparare | Stato durante l'operazione |
+| --- | --- | --- |
+| `CLONE` | Clonazione della cellula | `CLONING` |
+| `APOPTOSIS` | Eliminazione programmata della cellula | `APOPTOSIS` |
+| `FITNESS` | Esecuzione della Fitness della cellula | `FITNESS` |
+
+La Cell Machine gestisce le transizioni anche quando l'iniziativa parte dal Kernel. `STATE`, `PREVIOUS STATE` e `NEXT STATE` restano di sola lettura. L'esecuzione dell'istruzione avvia la preparazione e non implica che lo stato sia già cambiato alla lettura successiva.
+
+La posizione distingue le istruzioni dalle costanti di stato. Per esempio, nella riga seguente `FITNESS` è la costante confrontata con lo stato precedente e `APOPTOSIS` è l'istruzione da eseguire se la condizione è vera.
+
+```cell
+IF PREVIOUS STATE == FITNESS : APOPTOSIS;
+```
+
+#### Blocco di una transizione prevista
+
+Un Kernel può impedire una transizione se verifica con `NEXT STATE` che la Cell Machine la prevede e impartisce il comando di blocco corrispondente. La regola vale per tutti gli stati. Per esempio, una cellula che deve mantenere un unico totale può eseguire questa istruzione nel proprio Kernel ciclico.
+
+```cell
+IF NEXT STATE == CLONING : NOT CLONE;
+```
+
+`NOT CLONE` blocca solo la clonazione prevista e verificata dal Kernel. Il comando non disabilita permanentemente la clonazione e non annulla una clonazione già in corso. Se la Cell Machine prevede una nuova clonazione, il Kernel deve verificare di nuovo `NEXT STATE` per bloccarla. La Cell Machine mantiene la gestione dello stato.
+
+#### Destinazione di `CLONE`
+
+| Istruzione | Scelta della destinazione |
+| --- | --- |
+| `CLONE;` | La Cell Machine valuta le condizioni di esecuzione e sceglie la destinazione. |
+| `CLONE 'identificativo-machine';` | Il Kernel indica la Cell Machine di destinazione tramite il suo identificativo. |
+
+Con una destinazione esplicita, la Cell Machine avvia sempre in parallelo alla cellula di origine un processo di clonazione per trasferimento verso la macchina indicata. La cellula di origine può continuare a elaborare stimoli durante il trasferimento. Il clone nasce in `BIRTH` sulla destinazione. Per la gestione degli Entanglement, delle FIFO e dell'eventuale apoptosi dell'originale valgono le regole di «Trasferimento e apoptosi».
+
+#### Stato della madre e conferma dal clone
+
+Al termine della clonazione la cellula madre può tornare in `RUNNING` oppure avviarsi verso `APOPTOSIS`. La Cell Machine non comunica al Kernel l'eventuale fallimento della clonazione. Il confronto `PREVIOUS STATE == CLONING` indica soltanto che la madre era in fase di clonazione e non permette di dedurne l'esito.
+
+Solo la Cell Machine conosce automaticamente la relazione tra madre e clone. La clonazione non crea alcun Entanglement implicito di ritorno verso la madre.
+
+Se il programma richiede una conferma, deve definire esplicitamente un Entanglement dal clone alla madre e programmare il Kernel del clone perché invii uno stimolo su quel legame. La madre riceve la conferma su un proprio ingresso. L'assenza dello stimolo, da sola, non dimostra che la clonazione sia fallita.
+
+### Compatibilità tra versioni della Cell Machine
+
+Una cellula può entrare solo negli stati previsti dalla Cell Machine che la ospita. In un confronto con `STATE`, una costante di stato sconosciuta alla versione in esecuzione vale `NULL`. Per esempio, se la versione corrente non definisce `MIGRATION`, il Kernel valuta `STATE == MIGRATION` come `STATE == NULL`. Lo stato corrente della cellula conserva il proprio valore.
+
+`VERSION` restituisce la versione della Cell Machine che ospita la cellula. Il Kernel può confrontarla con una stringa per scegliere il comportamento adatto a quella versione.
+
+```cell
+IF VERSION == '123456' : ...
+```
+
+`MACHINE` restituisce l'identificativo della Cell Machine che ospita la cellula. Tutti i Kernel possono leggere `MACHINE` e `VERSION` in sola lettura. Se un trasferimento crea un clone su un'altra Cell Machine, il clone legge l'identificativo e la versione della destinazione fin da `BIRTH`. L'originale continua a leggere quelli della macchina di origine finché vi risiede.
+
+Ogni Cell Machine assegna alle cellule identificativi interni validi nel proprio contesto di esecuzione. Il programma Cell accede alle cellule tramite i riferimenti del linguaggio, per esempio `(Audio)`. I Kernel non possono leggere gli identificativi interni delle cellule. `MACHINE` identifica la macchina ospitante.
+
+### Verifica nel bootstrap 0.2
+
+Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.2'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
+
+Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel della cellula. Le attivazioni dello stesso Kernel si accodano, mentre Kernel diversi possono procedere insieme. Gli aggiornamenti del Dream e il prelievo dalla FIFO avvengono in sezioni sincrone senza sospensioni. Ogni uscita serializza le proprie trasmissioni. La continuazione di una trama ordinata attende il completamento dei Kernel. Il bootstrap riesamina le condizioni di stato alle transizioni e supporta cicli autonomi con `DELAY` su cellule indipendenti avviate esplicitamente o collegate in uscita.
+
+Il bilanciamento usa il tempo medio di elaborazione e il lavoro già assegnato. L'ambiente può fornire un criterio per avviare trasformazioni automatiche. In assenza di tale criterio, il bootstrap esegue i comandi programmati. `FITNESS` attiva la fase `Mutation` se presente. `APOPTOSIS` disattiva la cellula dopo lo svuotamento delle uscite. Lo storico resta disponibile al debugger. La raccolta automatica delle cellule inutilizzate e la politica di sostituzione delle repliche restano da completare.
+
+Per provare due Cell Machine locali con un bridge tra thread separati, avviare Studio o il singolo esempio da terminale.
+
+```powershell
+node src/editor/server.mjs 4174 M2
+node src/cellc/cli.mjs run examples/bridge.cell --peer M2 --keyboard '+abcde' --out build/bridge
+```
+
+In Studio selezionare `bridge.cell`, avviare il debug, premere `+` una volta e digitare altri caratteri. Il video mostra la macchina che ha elaborato ciascuno stimolo. In `repliche.cell` mostra invece l'indirizzo della cellula. `indirizzi.cell` confronta l'indirizzo sul legame con quello comunicato dallo stimolo. `somma.cell` mostra i totali progressivi di due ingressi.
+
+Il bridge trasporta il codice e il Dream iniziale della replica e scambia stimoli e risultati. In Studio e nella CLI ogni destinazione configurata usa un thread locale separato. Per collegare processi distinti, l'applicazione ospitante può fornire una connessione bidirezionale già stabilita tra ambienti fidati. Il mittente usa `Bridge.connectStream(id, stream)` e la destinazione usa `hostStream(stream, { id, version })`. La prova automatica usa due processi Node e una connessione TCP su localhost. Il protocollo accetta codice Cell e non autentica le controparti. Usarlo solo su canali fidati.
+
+Se una macchina è scollegata, il bilanciatore preferisce le repliche disponibili. Restano da completare il recupero degli stimoli in transito dopo una disconnessione, la modifica remota dei legami e la migrazione completa dei dispositivi.
+
+### Connessioni del debugger di Cell Studio
+
+Il pannello **Cell Machine** mostra `MACHINE` e `VERSION` dichiarati da ogni macchina raggiungibile. Passando sul nome si consultano gli stati supportati. **Aggiorna** interroga le macchine e aggiorna l'elenco dei programmi in esecuzione su questo server Studio.
+
+Con **Connetti** e **Scollega** si scelgono le macchine da osservare. La scelta vale per la scheda corrente e può cambiare durante il debug. I nuovi eventi interni delle macchine scollegate non vengono mostrati. L'esecuzione, i percorsi degli stimoli e gli eventi già registrati restano invariati. La struttura della rete e i transiti al confine di una macchina osservata rimangono visibili. Per esempio, `local → M2` indica un passaggio tra macchine. Gli eventi di Kernel, FIFO e stato provenienti da `M2` sono inviati dal suo runtime.
+
+Per osservare un programma già avviato anche in modalità normale, aprire una seconda scheda dello stesso Studio, premere **Aggiorna** e scegliere **Osserva**. La seconda scheda riceve il grafo corrente e gli eventi successivi. La tastiera rimane nella scheda che ha avviato il programma. **Scollega debugger** termina solo l'osservazione.
+
+Il comando `node src/editor/server.mjs 4174 M2 M3` registra due worker locali oltre alla macchina `local`. Per un endpoint TCP già predisposto con il protocollo di `hostStream`, l'operatore del server può indicare una destinazione come `M2@127.0.0.1:5182` al posto di `M2`. Studio verifica che la macchina dichiari l'identità attesa. Usare soltanto collegamenti fidati. Il pannello elenca i programmi gestiti da questa istanza di Studio e non ricerca processi arbitrari sulla rete.
 
 ## Etichetta
 
@@ -180,9 +446,9 @@ Se gli stimoli arrivano più rapidamente di quanto `VIDEO-TEXT` riesca a elabora
 [KEYBOARD] = [DeleteChar] =>- [HELLO] = [VIDEO-TEXT]
 ```
 
-Ogni pressione stimola entrambi i filtri. Nel Kernel `INPUT` indica il valore in ingresso, `SIGNAL` lo stimolo dell’attivazione corrente e `OUTPUT` il valore in uscita. In questi filtri `INPUT` e `SIGNAL` leggono il carattere appena ricevuto. `OUTPUT = NULL` ferma il ramo a valle del filtro. Il carattere prosegue se la condizione è falsa. Si può scrivere `? INPUT == BACKSPACE : OUTPUT = NULL` come forma compatta di `IF INPUT == BACKSPACE : OUTPUT = NULL`.
+Ogni pressione stimola entrambi i filtri. In ciascun filtro la condizione legge il carattere da `INPUT`. Da quel momento i Kernel della stessa cellula possono rileggerlo tramite `SIGNAL` senza consumare il carattere successivo. `OUTPUT = NULL` ferma il ramo a valle del filtro. Il carattere prosegue se la condizione è falsa. Si può scrivere `? INPUT == BACKSPACE : OUTPUT = NULL` come forma compatta di `IF INPUT == BACKSPACE : OUTPUT = NULL`.
 
-`=>+` aggiunge lo stimolo in coda alla composizione della destinazione. `=>-` scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Backspace su un tessuto vuoto lascia invariata la composizione. La cellula scollegata resta disponibile per altri Entanglement o per un nuovo inserimento. Il recupero delle cellule rimaste inattive e prive di stimoli è un meccanismo separato da implementare nel runtime di Cell. Nell’esempio i caratteri diversi da Backspace passano per `FilterChar` e occupano un nuovo posto in `HELLO`. Backspace passa per `DeleteChar` e scollega il posto in coda. Si crea una cellula simbolo solo se manca, altrimenti il nuovo posto usa la cellula esistente. `HELLO` mantiene l’ordinatore `(1..n)` ereditato da `('Hello')`: il nuovo posto viene collegato all’ultimo e l’uscita passa al nuovo estremo. Dopo una modifica, `HELLO` rilascia la stringa aggiornata a `VIDEO-TEXT`. Il bootstrap esegue `=>+` e `=>-` sui tessuti sequenziali di simboli con ordinatore `(1..n)`. Le modifiche valgono per l’esecuzione corrente.
+`=>+` aggiunge lo stimolo in coda alla composizione della destinazione. `=>-` scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Backspace su un tessuto vuoto lascia invariata la composizione. La cellula scollegata resta disponibile per altri Entanglement o per un nuovo inserimento. Il recupero delle cellule rimaste inattive e prive di stimoli è un meccanismo separato da implementare nel runtime di Cell. Nell’esempio i caratteri diversi da Backspace passano per `FilterChar` e occupano un nuovo posto in `HELLO`. Backspace passa per `DeleteChar` e scollega il posto in coda. Si crea una cellula simbolo solo se manca, altrimenti il nuovo posto usa la cellula esistente. L'ordinatore `(1..n)` ereditato da `('Hello')` inizializza la sequenza. Durante l'esecuzione spetta ai Kernel mantenere la sequenza e spostare l'uscita sul nuovo estremo. Dopo una modifica, `HELLO` rilascia la stringa aggiornata a `VIDEO-TEXT`. Il bootstrap esegue `=>+` e `=>-` sui tessuti sequenziali di simboli con ordinatore `(1..n)`. Le modifiche valgono per l’esecuzione corrente.
 
 ### Tessuto di testo sopra Video
 

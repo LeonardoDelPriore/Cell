@@ -1,6 +1,7 @@
+import { Machine } from "./machine.mjs";
 import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
 import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT, writeDream } from "./cell.mjs";
 import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, holderName, isFitnessRule } from "./compile.mjs";
@@ -246,15 +247,22 @@ export function runPhase(cell, phase) {
 
 export function loadProgram(source, dir, sourcePath) {
   const compiled = compileSource(source, { sourcePath });
-  const exists = compiled.every((cell) => fs.existsSync(path.join(dir, `${cell.name}.CEX`)));
+  // Track the compiled inputs, not the live CEX or the mutable Dream backup.
+  const manifest = path.join(dir, ".cell-build.json");
+  const signatures = Object.fromEntries(compiled.map(cell => [cell.name, JSON.stringify(filesFor(cell))]));
+  const previous = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")) : {};
+  const changed = compiled.filter(cell => (Object.hasOwn(previous, cell.name) && previous[cell.name] !== signatures[cell.name])
+    || Object.keys(filesFor(cell)).some(name => !fs.existsSync(path.join(dir, name))));
+  const exists = changed.length === 0;
   if (!exists) {
     fs.mkdirSync(dir, { recursive: true });
-    for (const cell of compiled) {
+    for (const cell of changed) {
       for (const [name, text] of Object.entries(filesFor(cell))) {
         fs.writeFileSync(path.join(dir, name), text);
       }
     }
   }
+  if (!exists || !fs.existsSync(manifest)) fs.writeFileSync(manifest, JSON.stringify({...previous, ...signatures}));
   const cells = openThreads(connect(
     compiled.map((cell) => {
       const backup = fs.readFileSync(path.join(dir, `${cell.name}.CBK`), "utf8");
@@ -271,7 +279,7 @@ export function loadProgram(source, dir, sourcePath) {
   ));
   return {
     exists,
-    created: exists ? [] : compiled.map((cell) => cell.name),
+    created: changed.map((cell) => cell.name),
     cells,
     entry: compiled.entry ?? null,
   };
@@ -307,16 +315,32 @@ export function activateProgram(source, dir) {
   };
 }
 
-export async function runProgram(source, dir, execute, { events = [], instruction, output, trace, onLoad, onFailure, sourcePath, signal } = {}) {
+export function prepareExecution(loaded, execute, { events = [], instruction, output, trace, onLoad, onFailure, signal, machine: options } = {}) {
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   active.throwIfAborted();
-  const loaded = loadProgram(source, dir, sourcePath);
   const byName = new Map(loaded.cells.map((cell) => [cell.name, cell]));
+  const machine = new Machine(loaded.cells, { ...options, trace });
+  loaded.machine = machine;
   onLoad?.(loaded);
   const traceBond = trace && ((bond, stimulus) => trace({ kind: 'bond', bond, stimulus }));
 
   const subscriptions = new Map();
+  const background = new Set();
+  function schedule(task) {
+    const job = task.catch(error => {
+      lifetime.abort(error);
+      onFailure?.(error);
+    }).finally(() => background.delete(job));
+    background.add(job);
+  }
+  async function drain() {
+    while (background.size) {
+      active.throwIfAborted();
+      await Promise.all([...background]);
+    }
+    active.throwIfAborted();
+  }
   for (const cell of loaded.cells) {
     for (const bond of cell.entanglements.output) {
       if (!bond.observed) continue;
@@ -343,28 +367,213 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     }
   }
 
-  async function deliver(cell, line, stimulus, senders = [], scope = line) {
-    active.throwIfAborted();
-    trace?.({ kind: 'cell', cell, tissue: line, stimulus });
-    await execute?.(cell, line, stimulus);
-    const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
-    if (OUTPUT_DEVICES.has(cell.device) && !soundKernel) {
-      await output?.(cell, line, stimulus);
+  async function clone(parent, destination) {
+    if (destination !== machine.id && !machine.bridge?.has(destination)) {
+      trace?.({ kind: "unreachable", cell: parent, stimulus: destination });
+      return;
     }
-    if (cell.kernels.length === 1) return executeKernel(cell, cell.kernels[0], line, stimulus, senders, scope);
-    const branches = await Promise.all(cell.kernels.map((kernel) => executeKernel(cell, kernel, line, stimulus, senders, scope)));
-    return { branches };
+    const group = machine.groups.get(parent.runtime.origin);
+    const copy = createCell({ name: parent.name + "#" + group.length, opcode: parent.genotype });
+    copy.areas.Dream = structuredClone(parent.areas.Dream);
+    copy.areas.Fitness = structuredClone(parent.areas.Fitness);
+    copy.device = parent.device;
+    copy.replicaOf = parent.replicaOf ?? parent.name;
+    for (const side of ["input", "output"]) {
+      copy.entanglements[side] = parent.entanglements[side].map(bond => ({
+        ...bond, [side === "input" ? "to" : "from"]: copy, stimulus: undefined, waiting: true,
+      }));
+    }
+    const outgoing = new Map(parent.entanglements.output.map((b, i) => [b, copy.entanglements.output[i]]));
+    for (const link of copy.entanglements.input) {
+      link.continues = outgoing.get(link.continues) ?? link.continues;
+      if (link.branches) link.branches = link.branches.map(b => outgoing.get(b) ?? b);
+    }
+    openThreads([copy]);
+    const r = machine.open(copy, parent.runtime.origin);
+    r.preparing = true;
+    r.machine = destination;
+    loaded.cells.push(copy);
+    trace?.({ kind: "clone", cell: copy, tissue: parent.name, stimulus: destination });
+    if (destination !== machine.id) {
+      try {
+        r.version = await machine.bridge.install(destination, copy, active);
+      } catch (error) {
+        active.throwIfAborted();
+        r.retired = true;
+        copy.thread.running = false;
+        machine.addresses.delete(r.address);
+        trace?.({ kind: "unreachable", cell: parent, stimulus: destination });
+        return;
+      }
+    }
+    r.preparing = false;
   }
 
-  async function executeKernel(cell, kernel, line, stimulus, senders, scope) {
+  async function fitness(cell) {
+    if (cell.areas.Fitness) {
+      const result = runPhase({ fitness: cell.areas.Fitness, opcode: cell.genotype, dream: cell.areas.Dream }, "Mutation");
+      trace?.({ kind: "fitness", cell, stimulus: result.output });
+    }
+  }
+
+  async function observe(cell, field) {
+    // Re-evaluate only guards that depend on the transition, never replay a
+    // consumer or a DELAY just because the state changed.
+    for (const kernel of cell.kernels) {
+      const guards = kernel.filter(step => !step.veto && step.guard &&
+        (step.guard.left === field || (field === "STATE" && step.guard.left === "PREVIOUS STATE")));
+      if (guards.length) await executeKernel(cell, guards, cell.name, null, [], cell.name, undefined, true);
+    }
+  }
+
+  deliver.resolveInput = bond => {
+    const source = bond.to;
+    if (!source.runtime || machine.groups.get(source.runtime.origin).length === 1) {
+      return source.runtime?.retired ? null : bond;
+    }
+    const selected = machine.select(source);
+    if (!selected) return null;
+    if (selected === source) return bond;
+    return selected.entanglements.input[source.entanglements.input.indexOf(bond)] ?? bond;
+  };
+
+  async function deliver(source, line, stimulus, senders = [], scope = line, incoming, selected = false) {
+    active.throwIfAborted();
+    if (!source.runtime) machine.open(source);
+    const cell = selected ? source : machine.select(source);
+    if (!cell) return SUPPRESS_OUTPUT;
+    const r = cell.runtime;
+    const index = Math.max(0, source.entanglements.input.indexOf(incoming));
+    const started = performance.now();
+    r.busy++;
+    try {
+      if (cell !== source) {
+        begin(cell, stimulus, false);
+        incoming = cell.entanglements.input[index];
+      }
+      if (r.machine !== machine.id) {
+        const response = await machine.bridge.deliver(cell, index, stimulus, active);
+        cell.areas.Dream = response.dream;
+        Object.assign(r, { state:response.state, previous:response.previous, retired:response.retired });
+        for (const side of ["input", "output"]) {
+          for (const [i, info] of response[side].entries()) {
+            if (!info) continue;
+            const port = machine.port(cell, side.toUpperCase() + "[" + (i + 1) + "]").channel;
+            port.last = info.last;
+            port.remoteDepth = info.depth;
+          }
+        }
+        trace?.({kind:"cell", cell, tissue:line, stimulus});
+        const route = cell.entanglements.output.find(b => b?.outputRoute && (!b.scope || b.scope === scope));
+        if (route) {
+          for (const value of response.outputs) {
+            machine.port(cell, "OUTPUT").channel.last = value;
+            await releaseOutput(route, value, deliver, traceBond, line);
+          }
+        }
+        return response.outputs.length ? { branches: response.outputs.map(output => ({ output })) } : SUPPRESS_OUTPUT;
+      }
+      const input = machine.port(cell, "INPUT[" + (index + 1) + "]").channel;
+      if (stimulus !== null && stimulus !== undefined) input.fifo.push(stimulus);
+      trace?.({ kind: 'cell', cell, tissue: line, stimulus });
+      await execute?.(cell, line, stimulus);
+      const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
+      if (OUTPUT_DEVICES.has(cell.device) && !soundKernel) {
+        await output?.(cell, line, machine.read(cell, "INPUT[" + (index + 1) + "]"));
+      }
+      // A kernel never re-enters itself. Other kernels of this cell have
+      // independent cycles, registers and waits.
+      const branches = await Promise.all(cell.kernels.map((kernel, k) => {
+        const cycle = () => executeKernel(cell, kernel, line, stimulus, senders, scope, incoming);
+        const work = r.cycles[k] ? r.cycles[k].then(cycle) : cycle();
+        r.cycles[k] = work;
+        return work.finally(() => { if (r.cycles[k] === work) r.cycles[k] = null; });
+      }));
+      return branches.length === 1 ? branches[0] : { branches: branches.flatMap(b => b?.branches ?? [b]) };
+    } finally {
+      machine.finish(cell, started);
+      if (!active.aborted && r.machine === machine.id) await machine.settle(cell, clone, fitness, observe);
+    }
+  }
+
+  async function executeKernel(cell, kernel, line, stimulus, senders, scope, incoming, observing = false) {
     const soundKernel = cell.device === "AUDIO";
     const memory = new Map();
     const constant = cell.genotype.find((opcode) => opcode.startsWith("RILASCIO "));
     let outgoing = constant === undefined ? stimulus : constant.slice("RILASCIO ".length);
     let outputWritten = false;
+    const emissions = [];
     const onStep = trace && ((step) => trace({ kind: "kernel", cell, tissue: line, step }));
-    for (const step of kernelSteps(kernel, memory, stimulus, onStep)) {
-      if (cell.kernels.length > 1 && step.function === "SCRIVI DREAM") {
+    const read = text => machine.read(cell, text);
+    const inlet = "INPUT[" + (Math.max(0, cell.entanglements.input.indexOf(incoming)) + 1) + "]";
+    async function emit(target, value) {
+      const { channel, bond, index } = machine.port(cell, target);
+      outputWritten = true;
+      outgoing = value;
+      if (value == null) return;
+      channel.last = value;
+      channel.fifo.push(value);
+      trace?.({ kind: "fifo", cell, tissue: line, stimulus: value });
+      const direct = cell.entanglements.output.filter(link => link?.outputRoute && (!link.scope || link.scope === scope));
+      const explicit = index !== 0 || bond?.dynamic || (observing && !direct.length);
+      const links = explicit ? [bond] : direct.slice(0, 1);
+      // Preserve the sequencing edge (including DELAY and feedback) separately
+      // from immediate outputs to device routes.
+      if (explicit) outgoing = null;
+      else emissions.push({output: value});
+      const path = [...senders, cell.name];
+      const transmission = async () => {
+        const current = channel.fifo.shift();
+        trace?.({kind:"dequeue", cell, tissue:line, stimulus:current});
+        for (const link of links.filter(Boolean)) {
+          if (path.includes(link.to?.name) && !link.feedback && !link.dynamic && link.outputRoute) {
+            throw new CellError("ciclo OUTPUT: " + [...path, link.to.name].join(" -> "));
+          }
+          const transmit = () => releaseOutput(link, current, (reached, name, input, _, context, next) =>
+            deliver(reached, name, input, link.dynamic ? [] : path, context, next), traceBond, line);
+          if (link.dynamic || path.includes(link.to?.name)) schedule(setImmediate().then(transmit));
+          else await transmit();
+        }
+      };
+      const job = channel.tail ? channel.tail.then(transmission) : transmission();
+      channel.tail = job;
+      try { await job; } finally { if (channel.tail === job) channel.tail = null; }
+    }
+
+    for (const step of kernelSteps(kernel, memory, stimulus, onStep, () => read(inlet))) {
+      active.throwIfAborted();
+      if (step.function === "ADD INPUT") {
+        onStep?.(step);
+        const value = read(inlet);
+        if (value == null) return SUPPRESS_OUTPUT;
+        const row = cell.areas.Dream.find(item => item.input === "0");
+        if (!row || !Number.isFinite(Number(value))) throw new CellError("ADD INPUT richiede memoria 0 e uno stimolo numerico");
+        row.output = String(Number(row.output) + Number(value));
+        row.memoria = true;
+        row.fissato = false;
+        await emit("OUTPUT", row.output);
+        continue;
+      }
+      if (step.function === "ACTION") {
+        onStep?.(step);
+        if (step.veto) continue;
+        if (!machine.matches(cell, step.guard)) {
+          if (step.target?.startsWith("OUTPUT") && !outputWritten) {
+            outputWritten = true;
+            outgoing = null;
+          }
+          continue;
+        }
+        if (step.transition) machine.request(cell, step);
+        else if (step.target.startsWith("ADDRESS")) machine.rewire(cell, step.target, read(step.operand));
+        else await emit(step.target, read(step.operand));
+        continue;
+      }
+      if (step.function === "SCRIVI DREAM" && cell.kernels.length === 1 && !incoming) {
+        read("INPUT");
+        continue;
+      }
+      if (step.function === "SCRIVI DREAM") {
         onStep?.(step);
         outgoing = writeDream(cell, step);
         outputWritten = true;
@@ -372,38 +581,29 @@ export async function runProgram(source, dir, execute, { events = [], instructio
       }
       if (step.function === "OUTPUT" || step.function === "CONDITION" || step.function === "WAIT OUTPUT") {
         onStep?.(step);
-        const tested = step.source === "OUTPUT" ? outgoing : stimulus;
         if (step.function === "WAIT OUTPUT") await waitForOutput(cell, scope, step);
-        if (step.function !== "CONDITION" || (tested === step.value) === (step.operator === "==")) {
-          const operand = step.output;
-          const value = operand.startsWith("@") ? readRegister(memory, operand.slice(1)) : operand;
-          outgoing = operand === "NULL" ? null : operand === "INPUT" || operand === "SIGNAL" ? stimulus
-            : value?.type === "pixel-buffer" ? encodePixels(value.tiles) : value;
-          outputWritten = true;
-          if (outgoing !== null) {
-            for (const bond of cell.entanglements.output) {
-              if (!bond.outputRoute || (bond.scope && bond.scope !== scope)) continue;
-              const path = [...senders, cell.name];
-              if (path.includes(bond.to?.name)) throw new CellError("ciclo OUTPUT: " + [...path, bond.to.name].join(" -> "));
-              await releaseOutput(bond, outgoing, (reached, channel, input, _senders, context) => deliver(reached, channel, input, path, context), traceBond, line);
-            }
-          }
-        }
+        if (step.function === "CONDITION" && (read(step.source) === step.value) !== (step.operator === "==")) continue;
+        const operand = step.output;
+        const value = operand.startsWith("@") ? readRegister(memory, operand.slice(1)) : read(operand);
+        await emit("OUTPUT", value?.type === "pixel-buffer" ? encodePixels(value.tiles) : value);
         continue;
       }
       if (soundKernel && step.function === "SOUND" && step.hz === undefined) {
         onStep?.(step);
-        await output?.(cell, line, stimulus);
+        const note = read(inlet);
+        await output?.(cell, line, note);
         if (step.emit) {
+          machine.port(cell, "OUTPUT").channel.last = note;
           for (const subscription of subscriptions.get(cell)?.values() ?? []) {
-            subscription.values.push(stimulus);
+            subscription.values.push(note);
             subscription.signal.emit("output");
           }
         }
         continue;
       }
       if (step.function !== "SEND") {
-        await instruction?.(step, line, stimulus);
+        if (step.function === "DELAY" && !instruction) await sleep(Number(step.time), undefined, {signal:active});
+        else await instruction?.(step, line, stimulus);
         continue;
       }
       const named = byName.get(step.target);
@@ -423,6 +623,7 @@ export async function runProgram(source, dir, execute, { events = [], instructio
         await runStimulatedCell(target, value, (reached, channel, input, _senders, context) => deliver(reached, channel, input, sendPath, context), traceBond);
       }
     }
+    if (emissions.length) return emissions.length === 1 ? emissions[0] : { branches: emissions };
     if (outputWritten && outgoing === null) return SUPPRESS_OUTPUT;
     return { output: outgoing };
   }
@@ -450,7 +651,7 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     transit(input, stimulus);
     const start = begin(input.to, stimulus, false);
     start.input = input;
-    const output = await deliver(input.to, bond.tissue, stimulus);
+    const output = await deliver(input.to, bond.tissue, stimulus, [], bond.tissue, input);
     return output === SUPPRESS_OUTPUT ? null : { bond, stimulus: output.output };
   }
 
@@ -487,6 +688,7 @@ export async function runProgram(source, dir, execute, { events = [], instructio
       for (const stimulus of stimuli) {
         for (const cell of devices) {
           if (type === "KEYBOARD") cell.lastKey = stimulus;
+          machine.port(cell, "OUTPUT").channel.last = stimulus;
           trace?.({ kind: "input", cell, stimulus });
           await runInputDevice(cell, stimulus, deliver, traceBond);
           const branches = cell.entanglements.output.filter((bond) => bond.mutation);
@@ -504,13 +706,47 @@ export async function runProgram(source, dir, execute, { events = [], instructio
     onFailure?.(error);
     throw error;
   }
+  // Timed, independent kernels can wake themselves even without input.
+  // Kernels serving a sequenced tissue are driven by their Entanglements.
+  async function timers() {
+    const tasks = [];
+    for (const cell of loaded.cells) {
+      if (cell.device || cell.ordinatore || cell.entanglements.input.length) continue;
+      if (!cell.entanglements.output.length && !loaded.entry?.flat().includes(cell.name)) continue;
+      for (const kernel of cell.kernels) {
+        if (!kernel.some(step => step.function === "DELAY") || kernel.some(step => step.function === "WAIT OUTPUT")) continue;
+        tasks.push((async () => {
+          if (loaded.entry?.flat().includes(cell.name)) {
+            await setImmediate();
+            await cell.runtime.cycles[cell.kernels.indexOf(kernel)];
+          }
+          while (!cell.runtime.retired) {
+            active.throwIfAborted();
+            await setImmediate();
+            await executeKernel(cell, kernel, cell.name, null, [], cell.name);
+            await machine.settle(cell, clone, fitness, observe);
+          }
+        })());
+      }
+    }
+    await Promise.all(tasks);
+  }
+  return {machine, deliver, receiveEvents, active, reportFailure, timers, drain};
+}
+
+export async function runProgram(source, dir, execute, options = {}) {
+  const loaded = loadProgram(source, dir, options.sourcePath);
+  const {deliver, receiveEvents, active, reportFailure, timers, drain} = prepareExecution(loaded, execute, options);
+  const traceBond = options.trace && ((bond, stimulus) => options.trace({kind:"bond", bond, stimulus}));
   const [startup, input] = await Promise.allSettled([
     runLiving(loaded.cells, null, deliver, loaded.entry, traceBond).catch(reportFailure),
     receiveEvents().catch(reportFailure),
+    timers().catch(reportFailure),
   ]);
   if (active.aborted) throw active.reason;
   if (startup.status === "rejected") throw startup.reason;
   if (input.status === "rejected") throw input.reason;
+  await drain();
   const chain = startup.value;
   persistCount(loaded.cells, dir);
   return {
