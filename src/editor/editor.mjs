@@ -73,7 +73,8 @@ let activeProgram;
 get("endpoint").value = endpoint;
 function endpointURL(text) {
   const value = text.trim();
-  const url = new URL(value.includes("://") ? value : (/^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(value) ? "http://" : "https://") + value);
+  const plain = /^(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(value) || /:80(?:\/|$)/.test(value);
+  const url = new URL(value.includes("://") ? value : (plain ? "http://" : "https://") + value);
   if (!["http:","https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
     throw Error("Indica un IP con porta o un URL HTTP o HTTPS.");
   return url.href.replace(/\/$/, "");
@@ -195,7 +196,7 @@ async function refreshMachines() {
 get("refresh-machines").addEventListener("click", refreshMachines);
 
 function updateInputs(preset) {
-  const numeric = /Line Input #1/.test(source.value);
+  const numeric = /Line Input #1|\(Natural\)|Device:\s*NATURAL\b/.test(source.value);
   const keyboard = /Device:\s*KEYBOARD|\(KEYBOARD\)|\[KEYBOARD\]\s*=/.test(source.value);
   const mouse = /Device:\s*MOUSE|\(Mouse\)/.test(source.value);
   get("numeric-label").hidden = !numeric;
@@ -385,6 +386,9 @@ function eventTitle(event) {
     case "fifo": return event.to + " · In coda";
     case "dequeue": return event.to + " · Invio";
     case "growth": return event.to + " · " + ({clone:"Clonazione", rewire:"Collegamento", "-":"Rimozione in coda", "+":"Aggiunta in coda"}[event.operation] ?? event.operation);
+    case "prediction": return event.to + " · " + (event.detail ?? "Anticipo Dream");
+    case "verification": return event.to + " · Verifica · " + (event.detail ?? "Kernel");
+    case "response":
     case "kernel": return event.to + " · " + event.detail;
     case "cell": return event.to + (event.detail ? " · " + event.detail : "");
     case "input": return "Ingresso · " + event.to;
@@ -636,7 +640,7 @@ function renderInspector() {
   const cell = latestState(selected);
   get("cell-name").textContent = cell?.name ?? "Nessuna cellula selezionata";
   get("cell-meta").textContent = cell ? [
-    cell.ordering ? "Tessuto · " + cell.ordering : cell.device ?? "Cellula",
+    cell.ordering ? "Tessuto " + (cell.tissueIndex == null ? "" : "[" + cell.tissueIndex + "] ") + "· " + cell.ordering : cell.device ?? "Cellula",
     cell.starts + " attivazioni",
     cell.runtime && !cell.ordering ? [cell.runtime.previous, cell.runtime.state, cell.runtime.next].filter(Boolean).join(" → ") : "",
     cell.runtime ? cell.runtime.machine + " · v" + cell.runtime.version : "",
@@ -649,8 +653,26 @@ function renderInspector() {
   const message = (text) => inspection.append(element("p", text, "empty-detail"));
   if (tab === "dream") {
     if (!cell.dream.length) return message("Nessuna riga nel Dream a questo passo.");
-    inspection.append(makeTable(["Input", "Output", "ms", "Freq.", "Stato"], cell.dream.map((row) => [
-      row.input, row.output, row.tempo, row.frequenza, row.memoria ? "Memoria" : row.fissato ? "Fissato" : row.peso ?? "Appreso",
+    const stats = cell.dreamStats;
+    if (stats?.checks) {
+      const percent = n => (100 * n).toFixed(1) + "%";
+      inspection.append(element("p", "Accuratezza " + percent(stats.accuracy) + " · " +
+        stats.correct + "/" + stats.checks + " verifiche · " + stats.anticipated + " anticipi"));
+      const last = stats.last;
+      inspection.append(element("p", "Input " + last.input + " · Previsione " + last.output +
+        " · Confidenza " + percent(last.confidence) + " · Verificato " + last.verified));
+    }
+    const ms = value => value == null ? "—" : value.toFixed(5);
+    if (cell.dream.some(row => row.tempoRisposta != null)) {
+      inspection.append(makeTable(["Input", "Da ingresso a uscita (ms)"], cell.dream
+        .filter(row => row.tempoRisposta != null).map(row => [row.input, ms(row.tempoRisposta)])));
+    }
+    inspection.append(makeTable(["Input", "Output", "Kernel ms", "Freq.", "Stato"], cell.dream.map((row) => [
+      row.input, row.output, ms(row.tempo), row.frequenza, row.memoria ? "Memoria" : row.fissato ? "Fissato" : row.peso ?? "Appreso",
+    ])));
+    const reused = cell.dream.filter(row => row.riusi);
+    if (reused.length) inspection.append(makeTable(["Input", "Dream ms", "Riusi", "Passi evitati"], reused.map(row => [
+      row.input, ms(row.tempoDream), row.riusi, row.passi == null ? "—" : row.passi * row.riusi,
     ])));
   } else if (tab === "kernel") {
     if (!cell.kernel.length) return message("Kernel vuoto.");

@@ -1,17 +1,24 @@
-' Il dream iniziale è già scritto. (1) è la cellula costante.
-' 3 = 6 è la tabella input = output. peso 4 = opcode è il peso della rete.
-' 5 non c'è: la prima volta risponde l'opcode e riempie dream e rete.
-' Due stimoli veloci su numeri grandi duplicano la cellula. Se diminuiscono, si spegne solo se nel tessuto c'è già un'altra dello stesso tipo.
-
-[cellFattoriale]( {Dream: 3 = 6; peso 4 = opcode;}{Fitness: Clean; stimoli in diminuzione; verifica tessuto; Close #1; Clone; stimoli veloci; numeri grandi 8; Mutation;}{Kernel:
-ADD DREAM;
-Line Input #1, n;
-ADD STREAM i;
-ADD STREAM risultato;
-= risultato, (1);
-FOR [i], (1), n;
-* risultato, i;
-NEXT i;
-GUI_PRINT risultato;
-Close #1;
+' Il Dream conosce 3! e attende il risultato di 4!.
+' Con tolleranza zero il primo 4 attiva il Kernel, il secondo usa il Dream.
+[cellFattoriale]( {Dream: 3 = 6; peso 4 = opcode;}
+{Fitness:
+  Clean; stimoli in diminuzione; verifica tessuto;
+  Clone; stimoli veloci; numeri grandi 8;
+  Mutation;
+}
+{Kernel:
+  ADD DREAM;
+  READ INPUT n;
+  ADD STREAM i;
+  ADD STREAM risultato;
+  = risultato, (1);
+  FOR [i], (1), n;
+    * risultato, i;
+  NEXT i;
+  OUTPUT = @risultato;
 } )
+
+(Natural)
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Natural] = [cellFattoriale]
+[cellFattoriale] = [VIDEO-TEXT]

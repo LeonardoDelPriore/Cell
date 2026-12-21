@@ -21,10 +21,164 @@ async function run(source, options = {}) {
   } finally { fs.rmSync(dir, {recursive:true, force:true}); }
 }
 
+for (const slow of [2, 3]) {
+  test(`sotto-ordinatore: il ramo ${slow} arriva secondo, D elabora uno stimolo alla volta`, {timeout:3000}, async () => {
+    let release;
+    const wait = new Promise(resolve => { release = resolve; });
+    const order = slow === 2 ? "1..(2,3)..4" : "1..(n-1, 2)..n";
+    const {cells, events} = await run(`
+[A]({Kernel: OUTPUT = 1;})
+[B]({Kernel: DELAY 2; OUTPUT = 2;})
+[C]({Kernel: DELAY 3; OUTPUT = 3;})
+[D]({Kernel: DELAY 4; OUTPUT = INPUT;})
+[RETE](${order}) = (A),(B),(C),(D)
+= [RETE]`, {
+      instruction(step) {
+        if (Number(step.time) === slow) return wait;
+        if (Number(step.time) === 4) {
+          release();
+          return new Promise(resolve => setImmediate(resolve));
+        }
+      },
+    });
+    const fast = 5 - slow;
+    assert.deepEqual(events.filter(([kind, name]) => name === "D" && ["cell","fifo"].includes(kind)), [
+      ["cell","D",String(fast)], ["fifo","D",String(fast)], ["cell","D",String(slow)], ["fifo","D",String(slow)],
+    ]);
+    assert.equal(cells.find(c => c.name === "D").entanglements.input.length, 1);
+  });
+}
+
+test("sotto-ordinatore: un ramo silenzioso lascia passare il risultato dell'altro", async () => {
+  const {emitted} = await run(`
+[Origine]({Kernel: OUTPUT = 7;})
+[Passo]({Kernel: OUTPUT = INPUT;})
+[Prima]({Kernel: OUTPUT = INPUT;})
+[Filtro]({Kernel: OUTPUT = NULL;})
+[Seconda]({Kernel: OUTPUT = INPUT;})
+[Fine]({Kernel: OUTPUT = INPUT;})
+[R](1..3..(4,5)..n) = (Origine),(Passo),(Prima),(Filtro),(Seconda),(Fine)
+= [R]`);
+  assert.deepEqual(emitted("Passo"), ["7"]);
+  assert.deepEqual(emitted("Fine"), ["7"]);
+});
+
 const chain = (body, first = "OUTPUT = 10;") => `
 [A]({Kernel: ${first}})
 [B]({Kernel: ${body}})
 [T](1..n) = [A][B]`;
+
+test("costanti, cellule inizializzate e trame hanno ruoli diversi", async () => {
+  const {cells, emitted} = await run(`
+centouno = 101
+uno = 1
+valore = (101)
+[centouno](uno..n) = (valore)
+[Lettore]({Kernel: DREAM[centouno] = INPUT; OUTPUT = DREAM[101];})
+[Rete](1..n) = [101], [Lettore]
+= [Rete]`);
+  assert.equal(cells.find(c => c.name === "centouno").tissueIndex, "101");
+  assert.equal(cells.find(c => c.name === "Rete").tissueIndex, "0");
+  assert.deepEqual(emitted("valore"), ["101"]);
+  assert.deepEqual(emitted("Lettore"), ["101"]);
+  const declared = compileSource("centouno = 101\n[Test]({Kernel: OUTPUT = centouno;})");
+  assert.equal(declared.length, 1);
+  assert.deepEqual(declared[0].opcode, ["OUTPUT = 101"]);
+  const initial = await run("centouno = (101)\n= (centouno)");
+  assert.deepEqual(initial.emitted("centouno"), ["101"]);
+});
+
+test("due alias e il numero modificano e stimolano un'unica trama", async () => {
+  const source = `
+centouno = 101
+fattoriale = 101
+inizio = (7)
+fine = (8)
+[centouno](1..n) = (inizio)
+[fattoriale](1..n) = >+ (fine)`;
+  const first = await run(source + "\n= [101]");
+  assert.deepEqual(first.emitted("fine"), ["8"]);
+  const result = await run(source + "\n[101] = >- (fine)\n= [fattoriale]");
+  const tissues = result.cells.filter(c => c.tissueIndex === "101");
+  assert.equal(tissues.length, 1);
+  assert.deepEqual(tissues[0].places, ["inizio"]);
+  assert.deepEqual(result.emitted("inizio"), ["7"]);
+  assert.deepEqual(result.emitted("fine"), []);
+  const edited = compileSource(source + "\n[centouno] = >- (fine)\n= [101]");
+  assert.deepEqual(edited.entry, [["centouno"]]);
+  assert.deepEqual(edited.find(c => c.tissueIndex === "101").opcode, ["(1..n)", "=(inizio)"]);
+});
+
+test("gli alias raggiungono anche una trama numerica e non alterano il testo", () => {
+  const records = compileSource(`primo = 0
+altro = 0
+valore = (4)
+[0](1..n) = (valore)
+(valore) =>+ [altro]
+[Esterno](1..n) = [primo]
+[Testo] = ('[altro]')
+= [altro]`);
+  assert.deepEqual(records.entry, [["0"]]);
+  assert.deepEqual(records.find(c => c.name === "Esterno").opcode, ["(1..n)", "=(0)"]);
+  assert.deepEqual(records.find(c => c.name === "0").opcode, ["(1..n)", "=(valore)", "=(T0-2)"]);
+  assert.equal(records.find(c => c.name === "Testo").opcode.length, 8);
+});
+
+test("indici di trama esatti, anche a zero e oltre il limite di precisione di Number", async () => {
+  const compiled = compileSource(`
+zero = 0
+uno = 1
+grande = 9007199254740993
+[Auto] = ('Hi')
+[zero] = ('Ok')
+[uno] = ('Si')
+[grande] = ('No')
+('Aa')
+= [0], [1], [9007199254740993]`);
+  const trame = compiled.filter(c => c.tissueIndex != null);
+  assert.deepEqual(trame.map(c => c.tissueIndex), ["2","0","1","9007199254740993","3"]);
+  assert.deepEqual(compiled.entry, [["zero","uno","grande"]]);
+  const reverse = compileSource("centouno = 101\n[101] = ('Ok')\n= [centouno]");
+  assert.deepEqual(reverse.entry, [["101"]]);
+  const auto = compileSource("[Auto] = ('Ok')\n[Prova]({Kernel: DREAM[Auto] = 9; OUTPUT = DREAM[0];})");
+  assert.equal(auto[0].tissueIndex, "0");
+  assert.equal(auto[1].opcode[0], "DREAM[0] = 9");
+  assert.throws(() => compileSource("a = 0\nb = 0\n[a] = ('Ha')\n[b] = ('Ho')"), /indice di trama/);
+  const {emitted} = await run("alto = 9007199254740993\n" + chain("DREAM[alto] = INPUT; OUTPUT = DREAM[9007199254740993];"));
+  assert.deepEqual(emitted("B"), ["10"]);
+});
+
+test("etichette miste e numeri risolvono lo stesso indice senza confondere le costanti", async () => {
+  const { emitted, cells } = await run(`
+[1Calcolo]({Kernel:
+  ADD STREAM centouno;
+  = centouno, (101);
+  ADD STREAM 1totale;
+  = 1totale, centouno;
+  DREAM[1totale] = DREAM[centouno] + INPUT;
+  OUTPUT = DREAM[101];
+})
+[2Trama](1..n) = (Natural), [1Calcolo]
+[1Calcolo] = [VIDEO-TEXT]`, {events:[5,5,5].map(value => ({type:"NATURAL",value}))});
+  assert.deepEqual(emitted("1Calcolo"), ["5", "10", "15"]);
+  const rows = cells.find(c => c.name === "1Calcolo").areas.Dream;
+  assert.deepEqual(rows.map(r => [r.input, r.output]), [["101","15"]]);
+});
+
+test("gli indici dei connettori risolvono il valore corrente del registro", async () => {
+  const { emitted, cells } = await run(chain(`
+    ADD STREAM 1canale;
+    = 1canale, (1);
+    OUTPUT[1canale] = ADDRESS(INPUT[1canale]);
+    DREAM[0] = INPUT[1canale];
+    IF SIGNAL[1canale] == DREAM[0] : OUTPUT = DREAM[0];
+    = 1canale, (2);
+    OUTPUT[1canale] = 9;`));
+  assert.deepEqual(emitted("B"), [cells[0].runtime.address, "10", "9"]);
+  assert.equal(cells[1].runtime.output[1].last, "9");
+  assert.throws(() => compileSource(chain("OUTPUT = DREAM['nome'];")), /non ammessa/);
+  await assert.rejects(run(chain("OUTPUT = DREAM[1ignoto];")), /non inizializzato/);
+});
 
 test("due Kernel competono sulla FIFO e una lettura a vuoto azzera SIGNAL", async () => {
   const { emitted, cells } = await run(chain("OUTPUT = INPUT;}{Kernel: OUTPUT = INPUT;"));

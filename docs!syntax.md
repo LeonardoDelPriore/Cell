@@ -4,6 +4,64 @@ Questa è la sintassi corrente del linguaggio. Si aggiorna qui, nello stesso pun
 
 Ciò che non è scritto qui non è ancora sintassi.
 
+## Etichette, valori e indici
+
+Un indice è un valore. Se un'etichetta è composta interamente da cifre, il suo valore è il numero stesso. Per esempio `101` vale centouno. Un'etichetta come `centouno`, `totale` o `1totale` richiede un valore definito dal programma. Il compilatore legge tutta l'etichetta, compresa la cifra iniziale di `1totale`. Maiuscole e minuscole sono distinte.
+
+Gli indici logici delle trame e del Dream sono interi non negativi, a partire da 0. Il compilatore e la Machine li conservano in cifre decimali esatte anche oltre la precisione degli interi JavaScript. Un nome serve a rendere leggibile il programma.
+
+| Scrittura | Effetto |
+| --- | --- |
+| `centouno = 101` | Definisce una costante numerica. Non crea cellule. |
+| `centouno = (101)` | Dichiara una cellula locale. Quando viene stimolata, restituisce come valore iniziale 101. |
+| `[centouno]` | Identifica una trama. Se la costante `centouno` vale 101, la trama ha indice 101. Altrimenti la dichiarazione della trama riceve un indice libero. |
+
+Per esempio, qui `[101]` e `[centouno]` raggiungono la stessa trama. La cellula `(valore)` è definita nel programma.
+
+```cell
+centouno = 101
+valore = (101)
+[centouno](1..n) = (valore)
+= [101]
+```
+
+Più etichette con lo stesso valore sono **alias della stessa trama**. La struttura si definisce una volta sola. Per collegarla, modificarla o stimolarla si può usare qualsiasi alias oppure l'indice numerico.
+
+```cell
+centouno = 101
+fattoriale = 101
+inizio = (7)
+fine = (8)
+[centouno](1..n) = (inizio)
+[fattoriale](1..n) = >+ (fine)
+[101] = >- (fine)
+= [fattoriale]
+```
+
+Il primo collegamento crea la trama con la cellula `(inizio)`. L'inserimento tramite `[fattoriale]` aggiunge `(fine)` in coda. La rimozione tramite `[101]` la scollega. All'avvio resta collegata soltanto `(inizio)`, che emette 7. Le tre grafie condividono la struttura, gli Entanglement e il Dream della trama. Un alias da solo non crea una replica.
+
+Il compilatore riserva gli indici espliciti e assegna alle altre trame nominate il primo intero libero partendo da 0. Una seconda definizione completa allo stesso indice è un errore. I nomi progressivi delle stringhe anonime continuano a partire da `[1]` e saltano gli indici occupati. L'indice della trama è distinto dalla posizione di una cellula nella trama. L'ordinatore `1..n` parte dal primo posto. Anche gli ordinatori possono usare costanti numeriche.
+
+In questo esempio le costanti si risolvono durante la compilazione. Il registro locale `1totale` riceve il valore di `centouno` durante l'esecuzione.
+
+```cell
+centouno = 101
+[1Calcolo]({Kernel:
+  ADD STREAM 1totale;
+  = 1totale, centouno;
+  DREAM[1totale] = DREAM[centouno] + INPUT;
+  OUTPUT = DREAM[101];
+})
+[2Trama](1..n) = (Natural), [1Calcolo]
+[1Calcolo] = [VIDEO-TEXT]
+```
+
+Con gli stimoli `5, 5, 5` si ottengono `5, 10, 15`. Il registro vale per il ciclo corrente del Kernel. La memoria nel Dream appartiene alla cellula e resta disponibile tra uno stimolo e il successivo. La lettura di un posto assente restituisce `NULL`. Nella somma intera il posto inizialmente vuoto parte da zero.
+
+In `DREAM[totale]` si usa il valore corrente di `totale`. Gli apici non fanno parte dell'indirizzo. La scrittura `('Hello')` continua a definire un tessuto di simboli. Se un'etichetta usata come indice non ha un registro inizializzato, l'esecuzione segnala l'errore.
+
+La stessa risoluzione si applica agli indici di `INPUT`, `OUTPUT`, `SIGNAL` e ai connettori dentro `ADDRESS`. Le FIFO partono da 1. Il Dream ammette anche il posto 0. I nomi misti sono ammessi anche per cellule e trame. Gli ordinatori strutturali come `1..n` vengono ancora risolti alla creazione della trama, prima dell'esecuzione dei Kernel.
+
 ## Cellula
 
 La cellula è l'unità. I suoi Kernel sono ciclici e restano attivi anche in assenza di stimoli. La Cell Machine decide quando eseguirli. Più Kernel possono ascoltare contemporaneamente lo stesso ingresso. Il primo che legge lo stimolo lo consuma.
@@ -18,7 +76,15 @@ Il significato delle parentesi tonde dipende dalla posizione e dal contenuto.
 
 - Dopo un'etichetta racchiudono l'ordinatore che inizializza gli Entanglement della trama.
 - Un valore letterale tra parentesi tonde definisce una cellula costante, simbolo o un tessuto di simboli. `(+)` indica la funzione cellulare.
-- Un nome tra parentesi tonde, come `(RasterizeText)`, chiede di leggere `RasterizeText.cell`. `[RasterizeText]` usa una definizione già dichiarata o caricata.
+- Un nome tra parentesi tonde, come `(RasterizeText)`, indica una cellula. Le quadre identificano una trama o una definizione già disponibile.
+
+### Primo utilizzo di un nome
+
+1. Se il programma ha già dichiarato o caricato la definizione, la riusa. Gli alias di una trama raggiungono la stessa definizione.
+2. Per un nome ancora sconosciuto, il compilatore cerca la libreria prima di assegnare un indice automatico. La regola vale per cellule, trame, collegamenti e clonazioni. Da riga di comando la ricerca parte dalla cartella del sorgente che contiene il riferimento, poi prosegue in `devices/` e `library/`. Studio usa le due librerie del progetto. In ciascuna cartella si prova il nome previsto e poi la grafia minuscola del file. Il nome esportato nel codice Cell distingue maiuscole e minuscole.
+3. Solo se il file manca si procede all'allocazione automatica. Un primo riferimento isolato come `(Nuova)` o `[Nuova]` crea una trama con una cellula priva di Kernel specializzato. La trama usa l'indice esplicito, se presente, oppure il primo libero da 0. In `[Linea](1..n) = (Nuova)` la trama è già specificata e il nuovo membro occupa il posto previsto dall'ordinatore.
+
+Per esempio, `(Audio)` e `[Audio]` trovano [Audio.cell](devices/Audio.cell). Il file dichiara la cellula del dispositivo e crea la trama standard. Anche `(Audio) =>+ [Audio2]` può essere il primo utilizzo. Una libreria che contiene errori, richiama sé stessa o non esporta il nome richiesto genera un errore di compilazione.
 
 ```text
 (1)          cellula costante
@@ -62,9 +128,39 @@ In `1,4,6=n=3,4,2` i posti `1`, `4` e `6` inviano insieme a `n`, e l'ultimo post
 
 `=(1)=(2)=.` invia da `(1)` a `(2)` e poi a `.`. Qui `.` è `(1)`, quindi il segnale di 1 e di 2 torna e non finisce. In `=qui=quo=qua=.` il punto è `qui`.
 
+### Il punto è relativo alla riga
+
+L'ordinatore inizializza gli Entanglement dei membri della trama alla creazione. Fra trame, `=` indica il passaggio dello stimolo dalle uscite agli ingressi. Il punto finale lo rimanda agli ingressi del primo elemento della catena scritta **sulla stessa riga**. Ogni giro riusa i connettori esistenti.
+
+```cell
+[A](1..n) = (a), (b), (c)
+[B](1..n) = (d), (e), (f)
+[A] = [B] = .
+```
+
+Il percorso è `a → b → c → d → e → f → a`. La forma `= [A] = [B] = .` rende esplicito l'innesco e ha lo stesso ritorno. Se al posto dell'ultima riga scriviamo le due righe seguenti, cambia il destinatario del punto.
+
+```cell
+= [A] = [B]
+[B] = .
+```
+
+Il percorso diventa `a → b → c → d → e → f → d`. La trama A innesca B una volta. Il valore emesso da f rientra sullo stesso ingresso di d usato per il primo passaggio.
+
+Con `[B](n) = (d), (e), (f)` il ritorno raggiunge d, e ed f in parallelo. Ogni uscita che emette un valore genera un ritorno distinto. Se due uscite emettono un valore ciascuna, si hanno sei consegne. Se il primo elemento è una trama annidata, valgono i suoi ingressi esposti. Un ramo che scrive `OUTPUT = NULL` interrompe la propria propagazione. Prima di eseguire un ricircolo parallelo considera che il numero di stimoli può crescere a ogni giro.
+
 In `[MELODIA] = [Audio] = .`, le cellule di `[MELODIA]` inviano le frequenze ad `[Audio]`. Dopo il completamento dell’ultimo posto, lo stimolo torna al primo posto di `[MELODIA]`. In Brilla `[ACCOMPAGNAMENTO] = [Audio2] = .` ritorna al primo posto del basso, che aspetta la prossima frequenza corrispondente da `OUTPUT(Audio)`. In Cell Studio, **Termina** interrompe il ricircolo.
 
-Un ordinatore può contenere un sotto-ordinatore, con un altro paio di parentesi. La scrittura interna non è ancora un esempio.
+### Sotto-ordinatore parallelo in una sequenza
+
+```cell
+[RETE](1..(2,3)..4) = (A),(B),(C),(D)
+= [RETE]
+```
+
+Le parentesi interne raggruppano i posti 2 e 3 della stessa trama. Ogni uscita di A stimola B e C in parallelo. Il tratto `..4` consegna a D uno stimolo alla volta, nell’ordine di arrivo. D inizia appena uno dei due rami produce un valore. Se l’altro valore arriva mentre D sta lavorando, attende il suo turno sullo stesso ingresso. Un ramo che emette `NULL` lascia proseguire l’altro.
+
+Nell’[esempio eseguibile](examples/sotto-ordinatore.cell) C attende 20 ms e B 100 ms. D impiega 150 ms per stimolo. In condizioni normali si vede prima `3` e poi `2`. Scambiando i ritardi di B e C si inverte l’ordine dei risultati senza cambiare i collegamenti.
 
 ## Funzioni cellulari
 
@@ -350,28 +446,81 @@ Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel de
 
 Il bilanciamento usa il tempo medio di elaborazione e il lavoro già assegnato. L'ambiente può fornire un criterio per avviare trasformazioni automatiche. In assenza di tale criterio, il bootstrap esegue i comandi programmati. `FITNESS` attiva la fase `Mutation` se presente. `APOPTOSIS` disattiva la cellula dopo lo svuotamento delle uscite. Lo storico resta disponibile al debugger. La raccolta automatica delle cellule inutilizzate e la politica di sostituzione delle repliche restano da completare.
 
-Per provare due Cell Machine locali con un bridge tra thread separati, avviare Studio o il singolo esempio da terminale.
+Avviare la Cell Machine e Cell Studio in due terminali distinti. La macchina gestisce il programma anche se si chiudono il browser e il server dell'editor.
 
 ```powershell
-node src/editor/server.mjs 4174 M2
+node src/cellc/server.mjs 5182 M2 M3
+node src/editor/server.mjs 4174
+```
+
+In alternativa si può eseguire un singolo esempio da terminale.
+
+```powershell
 node src/cellc/cli.mjs run examples/bridge.cell --peer M2 --keyboard '+abcde' --out build/bridge
 ```
 
 In Studio selezionare `bridge.cell`, avviare il debug, premere `+` una volta e digitare altri caratteri. Il video mostra la macchina che ha elaborato ciascuno stimolo. In `repliche.cell` mostra invece l'indirizzo della cellula. `indirizzi.cell` confronta l'indirizzo sul legame con quello comunicato dallo stimolo. `somma.cell` mostra i totali progressivi di due ingressi.
 
-Il bridge trasporta il codice e il Dream iniziale della replica e scambia stimoli e risultati. In Studio e nella CLI ogni destinazione configurata usa un thread locale separato. Per collegare processi distinti, l'applicazione ospitante può fornire una connessione bidirezionale già stabilita tra ambienti fidati. Il mittente usa `Bridge.connectStream(id, stream)` e la destinazione usa `hostStream(stream, { id, version })`. La prova automatica usa due processi Node e una connessione TCP su localhost. Il protocollo accetta codice Cell e non autentica le controparti. Usarlo solo su canali fidati.
+Il bridge trasporta il codice e il Dream iniziale della replica e scambia stimoli e risultati. Un nome come `M2` negli argomenti del server della Cell Machine o della CLI avvia un worker locale. Per collegare processi distinti, l'applicazione ospitante può fornire una connessione bidirezionale già stabilita tra ambienti fidati. Il mittente usa `Bridge.connectStream(id, stream)` e la destinazione usa `hostStream(stream, { id, version })`. La prova automatica usa due processi Node e una connessione TCP su localhost. Il protocollo accetta codice Cell e non autentica le controparti. Usarlo solo su canali fidati.
 
 Se una macchina è scollegata, il bilanciatore preferisce le repliche disponibili. Restano da completare il recupero degli stimoli in transito dopo una disconnessione, la modifica remota dei legami e la migrazione completa dei dispositivi.
 
 ### Connessioni del debugger di Cell Studio
 
-Il pannello **Cell Machine** mostra `MACHINE` e `VERSION` dichiarati da ogni macchina raggiungibile. Passando sul nome si consultano gli stati supportati. **Aggiorna** interroga le macchine e aggiorna l'elenco dei programmi in esecuzione su questo server Studio.
+Il pannello **Cell Machine** mostra `MACHINE` e `VERSION` dichiarati da ogni macchina raggiungibile. Passando sul nome si consultano gli stati supportati. **Aggiorna** interroga le macchine e aggiorna l'elenco dei programmi in esecuzione sulla Cell Machine collegata.
 
 Con **Connetti** e **Scollega** si scelgono le macchine da osservare. La scelta vale per la scheda corrente e può cambiare durante il debug. I nuovi eventi interni delle macchine scollegate non vengono mostrati. L'esecuzione, i percorsi degli stimoli e gli eventi già registrati restano invariati. La struttura della rete e i transiti al confine di una macchina osservata rimangono visibili. Per esempio, `local → M2` indica un passaggio tra macchine. Gli eventi di Kernel, FIFO e stato provenienti da `M2` sono inviati dal suo runtime.
 
-Per osservare un programma già avviato anche in modalità normale, aprire una seconda scheda dello stesso Studio, premere **Aggiorna** e scegliere **Osserva**. La seconda scheda riceve il grafo corrente e gli eventi successivi. La tastiera rimane nella scheda che ha avviato il programma. **Scollega debugger** termina solo l'osservazione.
+Per ritrovare un programma, anche da un altro computer, inserire in Studio l'indirizzo della macchina oppure l'URL del server web con la porta e l'eventuale prefisso di percorso. Premere **Collega** e poi **Aggiorna**. L'indirizzo predefinito è `127.0.0.1:5182`. Studio conserva l'ultimo indirizzo valido nel browser. Il token resta nella memoria della scheda e deve essere reinserito dopo la chiusura.
 
-Il comando `node src/editor/server.mjs 4174 M2 M3` registra due worker locali oltre alla macchina `local`. Per un endpoint TCP già predisposto con il protocollo di `hostStream`, l'operatore del server può indicare una destinazione come `M2@127.0.0.1:5182` al posto di `M2`. Studio verifica che la macchina dichiari l'identità attesa. Usare soltanto collegamenti fidati. Il pannello elenca i programmi gestiti da questa istanza di Studio e non ricerca processi arbitrari sulla rete.
+- **Osserva** riceve il grafo attuale e le nuove propagazioni senza inviare tasti.
+- **Gestisci** riapre il debug della stessa esecuzione e consente di inviarle nuovi stimoli dalla tastiera.
+- **Scollega** o la chiusura della scheda interrompono la ricezione degli eventi. **Termina** arresta esplicitamente il programma sulla macchina.
+- Il limite di 10.000 eventi riguarda la traccia nella scheda. Un nuovo collegamento riparte dallo stato corrente. La cronologia precedente non viene trasferita.
+
+`continuita.cell` incrementa il totale nel Dream della cellula `(+)` ogni secondo. Avviare il programma, scollegarsi, attendere e scegliere **Gestisci** per verificare il totale aggiornato. Lo stato resta nella memoria del processo Cell Machine. La chiusura di questo processo o lo spegnimento del computer interrompono le esecuzioni. Il video e l'audio di Studio sono riprodotti dai client collegati.
+
+### Fattoriale e costo di una risposta
+
+In `examples/fattoriale.cell` la cellula `(Natural)` è definita in `devices/Natural.cell`. Il dispositivo di ingresso `NATURAL` accetta interi da 0 a 1000, limite dell'implementazione attuale. Ogni numero è un singolo stimolo. In Studio si possono inserire più valori separati da virgole. Da terminale si può ripetere `--input`.
+
+```sh
+node src/cellc/cli.mjs run examples/fattoriale.cell --out build --input 4 --input 4 --input 4
+```
+
+`[Natural] = [cellFattoriale]` porta ogni stimolo nella FIFO di ingresso. `READ INPUT n` lo consuma e lo copia nel registro locale `n`. Il prodotto parte da 1. `FOR [i], (1), n` comprende entrambi gli estremi e salta il corpo per zero. La moltiplicazione intera è esatta. `OUTPUT = @risultato` emette le cifre decimali in un solo stimolo. `[cellFattoriale] = [VIDEO-TEXT]` le invia alla rasterizzazione.
+
+Il riuso automatico con `ADD DREAM` si applica qui a un solo Kernel con una lettura iniziale, operazioni locali sui registri e una sola uscita finale da registro. La Cell Machine consuma l'ingresso e aggiorna SIGNAL anche se trova una risposta fissata. Entrambi i percorsi usano la stessa FIFO di uscita. I Kernel con effetti collaterali o altri consumatori restano attivi.
+
+- La tabella iniziale contiene già `3 = 6`. La prima richiesta di 3 usa il Dream.
+- `peso 4 = opcode` richiede il calcolo. La prima risposta verificata fissa il risultato nella copia della cellula che lo ha calcolato. Il secondo 4 restituisce 24 senza eseguire il ciclo.
+- Per un nuovo numero il primo calcolo crea una riga. Studio mostra i tempi più recenti di calcolo e di riuso in millisecondi, la frequenza e i passi Kernel evitati. I tempi escludono il trasferimento in uscita e il video. Una riga precompilata non ha un costo Kernel misurato.
+
+#### Tolleranza della Cell Machine
+
+`CELL_DREAM_TOLERANCE` è un parametro della Machine tra 0 e 1. Il valore predefinito 0 consente solo il riuso esatto delle associazioni dichiarate certe o verificate. Per gli ingressi sconosciuti il Kernel calcola l'uscita. Il Dream può comunque valutare una previsione internamente per misurarne l'accuratezza.
+
+Questo primo modello usa una rete a base radiale per ingressi numerici interi rappresentabili esattamente. Ogni ingresso verificato diventa un centro gaussiano. Il livello di uscita somma le attivazioni per risposta appresa. La confidenza combina vicinanza, quota della risposta prevalente e accuratezza storica regolarizzata. È una stima euristica, senza garanzia statistica sul tasso di errori.
+
+Il Dream apprende dai risultati verificati. Durante l'inattività, anche in `SLEEP` o in viaggio, pesi e accuratezza restano invariati. A parità di modello e di ingresso la confidenza rimane la stessa, indipendentemente dal tempo trascorso. La stessa regola vale per le trame. Una verifica errata può abbassare l'accuratezza.
+
+Per le cellule numeriche con `ADD DREAM`, Studio misura la latenza di ogni stimolo dal suo arrivo fino alla scrittura della risposta nella FIFO di uscita. Include l'attesa in ingresso ed esclude il lavoro delle cellule successive. In caso di anticipo, la misura termina quando esce la previsione. La verifica del Kernel ha un tempo separato. La scheda Dream mostra l'ultima latenza per ingresso accanto alle misure di calcolo e di riuso.
+
+Con tolleranza positiva, se la confidenza raggiunge 1 meno la tolleranza, la cellula emette la previsione e verifica il risultato con il Kernel. La verifica aggiorna accuratezza e memoria per il futuro. Nessuno stimolo di rettifica viene propagato. Ad esempio, con tolleranza 1 e un nuovo fattoriale, il primo 4 può ricevere 6 dalla vicinanza al 3. Dopo la verifica, il secondo 4 riceve 24. In Studio la scheda Dream distingue gli anticipi dalle previsioni valutate solo internamente.
+
+Le trame numeriche sequenziali `(1..n)` formate da queste cellule, anche annidate, apprendono separatamente l'ingresso e l'uscita dell'intera sequenza. In questa versione osservano il calcolo senza saltare i membri della trama. Un anticipo interno esclude quel transito dai campioni verificati della trama. Ogni clone eredita associazioni e statistiche, poi apprende indipendentemente.
+
+La politica locale per le regole Fitness dell'esempio interpreta due stimoli di almeno 8 entro un secondo come stimoli veloci e richiede una clonazione se c'è una sola copia attiva. In caso di calo, `verifica tessuto` consente l'apoptosi solo se rimane un'altra copia attiva. Ogni clone riceve il Dream corrente e poi apprende indipendentemente. Per confrontare i due tempi senza clonazioni si può usare `7, 7, 7`.
+
+`contatore.cell` è un esempio a singolo avvio. Per i cicli autonomi usare `continuita.cell`.
+
+### Servizio web e pubblicazione
+
+La Cell Machine serve l'API sulla porta indicata al primo argomento. `CELL_MACHINE` sceglie l'identificativo locale. Il server accetta per impostazione predefinita solo connessioni locali. Per l'ascolto su un'interfaccia di rete specificare `CELL_HOST`, i percorsi PEM `CELL_CERT` e `CELL_KEY`, e un segreto `CELL_TOKEN`. Il client si collega tramite HTTPS e usa il token per l'API di controllo. `CELL_ORIGINS` elenca eventuali origini web di Studio autorizzate, separate da virgole. Il browser accetta anche indirizzi come `https://cell.example.org:8443`. Un eventuale proxy deve inoltrare le richieste sotto `/api/` e trasmettere gli eventi senza accumularli.
+
+Per mostrare solo l'identità pubblica, impostare `CELL_PUBLIC_HOST` e `CELL_PUBLIC_PORT`, ad esempio `80`. Il listener pubblico risponde a `GET /` e `GET /api/machines` con `MACHINE`, `VERSION` e, se configurato, l'URL HTTPS `CELL_CONTROL_URL`. Non pubblica programmi, stimoli, codice o Dream. Non è previsto il lancio anonimo di codice.
+
+Il bridge TCP per lo scambio di stimoli usa un protocollo diverso dall'API web. Per un endpoint fidato già predisposto con `hostStream`, usare ad esempio `M2@127.0.0.1:5190` al posto di `M2` tra gli argomenti del server della Cell Machine.
 
 ## Etichetta
 
@@ -387,7 +536,7 @@ Gli ordinatori tra parentesi dopo l’etichetta descrivono i legami tra quei pos
 [VIDEO-TEXT](1..n) = (RasterizeText) =
 ```
 
-Qui `(1..n)` è l’ordinatore del tessuto e `(RasterizeText)` occupa un posto nella sua composizione. Le tonde sul nome chiedono il file della cellula. Per occupare lo stesso posto con una definizione già dichiarata si scrive `[RasterizeText]`.
+Qui `(1..n)` è l’ordinatore del tessuto e `(RasterizeText)` occupa un posto nella sua composizione. Al primo riferimento il compilatore risolve il nome secondo le regole di ricerca delle librerie.
 
 `1..n-1=n` è l'ordinatore di un'operazione in cui la sequenza decide il risultato, come la sottrazione umana. La somma resta `(n-1=n)`.
 
@@ -506,17 +655,28 @@ Il bootstrap mostra il video nel terminale, usa l'uscita audio di Windows e pres
 
 ## Stato delle regole
 
+Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine 0.2 eseguono oggi dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
+
 | Regola | Stato nel bootstrap |
 | --- | --- |
 | Composizione, riferimenti, costanti e tessuti di simboli | Verificati negli esempi e nei test. |
 | Sequenza, intervalli, posti da fine catena e parallelismo | Verificati, compreso l'avvio implicito delle trame con ingresso aperto. |
-| Ricircolo con `.` | Verificato per il collegamento di una trama ordinata a un dispositivo di uscita. Le forme generali e il ritorno attraverso trame annidate restano aperti. |
-| Mutazioni dei legami e clonazione | Verificati aggiunta e distacco in coda ai tessuti di simboli e clonazione dichiarativa in Brilla. Clonazione sotto carico e raccolta delle cellule inattive restano aperte. |
+| Ricircolo con `.` | Verificati ritorno locale e di catena, ingressi sequenziali e paralleli, prima trama annidata e uscite audio indipendenti. Vedi i [test di ricircolo](tests/feedback.test.mjs). |
+| Nomi, indici e librerie | Verificati costanti numeriche, cellule inizializzate, alias di trama, caricamento al primo riferimento e assegnazione automatica in assenza del file. Una libreria invalida produce un errore. |
+| Entanglement | Verificati FIFO distinte, lettura distruttiva di INPUT, SIGNAL condiviso, ultimo OUTPUT, ADDRESS e modifica dinamica dei legami. Il runtime attuale accetta i canali da 1 a 65536. |
+| Kernel | Più Kernel condividono il Dream e competono per le letture. I cicli autonomi con DELAY sono implementati per cellule senza collegamenti di ingresso. Resta da generalizzare la pianificazione dei Kernel ciclici. |
+| Composizione dinamica | Aggiunta e distacco in coda in Hello, priorità di inserimento alla composizione e clonazione dichiarativa in Brilla. Le mutazioni dinamiche `=>+` e `=>-` pilotate da un dispositivo sono limitate ai tessuti di simboli. |
+| Clonazione e distribuzione | CLONE locale e remoto, firma di origine condivisa, copie indipendenti del Dream, FIFO e SIGNAL inizialmente vuoti. La Machine distribuisce i nuovi stimoli con pesi basati sui tempi e sul lavoro in corso. Restano da completare il trasferimento programmabile delle code e la sincronizzazione delle repliche di riserva. |
+| Ciclo di vita | BIRTH, RUNNING, CLONING, FITNESS e APOPTOSIS hanno percorsi di esecuzione. SLEEP è enumerato. Restano da implementare il riposo automatico, il risveglio al primo stimolo e la raccolta generale delle cellule inattive. |
 | Sincronizzazione osservando `OUTPUT(Audio)` | Verificata in Brilla. Restano aperte le attese su più sorgenti. |
-| Dream e Fitness | Verificati memoria, cache e regole di Fitness negli esempi numerici. Il riuso dei campioni audio nel Dream resta aperto. |
-| Ordinatori composti | `(n-1=n)` funziona in parallelo e `1..n-1=n` in sequenza. Le liste combinate come `1,4,6=n=3,4,2` collegano le sorgenti all'ultimo posto e la sua uscita alle destinazioni. Il sotto-ordinatore e l'indice relativo `=1` richiedono una regola completa. |
+| Dream | Memoria indicizzata, richiamo esatto e previsione numerica sperimentale a base radiale. Le trame numeriche sequenziali annidate apprendono ma eseguono ancora i propri membri. Restano da sviluppare il modello multidimensionale generale e la risposta autonoma dei tessuti. |
+| Fitness | Il fattoriale usa una prima politica di clonazione e riduzione delle repliche. Restano da sviluppare la valutazione congiunta di CPU, memoria e code, la mutazione automatica dei Kernel e la verifica isolata dei candidati. |
+| Genome | Il sorgente può inizializzare il Dream. Il contatore conserva la memoria nel backup locale della build. Restano da sviluppare il salvataggio e ripristino dell'intero organismo evoluto, la trascrizione inversa in Cell e la distribuzione persistente del Genome. |
+| Studio e Machine | Esecuzione normale e debug, più Machine, osservazione e riconnessione allo stesso programma finché la Machine resta attiva. La chiusura dell'editor e l'arresto della Machine hanno effetti diversi. |
+| Audio | Riproduzione di voci distinte e sincronizzazione nell'esempio Brilla. Resta aperto il riuso dei campioni audio tramite Dream. |
+| Ordinatori composti | `(n-1=n)` funziona in parallelo e `1..n-1=n` in sequenza. Le liste combinate come `1,4,6=n=3,4,2` collegano le sorgenti all'ultimo posto e la sua uscita alle destinazioni. In `1..(2,3)..4` i rami paralleli convergono in ordine di arrivo. L'indice relativo `=1` richiede una regola completa. |
 | Monitor | Il video riceve bitmap. Resta aperta l'inizializzazione delle cellule a partire dalla risoluzione. |
 
 ## Cosa compila oggi
 
-Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness` e `Kernel`, gli Entanglement, lo stream, i canali di ingresso e di uscita e il genotipo. Per le note l'ordinatore `(1..n)` crea gli Entanglement in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della nota rilascia la frequenza con `OUTPUT`. `Audio` la riceve attraverso l’Entanglement, mentre `DELAY` trattiene la continuazione della frase. La pausa invia `OFF` al tessuto audio. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Compila anche `(n-1=n)` per collegare in parallelo i posti precedenti al posto finale.
+Il compilatore in `src/cellc/` esegue un programma scritto in Cell. I file in `examples/` sono programmi. Accetta l'ordinatore sequenziale `(1..n)`, la costante `(1)`, lo schema inline della cellula, `examples/hello-cell.cell`, `examples/contatore.cell`, `examples/fattoriale.cell` e `examples/brilla.cell`. `examples/contatore.cell` scrive il conto nel dream con `SCRIVI DREAM`. Il dream tiene la tabella degli stimoli, il tempo e la frequenza. Nel contatore il legame imparato si fissa quando lo stesso input ha dato lo stesso output due volte e il tempo è stato misurato: lo stimolo successivo esce dal dream e il kernel non viene eseguito. `node src/cellc/cli.mjs run examples/brilla.cell --out build` la prima volta crea un oggetto cellula per ciascuna cellula. L'oggetto ha le aree `Dream`, `Fitness` e `Kernel`, gli Entanglement, lo stream, i canali di ingresso e di uscita e il genotipo. Per le note l'ordinatore `(1..n)` crea gli Entanglement in sequenza tra una cellula e la successiva. Ogni legame sta in output sulla cellula che invia e in input sulla cellula che riceve, e la sinapsi punta all'altra cellula. La stessa nota ripetuta è lo stesso oggetto, quindi `Do` ha più legami. `MELODIA` non tiene i legami. Sulla prima cellula, `Do`, il legame di input è scollegato da un lato e intercetta lo stimolo esterno. `Si` resta senza. Lo stimolo, nullo o un altro, entra nelle linee rimaste aperte e da lì segue i legami. Dopo i legami di ogni sequenza, i legami ancora aperti si sistemano con l'ordinatore delle etichette. Il `Kernel` della nota rilascia la frequenza con `OUTPUT`. `Audio` la riceve attraverso l’Entanglement, mentre `DELAY` trattiene la continuazione della frase. La pausa invia `OFF` al tessuto audio. Gli oggetti sono thread aperti insieme. La volta dopo, se quei file esistono già, gli oggetti si ricompongono dai file e `=` invia solo lo stimolo nullo, che attiva la stessa propagazione. Accetta anche l'ordinatore `(n)`: in creazione scrive i legami in parallelo, e lo stimolo li segue insieme. Accetta un intervallo o un posto, come `(4..7)`, `(6..n-1)` e `(n-4)`: crea i legami interni tra quei posti e i legami esterni di input e di output agli estremi. Accetta l'ordinatore delle etichette. Compila anche `(n-1=n)` per collegare in parallelo i posti precedenti al posto finale.

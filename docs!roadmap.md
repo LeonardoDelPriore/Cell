@@ -1,5 +1,7 @@
 # CELL Roadmap
 
+This planning record preserves earlier milestones. For working features, see the [current introduction](README.md) and [language reference](docs!syntax.md).
+
 ## Phase 0 — Preserve the idea
 - Capture the author's recollection of the early design.
 - Keep the photographed papers in `docs/Documentazione originale/` separate from CELL-0.2 proposals. The recollection, the printed manual, and the handwritten notes do not use the same names.

@@ -32,6 +32,7 @@ function snapshot(cell) {
     ? members : symbolSequence(cell.genotype);
   return {
     name: cell.name,
+    tissueIndex: cell.tissueIndex,
     replicaOf: cell.replicaOf,
     runtime: cell.runtime && {
       state: cell.runtime.state, previous: cell.runtime.previous, next: cell.runtime.next,
@@ -48,6 +49,7 @@ function snapshot(cell) {
     kernel: cell.genotype.slice(),
     fitness: cell.areas.Fitness,
     dream: structuredClone(cell.areas.Dream),
+    dreamStats: cell.dreamStats?.checks ? structuredClone(cell.dreamStats) : undefined,
     stimulus: cell.stimulus,
     lastKey: cell.lastKey,
     starts: cell.thread?.startCount ?? cell.thread?.starts.length ?? 0,
@@ -201,6 +203,10 @@ async function execute({ source, inputs = [], events = [] }, stream) {
     return { cells, links, timeline };
   }
 
+  if (records.some(cell => cell.meta.includes("device NATURAL"))) {
+    events = [...inputs.map(value => ({type:"NATURAL", value})), ...events];
+    if (!events.some(event => event.type === "NATURAL")) throw Error("Inserisci almeno un numero naturale.");
+  }
   const liveKeyboard = stream && records.some((cell) => cell.meta.includes("device KEYBOARD"));
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "cell-editor-"));
   const links = [];
@@ -244,7 +250,7 @@ async function execute({ source, inputs = [], events = [] }, stream) {
         cells = loaded.cells.map(snapshot);
         for (const cell of loaded.cells) {
           for (const bond of [...cell.entanglements.input, ...cell.entanglements.output]) {
-            registerBond(bond);
+            for (const path of bond.passages ?? [bond]) registerBond(path);
           }
           for (const step of cell.areas.Kernel.filter((instruction) => instruction.function === "SEND")) {
             const key = cell.name + "/" + step.target;
@@ -279,7 +285,7 @@ async function execute({ source, inputs = [], events = [] }, stream) {
         } else if (event.kind === "send") {
           record({ kind: "send", link: sendIds.get(event.cell.name + "/" + event.target.name), from: event.cell.name, to: event.target.name, stimulus: event.stimulus });
         } else {
-          record({ kind: event.kind, to: event.cell.name, tissue: event.tissue, stimulus: event.stimulus, state: snapshot(event.cell) });
+          record({ kind: event.kind, detail: event.detail, to: event.cell.name, tissue: event.tissue, stimulus: event.stimulus, state: snapshot(event.cell) });
         }
       },
       async instruction(step, channel, stimulus) {

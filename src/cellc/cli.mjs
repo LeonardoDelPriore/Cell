@@ -206,7 +206,7 @@ async function outputDevice(cell, line, stimulus) {
 }
 
 function deviceEvents(args) {
-  const types = new Map([["--keyboard", "KEYBOARD"], ["--mouse", "MOUSE"]]);
+  const types = new Map([["--input", "NATURAL"], ["--keyboard", "KEYBOARD"], ["--mouse", "MOUSE"]]);
   const events = [];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index];

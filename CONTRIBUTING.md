@@ -1,6 +1,37 @@
 # Contributing to CELL
 
-CELL is at the concept and specification stage. Contributions that clarify the model are especially welcome.
+Cell has a working compiler, a standalone Cell Machine and a browser debugger. Reports and proposals are welcome in English or Italian. Start with the [English](README.md) or [Italian](README.it.md) guide. Follow the [code of conduct](CODE_OF_CONDUCT.md) and send sensitive reports through the [security process](SECURITY.md).
+
+## Reproduce a problem
+
+Use the smallest program that shows the behavior. Include the revision, operating system, Node.js version, inputs, execution mode and expected output. If the problem concerns a timing difference, report the number of stimuli, queue depth and whether the answer came from the Kernel or Dream. Remove private data from traces.
+
+## Verify a change
+
+From the repository root, use Node.js 20.20.1 or a compatible newer release.
+
+```sh
+node --test tests/factorial.test.mjs
+node --test tests/documentation.test.mjs
+node --check src/editor/editor.mjs
+node --test
+```
+
+The last command runs the complete suite. Integration tests start temporary local servers. For Studio changes, also run the [manual walkthrough](README.md) in both **Esegui** and **Debug**. Record any checks you could not run.
+
+## Keep the public description accurate
+
+- Update [the syntax reference](docs!syntax.md) in the same change as a language rule. It is the authoritative reference. Preserve the original papers and dated historical accounts.
+- Write a general rule and test it with different names or inputs. Keep examples executable through the regular compiler and runtime.
+- Add an expectation in [the standalone suite](tests/standalone.test.mjs) when adding a program to [examples](examples/).
+- Keep both introductions aligned. Update the [runtime guide](docs/runtime.md) when behavior changes. Separate current features, experiments and proposals.
+- Keep public examples free of machine-specific paths, access tokens and generated build output.
+
+## Build an architecture with Cell
+
+Our first milestone is a functional language and runtime that developers can use for their own architectures. The project maintains one official implementation and asks contributors to avoid forks. Start with your own `.cell` program. You can participate through an issue without creating a fork or submitting code.
+
+Describe the problem, draw the connections between tissues and show a small input and output trace. Explain which decisions belong to your application and which would require a change to Cell. For a proposed language change, include a minimal program that demonstrates the missing behavior.
 
 ## Before implementing a feature
 1. Open an issue describing the problem and intended behavior.

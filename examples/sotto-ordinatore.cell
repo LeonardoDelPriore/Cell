@@ -1,0 +1,8 @@
+' B e C partono insieme. C arriva prima e D elabora uno stimolo alla volta.
+[A]({Kernel: OUTPUT = 1;})
+[B]({Kernel: DELAY 100; OUTPUT = 2;})
+[C]({Kernel: DELAY 20; OUTPUT = 3;})
+[D]({Kernel: DELAY 150; OUTPUT = INPUT;})
+
+[RETE](1..(2,3)..4) = (A),(B),(C),(D)
+= [RETE] = [VIDEO-TEXT]

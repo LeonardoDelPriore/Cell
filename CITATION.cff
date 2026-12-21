@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Cell in your research, please cite this software and include the revision you tested."
+title: "Cell — Cellular Evolutionary Language"
+type: software
+authors:
+  - family-names: "Del Priore"
+    given-names: "Leonardo"
+  - name: "Uma Innovation"
+repository-code: "https://github.com/LeonardoDelPriore/Cell"
+url: "https://www.umainnovation.com/cell.html"
+license-url: "https://github.com/LeonardoDelPriore/Cell/blob/HEAD/LICENSE"
+keywords:
+  - programming languages
+  - distributed computing
+  - dataflow
+  - associative memory

@@ -80,5 +80,27 @@ try {
   await sendUntil(observer.locator("#event-list .event").filter({hasText:"M2Elabora#1 · IF INPUT"}), 0);
   await page.click("#end");
   await page.locator("#run:enabled").waitFor();
+  await observer.close();
+  await page.selectOption("#example","hello-cell.cell");
+  await page.locator("#status").filter({hasText:"hello-cell.cell pronto"}).waitFor();
+  await page.click("#debug");
+  await page.locator("#live-keyboard").waitFor();
+  await page.locator("#live-keyboard").pressSequentially("a");
+  await page.locator("#event-list .event").filter({hasText:"Helloa"}).first().waitFor();
+  await page.close();
+  const resumed = await browser.newPage();
+  resumed.setDefaultTimeout(7500);
+  resumed.on("pageerror", error => errors.push(error.message));
+  await resumed.goto(url);
+  await resumed.locator("#status").filter({hasText:"hello-cell.cell pronto"}).waitFor();
+  await resumed.fill("#endpoint","127.0.0.1:5182");
+  await resumed.getByRole("button",{name:"Collega",exact:true}).click();
+  await resumed.locator("#running-programs .machine-row").filter({hasText:"hello-cell.cell"}).getByText("Gestisci").click();
+  await resumed.locator("#live-keyboard").waitFor();
+  await resumed.locator("#live-keyboard").pressSequentially("b");
+  await resumed.locator("#event-list .event").filter({hasText:"Helloab"}).first().waitFor();
+  await resumed.click("#end");
+  await resumed.locator("#run:enabled").waitFor();
+  console.log("Helloa → chiusura del browser → Gestisci → Helloab");
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

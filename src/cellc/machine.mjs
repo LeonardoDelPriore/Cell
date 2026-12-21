@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { dreamPolicy } from "./dream.mjs";
 import { CellError } from "./compile.mjs";
 import { portOf } from "./expressions.mjs";
 
@@ -10,7 +11,8 @@ function connector() {
 }
 
 export class Machine {
-  constructor(cells, { id = "local", version = "0.2", states = STATES, trace, bridge, chooseDestination, policy } = {}) {
+  constructor(cells, { id = "local", version = "0.2", states = STATES, trace, bridge, chooseDestination, policy, tolerance = Number(process.env.CELL_DREAM_TOLERANCE ?? 0) } = {}) {
+    this.dream = dreamPolicy(tolerance);
     this.id = id;
     this.version = version;
     this.states = states;
@@ -25,6 +27,7 @@ export class Machine {
   }
 
   open(cell, origin = randomUUID()) {
+    cell.dreamStats ??= { correct: 0, checks: 0, anticipated: 0, accuracy: null };
     const address = randomUUID();
     this.addresses.set(address, cell);
     this.names.set(cell.name, cell);
@@ -90,18 +93,36 @@ export class Machine {
       case "NEXT STATE": return this.states[r.next] ?? null;
       case "PREVIOUS STATE": return this.states[r.previous] ?? null;
     }
+    if (text.startsWith("DREAM[")) {
+      const key = text.slice(6, -1);
+      return cell.areas.Dream.find(row => row.input === key)?.output ?? null;
+    }
     if (text.startsWith("ADDRESS(")) {
       const { side, bond } = this.port(cell, text.slice(8, -1));
       return (side === "input" ? bond?.from : bond?.to)?.runtime.address ?? null;
     }
     if (/^(INPUT|OUTPUT|SIGNAL)(?:$|[[(])/.test(text)) {
       const { channel } = this.port(cell, text);
-      if (text.startsWith("INPUT")) channel.last = channel.fifo.shift() ?? null;
+      if (text.startsWith("INPUT")) {
+        channel.last = channel.fifo.shift() ?? null;
+        if (channel.arrivals) channel.lastArrival = channel.arrivals.shift();
+      }
       return channel.last;
     }
     if (text.startsWith("'")) return text.slice(1, -1);
     if (/^-?\d/.test(text) || text === "OFF") return text;
     return Object.hasOwn(this.states, text) ? this.states[text] : null;
+  }
+
+  writeMemory(cell, target, value) {
+    const input = target.slice(6, -1);
+    let row = cell.areas.Dream.find(item => item.input === input);
+    if (!row) {
+      row = { input, frequenza:0, tempo:null };
+      cell.areas.Dream.push(row);
+    }
+    Object.assign(row, {output:value, memoria:true, fissato:false});
+    row.frequenza++;
   }
 
   matches(cell, guard) {
@@ -169,6 +190,25 @@ export class Machine {
     if (!Object.hasOwn(this.states, step.transition)) return;
     const pending = cell.runtime.pending;
     if (!pending.some(p => p.transition === step.transition && p.destination === step.destination)) pending.push(step);
+  }
+
+  assess(cell, stimulus, arrival) {
+    const { Clone = [], Clean = [] } = cell.areas.Fitness ?? {};
+    if (!Clone.length && !Clean.length || !/^\d+$/.test(String(stimulus))) return;
+    const group = this.groups.get(cell.runtime.origin);
+    const previous = group.lastSample;
+    const value = Number(stimulus);
+    group.lastSample = { value, arrival };
+    if (!previous) return;
+    const live = group.filter(c => !c.runtime.retired && !c.runtime.preparing && c.runtime.weight > 0);
+    const threshold = Clone.find(line => line.startsWith("numeri grandi "))?.split(" ")[2];
+    if (live.length === 1 && Clone.includes("stimoli veloci") && arrival - previous.arrival <= 1000 &&
+        value >= Number(threshold) && previous.value >= Number(threshold)) {
+      this.request(cell, { transition: "CLONING" });
+    } else if (Clean.includes("stimoli in diminuzione") && value < previous.value &&
+               (!Clean.includes("verifica tessuto") || live.length > 1)) {
+      this.request(cell, { transition: "APOPTOSIS" });
+    }
   }
 
   async settle(cell, onClone, onFitness, observe) {

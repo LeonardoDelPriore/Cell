@@ -28,6 +28,7 @@ export function hostMachine(parentPort, workerData) {
     const { address, origin, ports, name, opcode, dream, fitness } = request;
     const cell = createCell({name, opcode, dream, fitness});
     cell.areas.Dream = dream;
+    cell.dreamStats = request.dreamStats;
     openThreads([cell]);
     for (const side of ["input", "output"]) {
       cell.entanglements[side] = ports[side].map(peer => {
@@ -70,7 +71,7 @@ export function hostMachine(parentPort, workerData) {
     const outputs = (outcome?.branches ?? [outcome]).flatMap(b => b?.output != null ? [b.output] : []);
     const {state, previous, retired} = cell.runtime;
     const ports = side => cell.runtime[side].map(({last, fifo}) => ({last, depth:fifo.length}));
-    return {outputs, dream:cell.areas.Dream, state, previous, retired, input:ports("input"), output:ports("output")};
+    return {outputs, dream:cell.areas.Dream, dreamStats:cell.dreamStats, state, previous, retired, input:ports("input"), output:ports("output")};
   }
 
   parentPort.on("message", async request => {

@@ -166,8 +166,22 @@ test("('Hello') è la stringa e ogni simbolo è una cellula", async () => {
   );
 });
 
+// Keep compatibility coverage for CEX sessions separate from the live example.
+const legacyFactorial = `[cellFattoriale]( {Dream: 3 = 6; peso 4 = opcode;}{Fitness: Clean; stimoli in diminuzione; verifica tessuto; Close #1; Clone; stimoli veloci; numeri grandi 8; Mutation;}{Kernel:
+ADD DREAM;
+Line Input #1, n;
+ADD STREAM i;
+ADD STREAM risultato;
+= risultato, (1);
+FOR [i], (1), n;
+* risultato, i;
+NEXT i;
+GUI_PRINT risultato;
+Close #1;
+} )`;
+
 test("il fattoriale parte con un dream scritto e poi sceglie", () => {
-  const source = fs.readFileSync(path.join(root, "examples", "fattoriale.cell"), "utf8");
+  const source = legacyFactorial;
   const cells = compileSource(source);
   const cell = cells[0];
   const constant = cells.find((item) => item.name === "cellulaNumero1");
@@ -218,7 +232,7 @@ test("la fitness è facoltativa e gestisce spegnimento, duplicazione e mutazione
 });
 
 test("stimoli veloci su numeri grandi duplicano tutto, e la diminuzione spegne solo se il tessuto ha un'altra cellula", () => {
-  const source = fs.readFileSync(path.join(root, "examples", "fattoriale.cell"), "utf8");
+  const source = legacyFactorial;
   const cell = compileSource(source)[0];
   const session = runSession(cell, ["10", "10", "2"]);
   assert.equal(session.traces[1].decisione, "Clone");
@@ -257,10 +271,9 @@ test("brilla crea le note e poi la catena ordinata", () => {
   assert.equal(melody.opcode.includes("=(Si)"), false);
   assert.match(filesFor(melody)["MELODIA.CELL"], /input Do/);
   assert.equal(filesFor(melody)["MELODIA.CELL"].includes("input Si"), false);
-  assert.throws(
-    () => compileSource("[MELODIA](1..n) = [Do] ="),
-    /cellula non creata/,
-  );
+  const implicit = compileSource("[MELODIA](1..n) = [Do] =");
+  assert.equal(implicit.find(c => c.name === "Do").tissueIndex, "0");
+  assert.equal(implicit.find(c => c.name === "MELODIA").tissueIndex, "1");
 });
 
 test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la catena", () => {
@@ -485,10 +498,9 @@ test("= [Prima] = [Dopo] lega gli input aperti di Dopo agli output aperti di Pri
   assert.equal(first.entanglements.input.some((bond) => bond.open === "input" && bond.from == null), true);
   assert.deepEqual(result.chain, ["1", "2"]);
   assert.deepEqual(await segna(source), ["in a", "out a", "in b", "out b"]);
-  assert.throws(
-    () => compileSource(`${dueLinee}= [Manca]\n`),
-    /etichetta non dichiarata/,
-  );
+  const implicit = compileSource(`${dueLinee}= [Manca]\n`);
+  assert.deepEqual(implicit.entry, [["Manca"]]);
+  assert.equal(implicit.find(c => c.name === "Manca").opcode.length, 2);
 });
 
 test("compile scrive i tre file", () => {
@@ -581,22 +593,55 @@ test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", asy
   }
 });
 
-test("le parentesi quadre usano la dichiarazione e le tonde leggono il file", () => {
+test("prima si riusano le dichiarazioni, poi si cercano i moduli per cellule e trame", t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-modulo-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const sourcePath = path.join(dir, "Programma.cell");
   const compile = (source) => compileSource(source, { sourcePath });
   const local = "[Locale]( {Kernel: WRITE;} )\n";
   assert.deepEqual(compile(local + "[TESSUTO](1..n) = [Locale] =")[1].opcode, ["(1..n)", "=(Locale)"]);
-  assert.throws(() => compile(local + "[TESSUTO](1..n) = (Locale) ="), /file Locale\.cell assente/);
-  assert.throws(() => compile("[TESSUTO](1..n) = [RasterizeText] ="), /cellula non creata: RasterizeText/);
+  assert.deepEqual(compile(local + "[TESSUTO](1..n) = (Locale) =")[1].opcode, ["(1..n)", "=(Locale)"]);
+  const raster = compile("[TESSUTO](1..n) = [RasterizeText] =");
+  assert.ok(raster.find(c => c.name === "RasterizeText").opcode.includes("READ INPUT text"));
   fs.writeFileSync(path.join(dir, "Locale.cell"), local);
   const external = compile("[TESSUTO](1..n) = (Locale)[Locale](Locale) =\n= [TESSUTO]");
   assert.deepEqual(external.map((cell) => cell.name), ["Locale", "TESSUTO"]);
   assert.deepEqual(external[1].opcode, ["(1..n)", "=(Locale)", "=(Locale)", "=(Locale)"]);
-  assert.throws(() => compile(local + "[TESSUTO](1..n) = (Locale) ="), /già dichiarata: Locale/);
+  assert.equal(compile(local + "[TESSUTO](1..n) = (Locale) =").length, 2);
+  fs.writeFileSync(path.join(dir, "errore.cell"), "[Altro]({Kernel: WRITE;})");
+  assert.throws(() => compile("[Errore]"), /non definisce Errore/);
   fs.writeFileSync(path.join(dir, "Ciclo.cell"), "(Ciclo)\n");
   assert.throws(() => compile("(Ciclo)"), /riferimento circolare/);
   assert.deepEqual(compile("= (Locale)").entry, [["Locale"]]);
+});
+
+test("una libreria generica può definire una cellula e una trama come Audio", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-library-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const sourcePath = path.join(dir, "Programma.cell");
+  fs.writeFileSync(path.join(dir, "strumento.cell"),
+    "[Strumento]({Kernel: OUTPUT = 42;})\n(Strumento) =>+ [Strumento]");
+  for (const first of ["(Strumento)", "[Strumento]", "(Strumento) =>+ [Secondo]"]) {
+    const records = compileSource(first + "\n[Strumento]\n(Strumento)", {sourcePath});
+    assert.equal(records.filter(c => c.name === "Strumento").length, 1);
+    assert.deepEqual(records.find(c => c.name === "Strumento-1").opcode, ["OUTPUT = 42"]);
+    if (first.includes("Secondo")) assert.deepEqual(records.find(c => c.name === "Secondo-1").opcode, ["OUTPUT = 42"]);
+  }
+  const audio = compileSource("[Audio]\n(Audio)");
+  assert.deepEqual(audio.find(c => c.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT"]);
+  const indexed = compileSource("Strumento = 101\nalias = 101\n[Strumento]\n= [alias]", {sourcePath});
+  assert.equal(indexed.find(c => c.name === "Strumento").tissueIndex, "101");
+  assert.deepEqual(indexed.entry, [["Strumento"]]);
+});
+
+test("senza libreria si alloca il primo indice libero senza inventare un Kernel", () => {
+  const records = compileSource("primo = 0\n[primo] = ('Ok')\n(Inedita)\n[Inedita]\n[Altra]\n[Catena](1..n) = (Elemento)");
+  const one = records.find(c => c.name === "Inedita");
+  assert.equal(one.tissueIndex, "1");
+  assert.equal(records.filter(c => c.name === "Inedita").length, 1);
+  assert.equal(records.find(c => c.name === "Altra").tissueIndex, "2");
+  assert.deepEqual(records.find(c => c.name === "Elemento").opcode, []);
+  assert.deepEqual(records.find(c => c.name === one.meta[0].slice(6)).opcode, []);
 });
 
 test("KEYBOARD si collega direttamente a VIDEO-TEXT e rilascia un simbolo per pressione", async () => {

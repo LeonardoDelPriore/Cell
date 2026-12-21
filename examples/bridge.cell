@@ -1,4 +1,5 @@
-' Avviare Cell Studio con node src/editor/server.mjs 4174 M2
+' Avviare la Cell Machine con node src/cellc/server.mjs 5182 M2.
+' Collegare Studio a 127.0.0.1:5182.
 ' Premi + una volta e poi digita altri caratteri per vedere la macchina scelta.
 [Elabora]({Kernel: IF INPUT == '+' : CLONE 'M2'; OUTPUT = MACHINE;})
 [Ingresso](1..n) = (KEYBOARD), [Elabora]

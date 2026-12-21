@@ -1,9 +1,10 @@
 import { Machine } from "./machine.mjs";
+import { learn, predict } from "./dream.mjs";
 import { EventEmitter, once } from "node:events";
 import fs from "node:fs";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
-import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT, writeDream } from "./cell.mjs";
+import { appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseFixedRow, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT, writeDream } from "./cell.mjs";
 import { CellError, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, holderName, isFitnessRule } from "./compile.mjs";
 import { kernelSteps, readRegister } from "./kernel.mjs";
 import { encodePixels } from "./video.mjs";
@@ -265,11 +266,13 @@ export function loadProgram(source, dir, sourcePath) {
   if (!exists || !fs.existsSync(manifest)) fs.writeFileSync(manifest, JSON.stringify({...previous, ...signatures}));
   const cells = openThreads(connect(
     compiled.map((cell) => {
-      const backup = fs.readFileSync(path.join(dir, `${cell.name}.CBK`), "utf8");
+      const stem = cell.buildName ?? cell.name;
+      const backup = fs.readFileSync(path.join(dir, `${stem}.CBK`), "utf8");
       return createCell({
         name: cell.name,
-        meta: fs.readFileSync(path.join(dir, `${cell.name}.CELL`), "utf8").split(/\r?\n/).filter(Boolean),
-        opcode: fs.readFileSync(path.join(dir, `${cell.name}.CEX`), "utf8").split(/\r?\n/).filter(Boolean),
+        buildName: stem,
+        meta: fs.readFileSync(path.join(dir, `${stem}.CELL`), "utf8").split(/\r?\n/).filter(Boolean),
+        opcode: fs.readFileSync(path.join(dir, `${stem}.CEX`), "utf8").split(/\r?\n/).filter(Boolean),
         dream: dreamFromBackup(backup),
         fitness: fitnessFromBackup(backup),
       });
@@ -295,7 +298,7 @@ function persistCount(cells, dir) {
       dream: cell.areas.Dream,
       fitness: cell.areas.Fitness ?? null,
     };
-    fs.writeFileSync(path.join(dir, `${cell.name}.CBK`), filesFor(record)[`${cell.name}.CBK`]);
+    fs.writeFileSync(path.join(dir, `${cell.buildName ?? cell.name}.CBK`), filesFor(record)[`${cell.name}.CBK`]);
   }
 }
 
@@ -375,6 +378,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     const group = machine.groups.get(parent.runtime.origin);
     const copy = createCell({ name: parent.name + "#" + group.length, opcode: parent.genotype });
     copy.areas.Dream = structuredClone(parent.areas.Dream);
+    copy.dreamStats = structuredClone(parent.dreamStats);
     copy.areas.Fitness = structuredClone(parent.areas.Fitness);
     copy.device = parent.device;
     copy.replicaOf = parent.replicaOf ?? parent.name;
@@ -426,6 +430,16 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     }
   }
 
+  deliver.learnSequence = (name, sample, output, emittedAt = performance.now()) => {
+    const cell = byName.get(name);
+    if (!cell?.numericSequence || output == null) return;
+    const prediction = predict(cell, sample.input, machine.dream);
+    if (prediction) prediction.anticipate = false;
+    learn(cell, sample.input, output, emittedAt - sample.start, prediction);
+    trace?.({kind:"learning", cell, tissue:name, stimulus:output, detail:"Dream della trama"});
+  };
+
+  deliver.schedule = schedule;
   deliver.resolveInput = bond => {
     const source = bond.to;
     if (!source.runtime || machine.groups.get(source.runtime.origin).length === 1) {
@@ -454,6 +468,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       if (r.machine !== machine.id) {
         const response = await machine.bridge.deliver(cell, index, stimulus, active);
         cell.areas.Dream = response.dream;
+        if (response.dreamStats) cell.dreamStats = response.dreamStats;
         Object.assign(r, { state:response.state, previous:response.previous, retired:response.retired });
         for (const side of ["input", "output"]) {
           for (const [i, info] of response[side].entries()) {
@@ -474,7 +489,10 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         return response.outputs.length ? { branches: response.outputs.map(output => ({ output })) } : SUPPRESS_OUTPUT;
       }
       const input = machine.port(cell, "INPUT[" + (index + 1) + "]").channel;
-      if (stimulus !== null && stimulus !== undefined) input.fifo.push(stimulus);
+      if (stimulus !== null && stimulus !== undefined) {
+        input.fifo.push(stimulus);
+        if (cell.memoizable) (input.arrivals ??= []).push(started);
+      }
       trace?.({ kind: 'cell', cell, tissue: line, stimulus });
       await execute?.(cell, line, stimulus);
       const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
@@ -489,6 +507,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         r.cycles[k] = work;
         return work.finally(() => { if (r.cycles[k] === work) r.cycles[k] = null; });
       }));
+      if (!machine.policy) machine.assess(cell, stimulus, started);
       return branches.length === 1 ? branches[0] : { branches: branches.flatMap(b => b?.branches ?? [b]) };
     } finally {
       machine.finish(cell, started);
@@ -506,13 +525,14 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     const onStep = trace && ((step) => trace({ kind: "kernel", cell, tissue: line, step }));
     const read = text => machine.read(cell, text);
     const inlet = "INPUT[" + (Math.max(0, cell.entanglements.input.indexOf(incoming)) + 1) + "]";
-    async function emit(target, value) {
+    async function emit(target, value, onEnqueued) {
       const { channel, bond, index } = machine.port(cell, target);
       outputWritten = true;
       outgoing = value;
       if (value == null) return;
       channel.last = value;
       channel.fifo.push(value);
+      onEnqueued?.(performance.now());
       trace?.({ kind: "fifo", cell, tissue: line, stimulus: value });
       const direct = cell.entanglements.output.filter(link => link?.outputRoute && (!link.scope || link.scope === scope));
       const explicit = index !== 0 || bond?.dynamic || (observing && !direct.length);
@@ -540,6 +560,54 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       try { await job; } finally { if (channel.tail === job) channel.tail = null; }
     }
 
+    if (cell.memoizable && !observing) {
+      const input = read(inlet);
+      if (input == null) return SUPPRESS_OUTPUT;
+      const arrival = machine.port(cell, inlet).channel.lastArrival ?? performance.now();
+      let emittedAt;
+      const steps = trace ? [] : null;
+      let count = 0;
+      const record = step => { count++; steps?.push(step); };
+      const start = performance.now();
+      const fixed = releaseFixedRow(cell, input);
+      const prediction = fixed ? null : predict(cell, input, machine.dream);
+      const anticipated = prediction?.anticipate;
+      if (anticipated) {
+        await emit("OUTPUT", prediction.output, time => {
+          emittedAt = time;
+          trace?.({kind:"prediction", cell, tissue:line, stimulus:prediction.output,
+            detail:"Dream · anticipo · " + (time - arrival).toFixed(5) + " ms"});
+        });
+      }
+      const computeStart = anticipated ? performance.now() : start;
+      let result = fixed?.output;
+      cell.cache = fixed !== null;
+      if (!cell.cache) {
+        for (const step of kernelSteps(kernel.slice(1), memory, input, record)) {
+          record(step);
+          result = readRegister(memory, step.output.slice(1));
+        }
+      }
+      const elapsed = performance.now() - computeStart;
+      const row = fixed ?? learn(cell, input, result, elapsed, prediction);
+      if (cell.cache) {
+        row.tempoDream = elapsed;
+        row.riusi = (row.riusi ?? 0) + 1;
+      } else row.passi = count;
+      if (steps) for (const step of steps) onStep(step);
+      const detail = (cell.cache ? "Dream" : "Kernel") + " · " + elapsed.toFixed(5) + " ms · " +
+        count + " passi Kernel" + (cell.cache && row.passi ? " · " + row.passi + " evitati" : "");
+      function recordResponse(time) {
+        emittedAt = time;
+        row.tempoRisposta = time - arrival;
+        trace?.({kind:anticipated ? "verification" : "response", cell, tissue:line, stimulus:result,
+          detail:detail + " · risposta " + row.tempoRisposta.toFixed(5) + " ms"});
+      }
+      if (anticipated) recordResponse(emittedAt);
+      else await emit("OUTPUT", result, recordResponse);
+      return emissions.length ? { ...emissions[0], anticipated, emittedAt } : SUPPRESS_OUTPUT;
+    }
+
     for (const step of kernelSteps(kernel, memory, stimulus, onStep, () => read(inlet))) {
       active.throwIfAborted();
       if (step.function === "ADD INPUT") {
@@ -565,6 +633,18 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
           continue;
         }
         if (step.transition) machine.request(cell, step);
+        else if (step.target.startsWith("DREAM[")) {
+          let value = read(step.operand);
+          if (step.addend) {
+            const addend = read(step.addend);
+            if (addend == null) continue;
+            if (!/^-?\d+$/.test(value ?? "0") || !/^-?\d+$/.test(addend)) {
+              throw new CellError("la somma nel Dream richiede interi");
+            }
+            value = String(BigInt(value ?? 0) + BigInt(addend));
+          }
+          machine.writeMemory(cell, step.target, value);
+        }
         else if (step.target.startsWith("ADDRESS")) machine.rewire(cell, step.target, read(step.operand));
         else await emit(step.target, read(step.operand));
         continue;
@@ -669,6 +749,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       if (!symbol) {
         symbol = createCell({ name, symbol: stimulus, opcode: ["('" + stimulus + "')"] });
         openThreads([symbol]);
+        machine.open(symbol);
         byName.set(name, symbol);
         loaded.cells.push(symbol);
         symbolCreated = symbol;
@@ -684,7 +765,10 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     await setImmediate();
     for await (const { type, value } of events) {
       const devices = devicesFor(type);
-      const stimuli = type === "KEYBOARD" ? String(value ?? "") : [value];
+      if (type === "NATURAL" && (!/^\d+$/.test(String(value)) || Number(value) > 1000)) {
+        throw new CellError("Inserisci un intero naturale da 0 a 1000.");
+      }
+      const stimuli = type === "KEYBOARD" ? String(value ?? "") : [type === "NATURAL" ? String(Number(value)) : value];
       for (const stimulus of stimuli) {
         for (const cell of devices) {
           if (type === "KEYBOARD") cell.lastKey = stimulus;

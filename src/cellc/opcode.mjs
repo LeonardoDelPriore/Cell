@@ -1,10 +1,15 @@
 import { parseAction } from "./expressions.mjs";
 
-const NAME = "[A-Za-z_][A-Za-z0-9_]{0,19}";
-export const CELL_NAME = "(?:[A-Za-z_][A-Za-z0-9_-]{0,19}|\\+)";
+import { NAME, CELL_NAME, LABEL } from "./names.mjs";
+export { CELL_NAME };
+const SEND_CELL = new RegExp("^=\\((" + LABEL + ")\\)$");
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
 const PLACE_LIST = `(?:${PLACE_SRC})(?:,(?:${PLACE_SRC}))*`;
-export const ORDINATORE_SRC = `(?:(?:${PLACE_SRC})(?:\\.\\.(?:${PLACE_SRC}))?|(?:1\\.\\.)?n-1=n|${PLACE_LIST}=n=${PLACE_LIST})`;
+const PLACE = "(?:" + PLACE_SRC + ")";
+const GROUP = "\\(" + PLACE + "(?:," + PLACE + ")+\\)";
+const STAGE = "(?:" + PLACE + "|" + GROUP + ")";
+const SEQUENCE = STAGE + "(?:\\.\\." + STAGE + ")*";
+export const ORDINATORE_SRC = "(?:" + SEQUENCE + "|(?:1\\.\\.)?n-1=n|" + PLACE_LIST + "=n=" + PLACE_LIST + ")";
 export const ORDINATORE = new RegExp(`^${ORDINATORE_SRC}$`);
 const CONSTANT = "\\(-?\\d+\\)";
 const VALUE = `${NAME}|-?\\d+|${CONSTANT}`;
@@ -18,9 +23,9 @@ const ASSIGN = new RegExp(`^= (${NAME}), (${VALUE})$`);
 const MUL = new RegExp(`^\\* (${NAME}), (${NAME})$`);
 
 export const OUTPUT_DEVICES = new Set(["VIDEO", "AUDIO", "PRINTER"]);
-export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE"]);
+export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE", "NATURAL"]);
 
-const DEVICE = /^DEVICE (VIDEO|AUDIO|PRINTER|KEYBOARD|MOUSE)$/;
+const DEVICE = /^DEVICE (VIDEO|AUDIO|PRINTER|KEYBOARD|MOUSE|NATURAL)$/;
 const FILTER_SIGNAL = /^(IF|\?) (INPUT|OUTPUT|SIGNAL) (==|!=) (BACKSPACE|\('[^']'\))\s*:\s*OUTPUT = (NULL|INPUT|SIGNAL)$/u;
 const WAIT_OUTPUT = new RegExp("^(?:IF|[?]) OUTPUT\\((" + CELL_NAME + ")\\) == (OFF|\\d+(?:\\.\\d+)?)\\s*:\\s*OUTPUT = (OFF|\\d+(?:\\.\\d+)?)$");
 const WRITE_OUTPUT = new RegExp("^OUTPUT = (NULL|INPUT|SIGNAL|OFF|-?\\d+(?:\\.\\d+)?|@" + NAME + ")$");
@@ -54,7 +59,7 @@ export function parseOpcode(line) {
   if ((match = /^SOUND\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "sound", hz: match[1] };
   if (line === "CLOSE") return { op: "close" };
   if ((match = /^DELAY\s+(\d+(?:\.\d+)?)$/.exec(line))) return { op: "delay", time: match[1] };
-  if ((match = /^=\(([A-Za-z_][A-Za-z0-9_-]*|\+)\)$/.exec(line))) return { op: "send", name: match[1] };
+  if ((match = SEND_CELL.exec(line))) return { op: "send", name: match[1] };
   if ((match = /^RILASCIO (.*)$/.exec(line))) return { op: "release", value: match[1] };
   if (line.startsWith("(") && line.endsWith(")") && ORDINATORE.test(line.slice(1, -1))) return { op: "ordering" };
   if ((match = /^=\s*\('([^']*)'\)$/.exec(line))) return { op: "char", value: match[1] };

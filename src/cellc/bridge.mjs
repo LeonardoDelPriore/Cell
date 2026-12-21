@@ -97,7 +97,7 @@ export class Bridge extends EventEmitter {
   install(id, cell, signal) {
     return this.send(id, {
       type: "install", address: cell.runtime.address, origin: cell.runtime.origin,
-      name: cell.name, opcode: cell.genotype, dream: cell.areas.Dream, fitness: cell.areas.Fitness,
+      name: cell.name, opcode: cell.genotype, dream: cell.areas.Dream, dreamStats:cell.dreamStats, fitness: cell.areas.Fitness,
       ports: Object.fromEntries(["input", "output"].map(side => [side,
         cell.entanglements[side].map(b => b[side === "input" ? "from" : "to"]?.runtime.address)])),
     }, signal);
