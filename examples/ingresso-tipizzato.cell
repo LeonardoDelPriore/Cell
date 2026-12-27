@@ -1,0 +1,17 @@
+' Il secondo canale attende il collegamento. Il primo comunica l'indirizzo.
+[Sorgente]({Kernel:
+  INPUT;
+  OUTPUT[2] = 42;
+  OUTPUT = ADDRESS;
+  SLEEP;
+})
+[Ricevitore]({Kernel:
+  IF AVAILABLE(INPUT) > 0 : ADDRESS(INPUT[BYTE(1)]) = INPUT;
+  IF AVAILABLE(INPUT[BYTE(1)]) == 0 : SLEEP;
+  INPUT[BYTE(1)];
+  OUTPUT = SIGNAL[BYTE(1)];
+  IF SIGNAL == ADDRESS(INPUT) : OUTPUT = 1;
+  SLEEP;
+})
+[Rete](1..n) = (Sorgente),(Ricevitore)
+= [Rete] = [VIDEO-TEXT]

@@ -1,0 +1,23 @@
+' Ora italiana. Il fuso Europe/Rome applica i cambi tra CET e CEST.
+' In debug segui la richiesta da Orologio a CIVIL e la risposta verso Quadrante.
+[Orologio]({Kernel:
+  INPUT;
+  DREAM[istante] = TIME;
+  IF DREAM[precedente] != NULL : SUB DREAM[intervallo], DREAM[istante], DREAM[precedente];
+  DREAM[precedente] = DREAM[istante];
+  DREAM[richiesta][TIME] = DREAM[istante];
+  DREAM[richiesta][ZONE] = 'Europe/Rome';
+  OUTPUT = DREAM[richiesta];
+  DELAY 250;
+})
+
+[Quadrante]({Kernel:
+  DREAM[locale] = INPUT;
+  IF DREAM[locale][TEXT] != DREAM[schermo] : OUTPUT = DREAM[locale][TEXT];
+  DREAM[schermo] = DREAM[locale][TEXT];
+  SLEEP;
+})
+
+[Orologio] = [Time]
+[Time] = [Quadrante]
+[Quadrante] = [VIDEO-TEXT]

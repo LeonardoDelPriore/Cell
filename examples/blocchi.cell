@@ -1,0 +1,23 @@
+' Un trasferimento di quattro campi. La seconda meta arriva per prima.
+[Sorgente]({Kernel:
+  INPUT;
+  DREAM[1][1] = 10;
+  DREAM[1][2] = 20;
+  DREAM[1][3] = 30;
+  DREAM[1][4] = 40;
+  FOR DREAM[1] FILTER (FOR KEY > 2);
+  OUTPUT = FOR;
+  FOR DREAM[1] FILTER (FOR KEY <= 2);
+  OUTPUT = FOR;
+  SLEEP;
+})
+[Ricevitore]({Kernel:
+  DREAM[2] = INPUT;
+  MERGE DREAM[1], DREAM[2];
+  FOR DREAM[1];
+  IF FOR COUNT == 4 : OUTPUT = DREAM[1][1];
+  IF FOR COUNT == 4 : OUTPUT = DREAM[1][4];
+  SLEEP;
+})
+[Rete](1..n) = (Sorgente),(Ricevitore)
+= [Rete] = [VIDEO-TEXT]

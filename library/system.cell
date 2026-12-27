@@ -1,0 +1,10 @@
+' Cellule standard, caricate al primo riferimento.
+[+](
+  {Dream: 0 = 0;}
+  {Kernel:
+    READ INPUT valore;
+    ADD DREAM[0], @valore;
+    OUTPUT = DREAM[0];
+    SLEEP;
+  }
+)

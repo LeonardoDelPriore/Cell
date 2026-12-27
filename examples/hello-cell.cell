@@ -3,7 +3,7 @@
 [HELLO] = ('Hello')
 [VIDEO-TEXT](1..n) = (RasterizeText) =
 = [HELLO] = [VIDEO-TEXT]
-[FilterChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = NULL;})
-[DeleteChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = NULL;})
+[FilterChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = SIGNAL;})
+[DeleteChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = SIGNAL;})
 [KEYBOARD] = [FilterChar] =>+ [HELLO] = [VIDEO-TEXT]
 [KEYBOARD] = [DeleteChar] =>- [HELLO] = [VIDEO-TEXT]

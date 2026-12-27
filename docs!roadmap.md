@@ -1,5 +1,11 @@
 # CELL Roadmap
 
+## Cell 0.3 development target
+
+Make the minimum [Kernel instruction set](docs!syntax.md#kernel-03) testable from a GitHub source checkout. Node.js hosts the reference compiler, Machine and Studio during this phase. Track semantic gaps against the syntax reference and compare output with the [portable example results](tests/fixtures/core-0.3.json).
+
+The next execution target is a native Cell Machine running directly on the CPU without Node.js. Keep Cell programs and their observable semantics portable across implementations. Installation and distribution packages belong to that native stage.
+
 This planning record preserves earlier milestones. For working features, see the [current introduction](README.md) and [language reference](docs!syntax.md).
 
 ## Phase 0 — Preserve the idea

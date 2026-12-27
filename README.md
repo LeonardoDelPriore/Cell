@@ -22,7 +22,9 @@ The question behind Cell is practical. When a cell has already solved a problem,
 
 The [interactive version](examples/hello-cell.cell) adds two keyboard filters. Typing appends a symbol. Backspace detaches the last position.
 
-## Run Cell 0.2 locally
+## Run the Cell 0.3 development branch
+
+Clone the repository or download its source from GitHub. The [minimum Kernel instruction set](docs!syntax.md#kernel-03) is under test. Run `node scripts/start.mjs` from the repository root and open [Cell Studio](http://127.0.0.1:4174/). Run `kernel-base.cell` and check for 42, 0, 256, 3 and 1 in order. Ctrl+C stops both services.
 
 Use Node.js 20.20.1 or a compatible newer version. Run the commands from the repository root. The compiler, runtime, editor and test suite use Node's built-in modules.
 
@@ -53,6 +55,8 @@ Open [Cell Studio](http://127.0.0.1:4174/). The interface is currently in Italia
 | Try | What to do | What to observe |
 | --- | --- | --- |
 | [Hello](examples/hello-cell.cell) | Choose **Esegui** and type in **Tastiera attiva**. | The text grows and shrinks as connections change. |
+| [Structured stimulus](examples/stimolo-strutturato.cell) | Debug and inspect `Lettore` in **Dream**. | A single FIFO message carries a nested object. The display shows its frequency, 440. |
+| [RNA](examples/rna.cell) | Debug and select **Kernel** on `Destinataria`. | Kernel 1 waits for Kernel 2 to sleep, replaces it and the new code outputs 42. |
 | [Factorial](examples/fattoriale.cell) | Enter `3, 4, 4, 5` under **Stimoli di ingresso**, choose **Debug** and select `cellFattoriale`. | Compare the Kernel steps and response times for the two 4s in **Dream**. |
 | [Bridge](examples/bridge.cell) | Run with M2 available. Type `+` once, then several characters. | The display identifies the Machine handling each stimulus. |
 | [Continuity](examples/continuita.cell) | Close Studio, reopen it and choose **Aggiorna** then **Osserva**. | The Machine keeps running the program while Studio is closed. |

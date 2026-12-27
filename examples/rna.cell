@@ -1,0 +1,17 @@
+' Il messaggio occupa una sola posizione nella FIFO.
+[Origine]({Kernel: OUTPUT = {"type":"RNA","version":1,"code":"OUTPUT = 42;"};})
+[Linfocita]({Kernel: INPUT; IF SIGNAL[1][version] == 1 : OUTPUT = SIGNAL;})
+
+' Il primo Kernel decide se accettare il codice. Il secondo termina il suo ciclo.
+[Destinataria](
+  {Kernel:
+    DREAM[messaggio] = INPUT;
+    WAIT STATE(KERNEL[2]) == SLEEP;
+    IF DREAM[messaggio][type] == RNA : KERNEL[2] = DREAM[messaggio][code];
+    SLEEP;
+  }
+  {Kernel: DELAY 100; SLEEP;}
+)
+
+[RETE](1..n) = (Origine),(Linfocita),(Destinataria)
+= [RETE] = [VIDEO-TEXT]

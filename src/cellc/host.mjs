@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Machine } from "./machine.mjs";
 import { setTimeout } from "node:timers/promises";
-import { createCell, openThreads } from "./cell.mjs";
+import { createCell, debugDream, openThreads } from "./cell.mjs";
 import { prepareExecution } from "./run.mjs";
 
 import { streamPort } from "./transport.mjs";
 
-// The caller supplies a trusted, connected peer. This runtime never opens
-// a network listener or selects a network address from Cell source code.
+// Only an operator can configure the network listener and its trust roots.
 export function hostStream(stream, options) {
   return hostMachine(streamPort(stream), options);
 }
@@ -26,8 +25,10 @@ export function hostMachine(parentPort, workerData) {
 
   function install(request) {
     const { address, origin, ports, name, opcode, dream, fitness } = request;
-    const cell = createCell({name, opcode, dream, fitness});
+    const cell = createCell({name, opcode, dream, fitness, cellIndex:request.cellIndex,
+      parentId:request.parentId, kernelKeys:request.kernelKeys});
     cell.areas.Dream = dream;
+    cell.portKeys = request.portKeys;
     cell.dreamStats = request.dreamStats;
     openThreads([cell]);
     for (const side of ["input", "output"]) {
@@ -41,17 +42,19 @@ export function hostMachine(parentPort, workerData) {
     const execution = prepareExecution({cells:[cell]}, undefined, {
       machine: workerData,
       signal,
-      trace({kind, cell: current, stimulus, step}) {
+      trace({kind, cell: current, stimulus, step, detail}) {
         const request = delivery.getStore();
         if (!request?.debug || signal.aborted || !current) return;
         const {state, previous, next} = current.runtime;
-        const ports = side => current.runtime[side].map(({last, fifo}) => ({last, depth:fifo.length}));
+        const ports = side => current.runtime[side].map(({key, last, fifo, bytes, pressure}) => ({key,last, depth:fifo.length, bytes, pressure}));
         parentPort.postMessage({seq:request.seq, event:{
-          machine: identity.id, version: identity.version, kind, stimulus, step,
-          state, previous, next, input:ports("input"), output:ports("output"), dream:current.areas.Dream,
+          machine: identity.id, version: identity.version, kind, stimulus, step, detail,
+          kernels: current.runtime.kernels.map(({state,previous,next},i) => ({index:current.kernelKeys[i],state,previous,next})),
+          genotype: current.genotype,
+          state, previous, next, input:ports("input"), output:ports("output"), dream:debugDream(current.areas.Dream),
         }});
       },
-      instruction: step => step.function === "DELAY" ? setTimeout(Number(step.time), undefined, {signal}) : undefined,
+      instruction: (step, line, stimulus, cycle) => step.function === "DELAY" ? setTimeout(Number(step.time), undefined, {signal:cycle ?? signal}) : undefined,
     });
     const { machine } = execution;
     machine.addresses.delete(cell.runtime.address);
@@ -63,14 +66,15 @@ export function hostMachine(parentPort, workerData) {
     return machine.version;
   }
 
-  async function deliver({address, index, stimulus}) {
+  async function deliver({address, index, stimulus, minimal}) {
     const replica = replicas.get(address);
     if (!replica) throw new Error("Replica assente");
     const { cell, execution } = replica;
     const outcome = await execution.deliver(cell, cell.name, stimulus, [], cell.name, cell.entanglements.input[index]);
-    const outputs = (outcome?.branches ?? [outcome]).flatMap(b => b?.output != null ? [b.output] : []);
+    const outputs = (outcome?.branches ?? [outcome]).flatMap(b => b?.output !== undefined ? [b.output] : []);
     const {state, previous, retired} = cell.runtime;
-    const ports = side => cell.runtime[side].map(({last, fifo}) => ({last, depth:fifo.length}));
+    if (minimal) return {outputs, state, previous, retired};
+    const ports = side => cell.runtime[side].map(({key, last, fifo, bytes, pressure}) => ({key,last, depth:fifo.length, bytes, pressure}));
     return {outputs, dream:cell.areas.Dream, dreamStats:cell.dreamStats, state, previous, retired, input:ports("input"), output:ports("output")};
   }
 

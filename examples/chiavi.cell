@@ -1,0 +1,16 @@
+' CLEAR conserva la chiave. DELETE la elimina anche dal Dream originale.
+[Chiavi]({Kernel:
+  INPUT;
+  DREAM[dati][1] = BYTE(42);
+  DREAM[dati][2] = 100;
+  FOR DREAM[dati] ORDER (FOR KEY ASC);
+  CLEAR FOR VALUE;
+  OUTPUT = EXISTS(FOR VALUE);
+  DELETE FOR VALUE;
+  OUTPUT = EXISTS(FOR VALUE);
+  OUTPUT = FOR COUNT;
+  FOR DREAM[dati];
+  OUTPUT = FOR COUNT;
+  SLEEP;
+})
+[Chiavi] = [VIDEO-TEXT]

@@ -1,0 +1,18 @@
+' Il primo INPUT consuma 21. SIGNAL conserva il valore letto.
+[Sorgente]({Kernel: OUTPUT = 21; SLEEP;})
+[Calcolo]({Kernel:
+  DREAM[1] = INPUT;
+  ADD DREAM[1], SIGNAL;
+  IF DREAM[1] == 42 : OUTPUT = DREAM[1];
+  ADD DREAM[2], BYTE(255), 1;
+  OUTPUT = DREAM[2];
+  ADD DREAM[3], 255, 1;
+  OUTPUT = DREAM[3];
+  ROL DREAM[4], BYTE(129), 1;
+  OUTPUT = DREAM[4];
+  MOD DREAM[5], 7, 3;
+  OUTPUT = DREAM[5];
+  SLEEP;
+})
+[Prova](1..n) = (Sorgente),(Calcolo)
+= [Prova] = [VIDEO-TEXT]

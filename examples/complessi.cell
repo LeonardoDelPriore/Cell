@@ -1,0 +1,12 @@
+' Il confronto diretto con 4 è indefinito. Il modulo di 3 + 4i vale 5.
+[Genera]({Kernel: OUTPUT = COMPLEX(3,4);})
+
+[Misura]({Kernel:
+  GT DREAM[confronto], INPUT, 4;
+  IF DREAM[confronto] == NULL : ABS DREAM[modulo], SIGNAL;
+  IF DREAM[modulo] > 4 : OUTPUT = DREAM[modulo];
+  SLEEP;
+})
+
+[Analisi](1..n) = [Genera][Misura]
+= [Analisi] = [VIDEO-TEXT]

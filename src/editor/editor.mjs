@@ -59,6 +59,18 @@ function status(message, error = false) {
 }
 
 function valueOf(value) {
+  if (value?.type === "cell-number" && value.anomaly) {
+    const {anomaly,...clean} = value;
+    const stack = Object.values(anomaly).map((item,index) => {
+      const origin = item.cell ? item.cell + " KERNEL[" + item.kernel + "] " : "";
+      const operands = item.left === undefined ? "" : " (" + valueOf(item.left) + ", " + valueOf(item.right) + ")";
+      return "[" + (index + 1) + "] " + origin + item.operation + operands + " · " + item.code;
+    });
+    return valueOf(clean) + " · " + stack.join(" ← ");
+  }
+  if (value?.type === "cell-number" && value.domain === "COMPLEX") return "COMPLEX(" + value.real + ", " + value.imag + ")";
+  if (value?.type === "cell-number" && value.domain === "IMAGINARY") return "IMAGINARY(" + value.imag + ")";
+  if (value?.type === "cell-number") return value.domain ? value.domain + "(" + value.value + ")" : value.value;
   if (value?.type === "pixels") return value.width + " × " + value.height + " px · " + value.text;
   if (value === "\b") return "Backspace";
   if (value === undefined) return "—";
@@ -211,7 +223,18 @@ function updateInputs(preset) {
   }
 }
 
+function clearLibraries() {
+  get("libraries").value = "";
+  get("library-count").textContent = "Librerie locali";
+}
+get("clear-libraries").addEventListener("click", clearLibraries);
+get("libraries").addEventListener("change", () => {
+  const names = Array.from(get("libraries").files, file => file.name);
+  get("library-count").textContent = ["Librerie locali", ...names].join(" · ");
+});
+
 function openSource(name, text) {
+  clearLibraries();
   endRun();
   pause();
   fileName = name;
@@ -334,7 +357,8 @@ async function run(debug, program, control = false) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: session.signal,
-      body: JSON.stringify(program ? {program, machines, control} : { source: source.value, name:fileName, inputs, events: deviceEvents, debug, machines }),
+      body: JSON.stringify(program ? {program, machines, control} : { source: source.value, name:fileName, inputs, events: deviceEvents, debug, machines,
+        libraries:await Promise.all(Array.from(get("libraries").files, async file => ({name:file.name,source:await file.text()}))) }),
     });
     if (!response.ok) throw Error((await response.json()).error);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -384,6 +408,9 @@ function eventTitle(event) {
     case "send": return event.from + " → " + event.to + (event.stimulus?.type === "pixels" ? " · Pixel" : " · SEND");
     case "state": return event.to + " · Stato";
     case "fifo": return event.to + " · In coda";
+    case "wait-alarm":
+    case "fifo-pressure":
+    case "fifo-recovery": return event.to + " · " + event.detail;
     case "dequeue": return event.to + " · Invio";
     case "growth": return event.to + " · " + ({clone:"Clonazione", rewire:"Collegamento", "-":"Rimozione in coda", "+":"Aggiunta in coda"}[event.operation] ?? event.operation);
     case "prediction": return event.to + " · " + (event.detail ?? "Anticipo Dream");
@@ -641,6 +668,8 @@ function renderInspector() {
   get("cell-name").textContent = cell?.name ?? "Nessuna cellula selezionata";
   get("cell-meta").textContent = cell ? [
     cell.ordering ? "Tessuto " + (cell.tissueIndex == null ? "" : "[" + cell.tissueIndex + "] ") + "· " + cell.ordering : cell.device ?? "Cellula",
+    cell.cellIndex != null && !cell.ordering ? "CELLID " + valueOf(cell.cellIndex) : "",
+    cell.parentId != null && !cell.ordering ? "PARENTID " + valueOf(cell.parentId) : "",
     cell.starts + " attivazioni",
     cell.runtime && !cell.ordering ? [cell.runtime.previous, cell.runtime.state, cell.runtime.next].filter(Boolean).join(" → ") : "",
     cell.runtime ? cell.runtime.machine + " · v" + cell.runtime.version : "",
@@ -676,6 +705,10 @@ function renderInspector() {
     ])));
   } else if (tab === "kernel") {
     if (!cell.kernel.length) return message("Kernel vuoto.");
+    if (cell.runtime?.kernels?.length && !cell.ordering) {
+      inspection.append(makeTable(["Kernel", "Precedente", "Stato", "Prossimo"], cell.runtime.kernels.map(
+        k => [k.index, k.previous ?? "—", k.state, k.next ?? "—"])));
+    }
     if (cell.symbols) {
       const symbolCode = cell.symbols.map((symbol) => "('" + symbol + "')").join(",");
       inspection.append(element("pre", "[" + cell.name + "](1..n)=" + symbolCode));
@@ -704,8 +737,9 @@ function renderInspector() {
   } else {
     const links = visibleLinks.filter((link) => link.from === cell.name || link.to === cell.name || link.tissue === cell.name);
     if (cell.runtime?.ports.length) {
-      inspection.append(makeTable(["Canale", "Cellula", "In FIFO", "SIGNAL / Output"], cell.runtime.ports.map(port =>
-        [port.label, port.peer ?? "Aperto", port.depth, valueOf(port.last)])));
+      inspection.append(makeTable(["Canale", "Cellula", "In FIFO", "Memoria stimata", "SIGNAL / Output"], cell.runtime.ports.map(port =>
+        [port.label, port.peer ?? "Aperto", port.depth, port.bytes == null ? "—" :
+          port.bytes + " B" + (port.pressure ? " · soglia raggiunta" : ""), valueOf(port.last)])));
     }
     if (!links.length) return message("Nessun legame.");
     const input = links.filter((link) => link.to === cell.name || (!link.from && link.tissue === cell.name));

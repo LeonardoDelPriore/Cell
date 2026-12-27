@@ -1,4 +1,4 @@
-import { connect } from "node:net";
+import { connectPeer } from "./transport.mjs";
 import { Bridge } from "./bridge.mjs";
 import { Machine } from "./machine.mjs";
 
@@ -23,15 +23,15 @@ export class MachineRegistry {
   async connect(peer) {
     if (peer.pending) return peer.pending;
     peer.pending = (async () => {
-      if (!this.bridge.has(peer.id)) {
-        if (peer.host) {
-          const socket = connect({host:peer.host, port:peer.port});
-          this.bridge.connectStream(peer.id, socket);
-        } else this.bridge.spawn(peer.id);
-      }
       try {
+        if (!this.bridge.has(peer.id)) {
+          if (peer.host) {
+            const socket = await connectPeer(peer);
+            this.bridge.connectStream(peer.id, socket);
+          } else this.bridge.spawn(peer.id);
+        }
         const info = await this.bridge.describe(peer.id);
-        return {...info, online:true, transport:peer.host ? "TCP" : "Worker"};
+        return {...info, online:true, transport:this.bridge.peers.get(peer.id)?.transport ?? "Worker"};
       } catch (error) {
         this.bridge.peers.get(peer.id)?.close?.();
         return {machine:peer.id, online:false, error:error.message};

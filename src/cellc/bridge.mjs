@@ -1,3 +1,4 @@
+import { MACHINE_VERSION } from "./version.mjs";
 import { Worker } from "node:worker_threads";
 import { streamPort } from "./transport.mjs";
 import { once, EventEmitter } from "node:events";
@@ -9,7 +10,7 @@ export class Bridge extends EventEmitter {
   pending = new Map();
   sequence = 0;
 
-  spawn(id, version = "0.2") {
+  spawn(id, version = MACHINE_VERSION) {
     if (this.has(id)) throw new Error("Machine già collegata");
     const worker = new Worker(new URL("./worker.mjs", import.meta.url), { workerData: { id, version } });
     this.connect(id, worker);
@@ -97,6 +98,9 @@ export class Bridge extends EventEmitter {
   install(id, cell, signal) {
     return this.send(id, {
       type: "install", address: cell.runtime.address, origin: cell.runtime.origin,
+      cellIndex:cell.cellIndex, parentId:cell.parentId, kernelKeys:cell.kernelKeys,
+      portKeys:Object.fromEntries(["input","output"].map(side =>
+        [side,cell.runtime[side].map(port=>port.key)])),
       name: cell.name, opcode: cell.genotype, dream: cell.areas.Dream, dreamStats:cell.dreamStats, fitness: cell.areas.Fitness,
       ports: Object.fromEntries(["input", "output"].map(side => [side,
         cell.entanglements[side].map(b => b[side === "input" ? "from" : "to"]?.runtime.address)])),
@@ -104,7 +108,9 @@ export class Bridge extends EventEmitter {
   }
 
   deliver(cell, index, stimulus, signal, trace) {
-    return this.send(cell.runtime.machine, { type:"deliver", address:cell.runtime.address, index, stimulus, debug:Boolean(trace) }, signal, trace);
+    const id = cell.runtime.machine;
+    const minimal = Boolean(this.peers.get(id)?.transport) && !trace;
+    return this.send(id, { type:"deliver", address:cell.runtime.address, index, stimulus, debug:Boolean(trace), minimal }, signal, trace);
   }
 
   async close() {

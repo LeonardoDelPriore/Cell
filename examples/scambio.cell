@@ -1,0 +1,13 @@
+' Scambia due rami e sposta il secondo su una chiave ancora assente.
+[Scambio]({Kernel:
+  INPUT;
+  DREAM[1][10] = 12;
+  DREAM[2][10] = 25;
+  SWAP DREAM[1], DREAM[2];
+  OUTPUT = DREAM[1][10];
+  SWAP DREAM[2], DREAM[3];
+  OUTPUT = DREAM[3][10];
+  OUTPUT = EXISTS(DREAM[2]);
+  SLEEP;
+})
+[Scambio] = [VIDEO-TEXT]

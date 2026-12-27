@@ -1,0 +1,28 @@
+' Ogni Kernel riserva un ramo del Dream condiviso con la sua chiave.
+[Sorgente]({Kernel:
+  DREAM[0][1] = 100;
+  DREAM[0][2] = 200;
+  DREAM[1] = DREAM[0];
+  DREAM[0][1] = 500;
+  OUTPUT = DREAM[1];
+  SLEEP;
+})
+
+[Lettori](
+  {Kernel:
+    DREAM[KERNELID] = INPUT;
+    OUTPUT = DREAM[KERNELID][1];
+    SLEEP;
+  }
+  {Kernel:
+    WAIT DREAM[1][2] == 200;
+    DREAM[KERNELID] = DREAM[1];
+    DREAM[KERNELID][1] = 300;
+    DREAM[KERNELID][3] = CELLID;
+    DREAM[KERNELID][4] = PARENTID;
+    SLEEP;
+  }
+)
+
+[Percorso](1..n) = [Sorgente][Lettori]
+= [Percorso] = [VIDEO-TEXT]

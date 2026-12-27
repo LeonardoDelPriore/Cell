@@ -1,27 +1,42 @@
 import { CellError } from "./compile.mjs";
-import { bitmapGlyph } from "./video.mjs";
+import { lookupTable } from "../../library/tables.mjs";
+import { arithmetic, display, spelling } from "./numbers.mjs";
+
+export const addValues = (a,b) => arithmetic("ADD",a,b);
 
 export function readRegister(memory, name) {
   if (!memory.has(name)) throw new CellError("registro Kernel non inizializzato: " + name);
   return memory.get(name);
 }
 
-function resolveIndex(text, memory) {
+function resolveIndex(text, memory, identity) {
   if (!text || text.startsWith("'")) return text;
-  return text.replace(/\[(\w+)\]/, (_, label) => {
-    const raw = /^\d+$/.test(label) ? label : readRegister(memory, label);
+  return text.replace(/\[(\w+)\]/g, (_, label, offset) => {
+    if (text.slice(0,offset).endsWith("TIME") || text.slice(0,offset).endsWith("MACHINE") || text.slice(0,offset).endsWith("FOR VALUE") || text[offset - 1] === "]" || (text.startsWith("ANOMALY(") && offset > text.lastIndexOf(")"))) return _;
+    if (text.slice(0,offset).endsWith("DREAM") && !/^\d+$/.test(label)) {
+      if (/^(INPUT|OUTPUT|SIGNAL|NULL|TRUE|FALSE|CELLID|PARENTID|KERNELID)$/.test(label)) return _;
+      readRegister(memory,label);
+      return "[@" + label + "]";
+    }
+    if (/(?:INPUT|OUTPUT|SIGNAL)(?:\([^)]+\))?$/.test(text.slice(0,offset))) {
+      if (/^(INPUT|OUTPUT|SIGNAL|NULL|TRUE|FALSE|\d+)$/.test(label)) return _;
+      return "[" + spelling(identity?.[label] ?? readRegister(memory,label)) + "]";
+    }
+    const key = /^\d+$/.test(label) ? label : identity?.[label] ?? readRegister(memory, label);
+    if (text.slice(0,offset).endsWith("KERNEL")) return "[" + spelling(key) + "]";
+    const raw = display(key);
     if (!/^\d+$/.test(String(raw))) throw new CellError("indice non numerico: " + label);
     const index = String(raw).replace(/^0+(?=\d)/, "");
-    if (index === "0" && !text.startsWith("DREAM[")) throw new CellError("i connettori partono da 1");
+    if (index === "0" && !text.slice(0,offset).endsWith("DREAM")) throw new CellError("i connettori partono da 1");
     return "[" + index + "]";
   });
 }
 
-export function* kernelSteps(code, memory, stimulus, trace, readInput = () => stimulus) {
+export function* kernelSteps(code, memory, stimulus, trace, readInput = () => stimulus, identity) {
   const loops = [];
   let iterations = 0;
   function integer(token) {
-    const raw = /^\((-?\d+)\)$/.exec(token)?.[1] ?? (/^-?\d+$/.test(token) ? token : readRegister(memory, token));
+    const raw = /^\((-?\d+)\)$/.exec(token)?.[1] ?? (/^-?\d+$/.test(token) ? token : display(readRegister(memory, token)));
     if (!/^-?\d+$/.test(String(raw))) throw new CellError("intero atteso: " + token);
     return BigInt(raw);
   }
@@ -34,8 +49,7 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
     } else if (step.op === "assign") {
       memory.set(step.name, String(integer(step.source)));
     } else if (step.op === "mul") {
-      const result = String(integer(step.name) * integer(step.source));
-      if (result.length > 10000) throw new CellError("risultato troppo grande");
+      const result = arithmetic("MUL",readRegister(memory,step.name),readRegister(memory,step.source));
       memory.set(step.name, result);
     } else if (step.op === "for") {
       const start = integer(step.start ?? "0");
@@ -51,17 +65,17 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
       memory.set(step.name, String(next));
       if (next <= integer(loop.limit)) pc = loop.pc;
       else loops.pop();
-    } else if (step.function === "ACTION" && step.text.includes("[")) {
-      const resolve = text => resolveIndex(text, memory);
+    } else if (step.arithmetic || (step.function === "ACTION" && (step.control || step.text.includes("[")))) {
+      const resolve = text => resolveIndex(text, memory, identity);
       yield { ...step, target:resolve(step.target), operand:resolve(step.operand),
-        addend:resolve(step.addend), guard:step.guard && {
+        addend:resolve(step.addend), ...(step.filter && {filter:{...step.filter,left:resolve(step.filter.left),right:resolve(step.filter.right)}}), guard:step.guard && {
           ...step.guard, left:resolve(step.guard.left), right:resolve(step.guard.right),
         } };
       continue;
     } else if (step.function === "ALLOC PIXELS") {
       memory.set(step.target, { type: "pixel-buffer", tiles: [] });
     } else if (step.function === "EACH") {
-      const input = readRegister(memory, step.source);
+      const input = display(readRegister(memory, step.source));
       if (input != null && typeof input === "object") throw new CellError("EACH richiede un valore testuale o numerico");
       const symbols = String(input ?? "")[Symbol.iterator]();
       const first = symbols.next();
@@ -76,9 +90,7 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
         loops.push({ pc, target: step.target, symbols });
       }
     } else if (step.function === "LOOKUP") {
-      const symbol = readRegister(memory, step.source);
-      if (typeof symbol !== "string" || [...symbol].length !== 1) throw new CellError("LOOKUP BITMAP_FONT richiede un simbolo");
-      memory.set(step.target, bitmapGlyph(symbol));
+      memory.set(step.target, lookupTable(step.table,readRegister(memory,step.source)));
     } else if (step.function === "APPEND") {
       const buffer = readRegister(memory, step.target);
       const glyph = readRegister(memory, step.source);

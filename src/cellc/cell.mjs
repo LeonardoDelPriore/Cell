@@ -1,6 +1,7 @@
+import { spelling, typed } from "./numbers.mjs";
 import { setImmediate } from "node:timers/promises";
 import { CellError, holderName } from "./compile.mjs";
-import { INPUT_DEVICES, ORDINATORE, parseOpcode } from "./opcode.mjs";
+import { INPUT_DEVICES, ORDINATORE, parseOrder, parseOpcode } from "./opcode.mjs";
 
 function channels(meta, direction) {
   const names = [];
@@ -11,7 +12,7 @@ function channels(meta, direction) {
   return names;
 }
 
-export const SUPPRESS_OUTPUT = Symbol("OUTPUT = NULL");
+export const SUPPRESS_OUTPUT = Symbol("no output");
 
 export function createCell(record) {
   const kernel = record.symbol === undefined ? [] : [{ function: "CARATTERE", value: record.symbol }];
@@ -86,12 +87,18 @@ export function createCell(record) {
     name: record.name,
     buildName: record.buildName,
     tissueIndex: record.tissueIndex ?? channels(record.meta, "index")[0],
+    cellIndex: record.cellIndex ?? channels(record.meta, "cell-index")[0],
+    originCell: channels(record.meta, "origin-cell")[0],
+    parentId: record.parentId,
+    kernelKeys: record.kernelKeys ?? kernels.map((_,i) => String(i+1)),
     device,
     // Only skip a pure calculation. Guards, other consumers and side effects must run.
     memoizable: kernels.length === 1 && kernels[0][0]?.op === "add-dream" &&
       kernels[0][1]?.function === "READ INPUT" && kernels[0].at(-1)?.function === "OUTPUT" &&
       kernels[0].at(-1).output.startsWith("@") &&
-      kernels[0].slice(2, -1).every(step => ["add-stream", "assign", "mul", "for", "next"].includes(step.op)),
+      kernels[0].slice(2, -1).every(step => ["add-stream", "assign", "mul", "for", "next"].includes(step.op) ||
+        (step.arithmetic && step.target.startsWith("@") && !step.guard &&
+          !/\b(?:INPUT|OUTPUT|DREAM|SIGNAL|CELLID|PARENTID|KERNELID)\b/.test(step.text))),
     areas: {
       Dream: openDream(record.dream ?? [], (record.opcode ?? []).some((line) => line === "SCRIVI DREAM")),
       Fitness: record.fitness,
@@ -129,12 +136,12 @@ function spanOf(ordinatore, length) {
   if (parts.length > 2) throw new CellError(`ordinatore non ammesso: ${ordinatore}`);
   const from = resolvePlace(parts[0], length);
   const to = parts.length === 2 ? resolvePlace(parts[1], length) : from;
-  if (from > to) throw new CellError(`ordinatore invertito: ${ordinatore}`);
   return { from, to };
 }
 
 function wireSpan(tissue, fromIndex, toIndex) {
-  const slice = tissue.placeCells.slice(fromIndex - 1, toIndex);
+  const slice = tissue.placeCells.slice(Math.min(fromIndex, toIndex) - 1, Math.max(fromIndex, toIndex));
+  if (fromIndex > toIndex) slice.reverse();
   if (slice.some((place) => place.placeCells?.length) ||
       (tissue.ordinatore === "1..n" && slice.length && slice.every(place => place.memoizable))) {
     wireNestedSpan(tissue, slice);
@@ -225,7 +232,8 @@ export function connect(cells, entry = null, routes = []) {
       }
       continue;
     }
-    if (cell.ordinatore.includes("(") || cell.ordinatore.split("..").length > 2) {
+    if (cell.ordinatore.includes("(") || cell.ordinatore.split("..").length > 2 ||
+        (cell.ordinatore.endsWith(".") && cell.ordinatore !== ".")) {
       wireStages(cell);
       continue;
     }
@@ -271,15 +279,7 @@ export function connect(cells, entry = null, routes = []) {
   for (const [source, destinations] of returns) {
     const outputs = openSide(byName.get(source), "output");
     if (!outputs.length) throw new CellError("uscita di ritorno assente: " + source);
-    for (const output of outputs) {
-      // Multiple destinations share this single output FIFO.
-      const paths = [...destinations].map(([input, inlet]) => ({
-        from:output.from, to:input.to, tissue:source, synapse:".", feedback:true, inlet, waiting:true,
-      }));
-      if (paths.length === 1) Object.assign(output, paths[0]);
-      else output.passages = paths;
-      delete output.open;
-    }
+    wireFeedback(source, outputs, destinations);
   }
   for (const route of transfers) {
     const device = byName.get(route.from);
@@ -348,38 +348,70 @@ function placePorts(tissue, place, index) {
   return { inputs: [input], outputs: [output] };
 }
 
-function* stageIndices(tissue) {
-  const length = tissue.placeCells.length;
-  let last;
-  for (const stage of tissue.ordinatore.split("..")) {
-    if (stage.startsWith("(")) {
-      yield stage.slice(1, -1).split(",").map(token => resolvePlace(token, length) - 1);
-      last = undefined;
-      continue;
-    }
-    const index = resolvePlace(stage, length) - 1;
-    if (last !== undefined) {
-      if (last > index) throw new CellError(`ordinatore invertito: ${tissue.ordinatore}`);
-      for (let i = last + 1; i < index; i++) yield [i];
-    }
-    yield [index];
-    last = index;
+function wireIndependent(outputs, inputs) {
+  for (const [i, output] of outputs.entries()) {
+    // Each additional producer needs its own FIFO, with the same continuation.
+    const slots = i === 0 ? inputs : inputs.map(input => ({...input}));
+    joinAll(output, slots);
   }
 }
 
-function wireStages(tissue) {
-  let previous;
-  for (const indices of stageIndices(tissue)) {
-    const ports = indices.map(index => placePorts(tissue, tissue.placeCells[index], index));
-    const inputs = ports.flatMap(port => port.inputs);
-    if (previous) passThrough(previous, inputs, true);
-    else for (const input of inputs) {
-      input.tissue = tissue.name;
-      if (inputs.length > 1) input.together = true;
-    }
-    previous = ports.flatMap(port => port.outputs);
+function wireFeedback(source, outputs, destinations, local = false) {
+  for (const output of outputs) {
+    const paths = [...destinations].map(([input, inlet]) => ({
+      from:output.from, to:input.to, tissue:source, synapse:".", feedback:true, inlet, waiting:true,
+    }));
+    // Schedule local cycles independently so each iteration can release its path.
+    if (!local && paths.length === 1) Object.assign(output, paths[0]);
+    else output.passages = paths;
+    delete output.open;
   }
-  for (const output of previous) output.tissue = tissue.name;
+}
+
+function wireSequence(tissue, {stages, feedback}) {
+  let inputs, outputs, last;
+  function append(ports, independent = false) {
+    if (!inputs) inputs = ports.inputs;
+    else if (independent) wireIndependent(outputs, ports.inputs);
+    else passThrough(outputs, ports.inputs, true);
+    outputs = ports.outputs;
+  }
+  for (const stage of stages) {
+    if (stage.branches) {
+      const paths = stage.branches.map(branch => wireSequence(tissue, branch));
+      append({
+        inputs: paths.flatMap(path => path.inputs),
+        outputs: paths.flatMap(path => path.outputs),
+      }, stage.independent);
+      last = undefined;
+      continue;
+    }
+    const index = resolvePlace(stage.token, tissue.placeCells.length) - 1;
+    if (last !== undefined && last !== index) {
+      const step = Math.sign(index - last);
+      for (let i = last + step; i !== index; i += step) {
+        append(placePorts(tissue, tissue.placeCells[i], i));
+      }
+    }
+    append(placePorts(tissue, tissue.placeCells[index], index), stage.independent);
+    last = index;
+  }
+  if (feedback) {
+    if (!inputs.length || !outputs.length) throw new CellError("ritorno locale senza connettori: " + tissue.name);
+    const targets = inputs.map(input => [input, input.to.entanglements.input.indexOf(input)]);
+    wireFeedback(tissue.name, outputs, targets, true);
+    return {inputs, outputs:[]};
+  }
+  return {inputs, outputs};
+}
+
+function wireStages(tissue) {
+  const {inputs, outputs} = wireSequence(tissue, parseOrder(tissue.ordinatore));
+  for (const input of inputs) {
+    input.tissue = tissue.name;
+    if (inputs.length > 1) input.together = true;
+  }
+  for (const output of outputs) output.tissue = tissue.name;
 }
 
 function wireNestedSpan(tissue, places) {
@@ -592,6 +624,19 @@ function soundsOf(cell) {
   });
 }
 
+// Large imported trees are shared across repeated debug snapshots. Report
+// their source and size instead of copying the entire table for every event.
+const assetSizes = new WeakMap();
+export function debugDream(rows) {
+  return structuredClone(rows.map(row => {
+    const data = row.output;
+    if (!row.asset || data === null || typeof data !== "object") return row;
+    if (!assetSizes.has(data)) assetSizes.set(data,Buffer.byteLength(JSON.stringify(data)));
+    const size = assetSizes.get(data);
+    return size > 65536 ? {...row,output:row.asset+" · "+size+" B JSON"} : row;
+  }));
+}
+
 export function openDream(rows, bareMemory = false) {
   return rows.map((item, index) => {
     const memoria = item.memoria ?? (bareMemory && index === 0);
@@ -606,7 +651,7 @@ export function openDream(rows, bareMemory = false) {
 }
 
 function dreamKey(stimulus) {
-  return stimulus == null ? "" : String(stimulus);
+  return stimulus == null ? "" : String(spelling(stimulus));
 }
 
 function cacheRow(cell, key) {
@@ -630,7 +675,7 @@ export function noteDream(cell, stimulus, output, tempo) {
   if (!row) {
     row = {
       input: key,
-      output: String(output),
+      output: typed(output) ? output : String(output),
       passi: null,
       peso: "opcode",
       tempo,
@@ -640,12 +685,12 @@ export function noteDream(cell, stimulus, output, tempo) {
     };
     cell.areas.Dream.push(row);
   } else if (row.output === null) {
-    row.output = String(output);
+    row.output = typed(output) ? output : String(output);
     row.tempo = tempo;
     row.frequenza = 1;
     row.fissato = false;
-  } else if (String(row.output) !== String(output)) {
-    row.output = String(output);
+  } else if (String(spelling(row.output)) !== String(spelling(output))) {
+    row.output = typed(output) ? output : String(output);
     row.tempo = tempo;
     row.frequenza = 1;
     row.fissato = false;
@@ -703,6 +748,10 @@ function answerDream(cell, stimulus) {
   if (written !== null) cell.stimulus = written;
   cell.cache = false;
   return { released: cell.released.slice(), stimulus: written === null ? stimulus : written };
+}
+
+function forwarded(result, stimulus) {
+  return result?.output === undefined ? stimulus : result.output;
 }
 
 function carry(cell, stimulus) {
@@ -886,7 +935,18 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
         order.push(bond.to);
       }
       const line = bond.to.device && channel ? channel : bond.together ? bond.to.name : bond.tissue;
-      outcome = await execute?.(bond.to, line, stimulus, undefined, bond.tissue, bond, Boolean(execute?.resolveInput));
+      // A suspended sibling must not hold back the results of other kernels.
+      const advance = execute?.schedule && bond.to.kernels.length > 1 && bond.to.areas.Kernel.some(step => step.wait)
+        ? result => {
+          const parts = result?.branches ?? [result];
+          const links = bond.branches ?? [bond.continues];
+          for (const part of parts) {
+            if (part === SUPPRESS_OUTPUT) continue;
+            for (const link of links) execute.schedule(wakeLiving(link, carry(bond.to, forwarded(part, stimulus)),
+              released, order, execute, trace, channel));
+          }
+        } : undefined;
+      outcome = await execute?.(bond.to, line, stimulus, undefined, bond.tissue, bond, Boolean(execute?.resolveInput), advance);
     } finally {
       // Release before propagating downstream, which may feed this inlet again.
       release?.();
@@ -898,10 +958,10 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
       const links = bond.branches ?? [bond.continues];
       const outputs = outcome?.branches ?? [outcome];
       await Promise.all(outputs.filter((part) => part !== SUPPRESS_OUTPUT).flatMap((part) =>
-        links.map((link) => wakeLiving(link, carry(bond.to, part?.output ?? stimulus), released, order, execute, trace, channel))));
+        links.map((link) => wakeLiving(link, carry(bond.to, forwarded(part, stimulus)), released, order, execute, trace, channel))));
       return;
     }
-    stimulus = carry(bond.to, outcome?.output ?? stimulus);
+    stimulus = carry(bond.to, forwarded(outcome, stimulus));
   }
 }
 

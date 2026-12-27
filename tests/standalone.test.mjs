@@ -54,6 +54,39 @@ async function first(url, method, data) {
 
 const inventory = async url => (await fetch(url + "/api/machines")).json();
 
+test("Studio: il progetto può ridefinire (+) solo nella propria esecuzione", async t => {
+  const machine = await service("src/cellc/server.mjs");
+  t.after(machine.close);
+  const source = "[R](1..n) = (1),(+)\n= [R] = [VIDEO-TEXT]";
+  async function display(libraries) {
+    const outputs = [];
+    for await (const frame of stream(machine.url,"run",{source,libraries,debug:false})) {
+      if (frame.type === "event") outputs.push(frame.event.stimulus.text);
+    }
+    return outputs;
+  }
+  assert.deepEqual(await display([{name:"+.cell",source:"[+]({Kernel: OUTPUT = 99;})"}]),["99"]);
+  assert.deepEqual(await display([]),["1"]);
+  await assert.rejects(display([{name:"../+.cell",source:""}]),/Libreria locale/);
+});
+
+test("Studio distingue dominio, ultimo valore e profondità delle uscite in debug", async t => {
+  const machine = await service("src/cellc/server.mjs");
+  t.after(machine.close);
+  const source = await example("canali");
+  let ports;
+  for await (const frame of stream(machine.url,"run",{source,debug:true,machines:["local"]})) {
+    const state = frame.event?.state;
+    if (state?.name === "Canali") ports = state.runtime.ports;
+  }
+  const channel = label => ports.find(port=>port.label===label);
+  assert.equal(channel("OUTPUT[BYTE(1)]").depth,2);
+  assert.equal(channel("OUTPUT[BYTE(1)]").last,"30");
+  assert.equal(channel("OUTPUT[INT(1)]").depth,1);
+  assert.equal(channel("OUTPUT[INT(1)]").last,"20");
+  assert.equal(channel("OUTPUT[1]").last,"1");
+});
+
 test("il Dream cresce a Studio spento, un altro client si ricollega allo stesso programma", {timeout:30000}, async t => {
   const machine = await service("src/cellc/server.mjs");
   t.after(machine.close);
@@ -86,7 +119,7 @@ test("l'indirizzo pubblico espone solo identità e versione", async t => {
   t.after(machine.close);
   const directory = await machine.address();
   assert.equal((await fetch(machine.url + "/api/machines")).status, 401);
-  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.2"}]});
+  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.3-dev"}]});
   assert.equal((await fetch(directory + "/api/studio/run", {method:"POST"})).status, 404);
 });
 
@@ -100,8 +133,10 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
     "dispositivi": ["a","a","b","b","10,20"],
     "fattoriale": ["120"],
     "somma": ["10","22"],
-    "sotto-ordinatore": ["3","2"],
+    ...JSON.parse(await readFile(path.join(root,"tests/fixtures/core-0.3.json"),"utf8")),
+    "orologio": 2,
     "contatore": ["0"],
+    "contatore-autonomo": ["1","2","3","4","5"],
     "indirizzi": 1, "repliche": 6, "bridge": 6, "brilla": 30, "continuita": 2,
   };
   const files = await readdir(path.join(root, "examples"));
@@ -124,10 +159,14 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
           const {stimulus, detail} = message.event;
           outputs.push(stimulus?.text ?? stimulus);
           if (name === "brilla") audio.set(detail, (audio.get(detail) ?? 0) + 1);
-          if ((events.length || name === "brilla" || name === "continuita") && outputs.length >= (expected.length ?? expected)) break;
+          if ((events.length || ["brilla","continuita","orologio"].includes(name)) && outputs.length >= (expected.length ?? expected)) break;
         }
         if (Array.isArray(expected)) assert.deepEqual(outputs,expected);
         else assert.equal(outputs.length, expected);
+        if (name === "orologio") {
+          for (const text of outputs) assert.match(text,/^\d\d:\d\d:\d\d CES?T$/);
+          assert.notEqual(outputs[0],outputs[1]);
+        }
         if (name === "brilla") {
           assert.ok(audio.get("AUDIO · MELODIA") >= 23);
           assert.ok(audio.get("AUDIO · ACCOMPAGNAMENTO") >= 6);

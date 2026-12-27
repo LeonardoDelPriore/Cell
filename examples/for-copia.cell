@@ -1,0 +1,17 @@
+' Il libro segue le modifiche, la copia conserva i valori originali.
+[Campioni]({Kernel:
+  INPUT;
+  DREAM[1][1] = 12;
+  DREAM[1][2] = 25;
+  DREAM[1][3] = 38;
+  FOR DREAM[1] FILTER (FOR VALUE > 20) ORDER (FOR VALUE DESC);
+  DREAM[2] = FOR;
+  FOR VALUE = 5;
+  OUTPUT = FOR COUNT;
+  OUTPUT = DREAM[1][3];
+  OUTPUT = DREAM[2][3];
+  FOR DREAM[1] FILTER (FOR VALUE > 20);
+  OUTPUT = FOR COUNT;
+  SLEEP;
+})
+[Campioni] = [VIDEO-TEXT]

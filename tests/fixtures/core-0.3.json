@@ -1,0 +1,99 @@
+{
+  "codice": ["42"],
+  "canali": ["30","20","2","1"],
+  "ingresso-tipizzato": ["42","1"],
+  "sospensione": ["10"],
+  "cicli": ["1","2","3","4"],
+  "domini": [
+    "0",
+    "256",
+    "0",
+    "256"
+  ],
+  "complessi": [
+    "5"
+  ],
+  "anomalie": [
+    "15",
+    "10",
+    "15"
+  ],
+  "kernelid": [
+    "100"
+  ],
+  "sotto-ordinatore": [
+    "3",
+    "2"
+  ],
+  "ingressi-paralleli": [
+    "4",
+    "2"
+  ],
+  "innesto": [
+    "7",
+    "2",
+    "4"
+  ],
+  "innesto-condiviso": [
+    "3",
+    "2"
+  ],
+  "innesto-sequenziale": [
+    "6"
+  ],
+  "rna": [
+    "42"
+  ],
+  "risveglio": [
+    "42"
+  ],
+  "for-centro": [
+    "4",
+    "200",
+    "300",
+    "400"
+  ],
+  "for-albero": [
+    "42",
+    "20",
+    "1",
+    "120"
+  ],
+  "for-copia": [
+    "2",
+    "5",
+    "38",
+    "1"
+  ],
+  "chiavi": [
+    "TRUE",
+    "FALSE",
+    "2",
+    "1"
+  ],
+  "scambio": [
+    "25",
+    "12",
+    "FALSE"
+  ],
+  "merge": [
+    "200",
+    "100",
+    "500",
+    "TRUE"
+  ],
+  "blocchi": [
+    "10",
+    "40"
+  ],
+  "stimolo-strutturato": [
+    "440"
+  ],
+  "kernel-base": [
+    "42",
+    "0",
+    "256",
+    "3",
+    "1"
+  ]
+}

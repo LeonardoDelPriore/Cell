@@ -1,0 +1,17 @@
+' Il ramo 10 richiede una sostituzione. Sul ramo 20 prevale la destinazione.
+[Unione]({Kernel:
+  INPUT;
+  DREAM[1][10] = 500;
+  DREAM[1][20] = 100;
+  DREAM[2][10][2] = 200;
+  DREAM[2][20] = 300;
+  MERGE DREAM[1], DREAM[2];
+  OUTPUT = DREAM[1][10][2];
+  OUTPUT = DREAM[1][20];
+  OUTPUT = ANOMALY(DREAM[1])[1][previous];
+  DREAM[3] = SIZE(DREAM[1]);
+  CLEAR ANOMALY(DREAM[1]);
+  IF SIZE(DREAM[1]) < DREAM[3] : OUTPUT = TRUE;
+  SLEEP;
+})
+[Unione] = [VIDEO-TEXT]

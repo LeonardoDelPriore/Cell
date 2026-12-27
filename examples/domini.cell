@@ -1,0 +1,18 @@
+' Il primo stimolo è vincolato a BYTE. Il secondo è libero.
+[Valori]({Kernel:
+  OUTPUT = BYTE(255);
+  OUTPUT = 255;
+  OUTPUT = BYTE(255);
+  OUTPUT = 255;
+})
+
+' Il Dream distingue i due ingressi anche quando il valore numerico coincide.
+[Incrementa]({Kernel:
+  ADD DREAM;
+  READ INPUT x;
+  ADD @x, 1;
+  OUTPUT = @x;
+})
+
+[Calcolo](1..n) = [Valori][Incrementa]
+= [Calcolo] = [VIDEO-TEXT]

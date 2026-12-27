@@ -13,5 +13,7 @@ Include the revision, operating system, Node.js version, affected component and 
 - Keep Studio and the Machine on loopback for the introductory examples.
 - Use only peers you trust. A Machine identifier and version describe a peer. They do not authenticate it.
 - Treat a live trace as program data. Review it before sharing.
+- Structured FIFO entries use an ephemeral execution key. Endpoints, SIGNAL, Dream, traces and source files can contain readable values. Protect access to the processes and to Studio.
+- For network bridges use TLS 1.3 with mutual certificate verification. Configure a dedicated trust root and separate endpoint identities via `CELL_BRIDGE_CA`, `CELL_BRIDGE_CERT` and `CELL_BRIDGE_KEY`. Any accepted peer can submit Cell code. Restrict network access accordingly. Plain TCP is limited to loopback.
 - Stop test programs with **Termina**. Disconnecting Studio leaves programs running.
 - Review the [runtime configuration](docs!syntax.md) before changing network settings. The prototype does not provide a complete isolation boundary for untrusted programs.

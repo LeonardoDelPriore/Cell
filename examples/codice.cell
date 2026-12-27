@@ -1,0 +1,13 @@
+' Lo stesso codice opera con la chiave locale assegnata dalla destinataria.
+[Origine]({Kernel:
+  IF KERNELID == 1 : OUTPUT = KERNEL[1];
+  IF KERNELID == 2 : OUTPUT = 42;
+  SLEEP;
+})
+[Destinataria]({Kernel:
+  INPUT;
+  IF DOMAIN(SIGNAL) == CELL_CODE : KERNEL[2] = SIGNAL;
+  SLEEP;
+})
+[Rete](1..n) = (Origine),(Destinataria)
+= [Rete] = [VIDEO-TEXT]

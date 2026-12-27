@@ -1,3 +1,4 @@
+import { spelling } from "./numbers.mjs";
 import { noteDream } from "./cell.mjs";
 
 // A radial basis network. Each verified numeric input is a centre.
@@ -39,10 +40,10 @@ export function learn(cell, input, output, elapsed, prediction) {
   const stats = cell.dreamStats;
   if (prediction) {
     stats.checks++;
-    if (prediction.output === String(output)) stats.correct++;
+    if (spelling(prediction.output) === spelling(output)) stats.correct++;
     if (prediction.anticipate) stats.anticipated++;
     stats.accuracy = stats.correct / stats.checks;
-    stats.last = { ...prediction, input, verified: String(output) };
+    stats.last = { ...prediction, input, verified: output };
   }
   return row;
 }

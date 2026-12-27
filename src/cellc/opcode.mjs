@@ -5,12 +5,52 @@ export { CELL_NAME };
 const SEND_CELL = new RegExp("^=\\((" + LABEL + ")\\)$");
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
 const PLACE_LIST = `(?:${PLACE_SRC})(?:,(?:${PLACE_SRC}))*`;
-const PLACE = "(?:" + PLACE_SRC + ")";
-const GROUP = "\\(" + PLACE + "(?:," + PLACE + ")+\\)";
-const STAGE = "(?:" + PLACE + "|" + GROUP + ")";
-const SEQUENCE = STAGE + "(?:\\.\\." + STAGE + ")*";
-export const ORDINATORE_SRC = "(?:" + SEQUENCE + "|(?:1\\.\\.)?n-1=n|" + PLACE_LIST + "=n=" + PLACE_LIST + ")";
-export const ORDINATORE = new RegExp(`^${ORDINATORE_SRC}$`);
+export const ORDINATORE_SRC = "[n0-9.,=()-]+";
+const collection = new RegExp("^(?:(?:1\\.\\.)?n-1=n|" + PLACE_LIST + "=n=" + PLACE_LIST + ")$");
+
+// Commas inside a group separate paths. A comma after the outer group
+// connects each path to a separate inlet of the following place.
+export function parseOrder(source) {
+  const place = new RegExp(PLACE_SRC, "y");
+  let pos = 0;
+  function sequence(grouped) {
+    const stages = [];
+    let independent = false;
+    while (true) {
+      if (source[pos] === "(") {
+        pos++;
+        const branches = [];
+        while (true) {
+          const branch = sequence(true);
+          if (!branch) return null;
+          branches.push(branch);
+          if (source[pos] !== ",") break;
+          pos++;
+        }
+        if (source[pos++] !== ")") return null;
+        stages.push({branches, independent});
+      } else {
+        place.lastIndex = pos;
+        const token = place.exec(source);
+        if (!token) return null;
+        pos = place.lastIndex;
+        stages.push({token:token[0], independent});
+      }
+      independent = !grouped && source[pos] === "," && !!stages.at(-1).branches;
+      if (independent) pos++;
+      else if (source.startsWith("..", pos)) pos += 2;
+      else {
+        const feedback = source[pos] === ".";
+        if (feedback) pos++;
+        return {stages, feedback};
+      }
+    }
+  }
+  const result = sequence(false);
+  return pos === source.length ? result : null;
+}
+
+export const ORDINATORE = { test: source => collection.test(source) || !!parseOrder(source) };
 const CONSTANT = "\\(-?\\d+\\)";
 const VALUE = `${NAME}|-?\\d+|${CONSTANT}`;
 
@@ -32,7 +72,7 @@ const WRITE_OUTPUT = new RegExp("^OUTPUT = (NULL|INPUT|SIGNAL|OFF|-?\\d+(?:\\.\\
 const READ_INPUT = new RegExp("^READ INPUT (" + NAME + ")$");
 const ALLOC = new RegExp("^ALLOC PIXELS (" + NAME + ")$");
 const EACH = new RegExp("^EACH (" + NAME + ") IN (" + NAME + ")$");
-const LOOKUP = new RegExp("^LOOKUP (" + NAME + ") BITMAP_FONT (" + NAME + ")$");
+const LOOKUP = new RegExp("^LOOKUP (" + NAME + ") (" + NAME + ") (" + NAME + ")$");
 const APPEND = new RegExp("^APPEND (" + NAME + ") (" + NAME + ")$");
 const SEND_DEVICE = new RegExp("^SEND \\[(" + CELL_NAME + ")\\](?:, (OFF|\\d+(?:\\.\\d+)?|@" + NAME + "))?$");
 
@@ -50,7 +90,7 @@ export function parseOpcode(line) {
   if ((match = READ_INPUT.exec(line))) return { op: "kernel-step", function: "READ INPUT", target: match[1] };
   if ((match = ALLOC.exec(line))) return { op: "kernel-step", function: "ALLOC PIXELS", target: match[1] };
   if ((match = EACH.exec(line))) return { op: "kernel-step", function: "EACH", target: match[1], source: match[2] };
-  if ((match = LOOKUP.exec(line))) return { op: "kernel-step", function: "LOOKUP", target: match[1], source: match[2] };
+  if ((match = LOOKUP.exec(line))) return { op: "kernel-step", function: "LOOKUP", target: match[1], table: match[2], source: match[3] };
   if ((match = APPEND.exec(line))) return { op: "kernel-step", function: "APPEND", target: match[1], source: match[2] };
   if (line === "END EACH") return { op: "kernel-step", function: "END EACH" };
   if ((match = DEVICE.exec(line))) return { op: "device", type: match[1] };

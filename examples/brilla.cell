@@ -1,23 +1,23 @@
 ' Ogni nota rilascia una frequenza. I legami dei due tessuti la portano ad Audio.
 ' OFF chiude il canale della frase. Una nuova frequenza sullo stesso canale produce il legato.
 
-[Do]( {Kernel: OUTPUT = 261.63; DELAY 450;} )
-[Re]( {Kernel: OUTPUT = 293.66; DELAY 450;} )
-[Mi]( {Kernel: OUTPUT = 329.63; DELAY 450;} )
-[Fa]( {Kernel: OUTPUT = 349.23; DELAY 450;} )
-[Sol]( {Kernel: OUTPUT = 392; DELAY 450;} )
-[La]( {Kernel: OUTPUT = 440; DELAY 450;} )
-[Si]( {Kernel: OUTPUT = 493.88; DELAY 450;} )
-[Pausa]( {Kernel: OUTPUT = OFF; DELAY 450;} )
+[Do]( {Kernel: READ INPUT nota; OUTPUT = 261.63; DELAY 450; SLEEP;} )
+[Re]( {Kernel: READ INPUT nota; OUTPUT = 293.66; DELAY 450; SLEEP;} )
+[Mi]( {Kernel: READ INPUT nota; OUTPUT = 329.63; DELAY 450; SLEEP;} )
+[Fa]( {Kernel: READ INPUT nota; OUTPUT = 349.23; DELAY 450; SLEEP;} )
+[Sol]( {Kernel: READ INPUT nota; OUTPUT = 392; DELAY 450; SLEEP;} )
+[La]( {Kernel: READ INPUT nota; OUTPUT = 440; DELAY 450; SLEEP;} )
+[Si]( {Kernel: READ INPUT nota; OUTPUT = 493.88; DELAY 450; SLEEP;} )
+[Pausa]( {Kernel: READ INPUT nota; OUTPUT = OFF; DELAY 450; SLEEP;} )
 
 [MELODIA](1..n) = [Do][Do][Sol][Sol][La][La][Sol][Pausa][Fa][Fa][Mi][Mi][Re][Re][Do][Pausa][Sol][Sol][Fa][Fa][Mi][Mi][Pausa] =
 
-[BassoDo]( {Kernel: IF OUTPUT(Audio) == 261.63 : OUTPUT = 130.81;} )
-[BassoFa]( {Kernel: IF OUTPUT(Audio) == 349.23 : OUTPUT = 174.61;} )
-[BassoDo2]( {Kernel: IF OUTPUT(Audio) == 293.66 : OUTPUT = 130.81;} )
-[BassoSol]( {Kernel: IF OUTPUT(Audio) == 392 : OUTPUT = 196;} )
-[BassoDo3]( {Kernel: IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81;} )
-[PausaBasso]( {Kernel: IF OUTPUT(Audio) == OFF : OUTPUT = OFF;} )
+[BassoDo]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == 261.63 : OUTPUT = 130.81; SLEEP;} )
+[BassoFa]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == 349.23 : OUTPUT = 174.61; SLEEP;} )
+[BassoDo2]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == 293.66 : OUTPUT = 130.81; SLEEP;} )
+[BassoSol]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == 392 : OUTPUT = 196; SLEEP;} )
+[BassoDo3]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81; SLEEP;} )
+[PausaBasso]( {Kernel: READ INPUT nota; IF OUTPUT(Audio) == OFF : OUTPUT = OFF; SLEEP;} )
 
 [ACCOMPAGNAMENTO](1..n) = [BassoDo][BassoFa][BassoDo2][BassoSol][BassoDo3][PausaBasso] =
 

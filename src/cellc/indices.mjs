@@ -8,7 +8,7 @@ const canonical = digits => digits.replace(/^0+(?=\d)/, "");
 // Keep indices as canonical decimal strings, including in the compiled files.
 // The display name is independent of the index assigned by the compiler.
 export function indices() {
-  return { next:0n, reserved:new Set(), names:new Map(), values:new Map(), anonymous:1n, nextCell:0n };
+  return { next:0n, reserved:new Set(), names:new Map(), values:new Map(), anonymous:1n, nextCell:0n, nextCellIndex:0n };
 }
 
 export function bindings(lines, space, requested) {
@@ -28,7 +28,7 @@ export function bindings(lines, space, requested) {
       if (line.endsWith(")")) inSchema = false;
       continue;
     }
-    if (line.startsWith("[") && line.includes("{") && !line.endsWith(")")) inSchema = true;
+    if (line.startsWith("[") && (line.includes("{") || line.endsWith("(")) && !line.endsWith(")")) inSchema = true;
     const match = constant.exec(line);
     if (match) {
       const [, name, digits] = match;
@@ -85,7 +85,7 @@ export function bindings(lines, space, requested) {
     return line.replace(/'[^']*'|[^']+/g, (part, offset) => {
       if (part.startsWith("'")) return part;
       return part
-        .replace(/\b((?:INPUT|OUTPUT|SIGNAL|DREAM)(?:\([\w+-]+\))?)\[(\w+)\]/g,
+        .replace(/\b((?:INPUT|OUTPUT|SIGNAL|DREAM|KERNEL)(?:\([\w+-]+\))?)\[(\w+)\]/g,
           (_, target, key) => target + "[" + value(key) + "]")
         .replace(/(?<![\w)])\[([\w-]+)\]/g, (original, key, position) => {
           if (definition && offset + position === 0) return /^\d+$/.test(key) ? "[" + canonical(key) + "]" : original;
@@ -93,7 +93,7 @@ export function bindings(lines, space, requested) {
           if (index === undefined) return original;
           return "[" + (space.names.get(index) ?? key.replace(/^0+(?=\d+$)/, "")) + "]";
         })
-        .replace(/(\][ \t]*\\?\()([\w.,=()\s-]+?)(\)\s*=)/g, (_, head, order, end) =>
+        .replace(/(\][ \t]*\\?\()([\w.,=()\s+-]+?)(\)\s*=)/g, (_, head, order, end) =>
           head + order.replace(/\s+/g, "").replace(/\w+/g, name => name === "n" ? name : value(name)) + end)
         .replace(/((?:OUTPUT(?:\[\w+\])?|DREAM\[\w+\])\s*=\s*|==\s*|!=\s*|,\s*|\bDELAY\s+)(\w+)(?=\s*[,;}:])/g,
           (_, prefix, name) => prefix + (constants.get(name) ?? name));

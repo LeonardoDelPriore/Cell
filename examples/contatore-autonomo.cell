@@ -1,0 +1,9 @@
+' Il Dream cambia a ogni ciclo. Al quinto valore il Kernel si sospende.
+[Contatore]({Kernel:
+  INPUT;
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  IF DREAM[1] >= 5 : SLEEP;
+})
+
+[Contatore] = [VIDEO-TEXT]

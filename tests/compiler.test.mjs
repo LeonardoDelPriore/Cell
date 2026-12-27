@@ -256,12 +256,12 @@ test("brilla crea le note e poi la catena ordinata", () => {
     cells.map((cell) => cell.name),
     ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si", "Pausa", "MELODIA", "BassoDo", "BassoFa", "BassoDo2", "BassoSol", "BassoDo3", "PausaBasso", "ACCOMPAGNAMENTO", "Audio", "Audio-1", "Audio2", "Audio2-1"],
   );
-  assert.equal(filesFor(cells[0])["Do.CEX"], "OUTPUT = 261.63\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "OUTPUT = 440\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "OUTPUT = 493.88\nDELAY 450\n");
-  assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "OUTPUT = OFF\nDELAY 450\n");
+  assert.equal(filesFor(cells[0])["Do.CEX"], "READ INPUT nota\nOUTPUT = 261.63\nDELAY 450\nSLEEP\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "READ INPUT nota\nOUTPUT = 440\nDELAY 450\nSLEEP\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "READ INPUT nota\nOUTPUT = 493.88\nDELAY 450\nSLEEP\n");
+  assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "READ INPUT nota\nOUTPUT = OFF\nDELAY 450\nSLEEP\n");
   assert.deepEqual(cells.find((cell) => cell.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT"]);
-  assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81"]);
+  assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["READ INPUT nota", "IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81", "SLEEP"]);
   assert.equal(cells.some((cell) => cell.opcode.some((line) => line.startsWith("SEND "))), false);
   assert.throws(() => compileSource("[a]( {Kernel: SOUND;} )"), /richiede un dispositivo AUDIO/);
   const melody = cells.find((cell) => cell.name === "MELODIA");
@@ -292,8 +292,10 @@ test("brilla la prima volta crea le cellule e poi lo stimolo nullo attiva la cat
   const silent = first.cells.find((cell) => cell.name === "Si");
   assert.deepEqual(Object.keys(note.areas), ["Dream", "Fitness", "Kernel"]);
   assert.deepEqual(note.areas.Kernel, [
+    { function: "READ INPUT", target: "nota" },
     { function: "OUTPUT", output: "261.63" },
     { function: "DELAY", time: "450" },
+    { function: "ACTION", text: "SLEEP", control: "SLEEP", guard: null, target: undefined },
   ]);
   assert.deepEqual(note.areas.Dream, []);
   assert.equal(note.areas.Fitness, null);
@@ -386,7 +388,10 @@ test("6..n-1 e n-4 scelgono i posti contati dalla fine", () => {
   assert.equal(inward.continues, outward);
   assert.equal(outward.to, null);
   assert.equal(outward.stimulus, null);
-  assert.throws(() => activateProgram(programma("7..4"), fs.mkdtempSync(path.join(os.tmpdir(), "giro-"))), /ordinatore invertito/);
+  for (const order of ["7..4", "n-1..n-4"]) {
+    const reverse = activateProgram(programma(order), fs.mkdtempSync(path.join(os.tmpdir(), "giro-")));
+    assert.deepEqual(reverse.chain, ["7","6","5","4"]);
+  }
   assert.throws(() => activateProgram(programma("n-9"), fs.mkdtempSync(path.join(os.tmpdir(), "fuori-"))), /posto fuori catena/);
 });
 
@@ -452,8 +457,8 @@ test("le cellule sono thread aperti insieme e una pausa nel codice non ferma le 
   clearTimeout(slow.thread.starts[0].timer);
 });
 
-const dueLinee = `[a]( {Kernel: SOUND 1; DELAY 40;} )
-[b]( {Kernel: SOUND 2; DELAY 40;} )
+const dueLinee = `[a]( {Kernel: SOUND 1; DELAY 40; OUTPUT = INPUT; SLEEP;} )
+[b]( {Kernel: SOUND 2; DELAY 40; SLEEP;} )
 [Prima](1..n) = [a] =
 [Dopo](1..n) = [b] =
 `;
@@ -539,8 +544,11 @@ test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
   const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8").replace(/ = \.(?=\r?$)/gm, "");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audio-"));
   const events = [];
-  const played = [];
-  await runProgram(source, dir, undefined, {
+  const played = [], arrivals = [];
+  const result = await runProgram(source, dir, undefined, {
+    trace(e) {
+      if (e.kind === "cell" && e.cell.name === "Do") arrivals.push(e.cell.runtime.input.flatMap(port => port.fifo));
+    },
     signal: AbortSignal.timeout(2000),
     output(cell, channel, value) {
       played.push([cell.name, value]);
@@ -561,6 +569,8 @@ test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
     if (name === "Audio2-1") bassEntries.push(melodyNotes);
   }
   assert.deepEqual(bassEntries, [1, 9, 13, 17, 21, 23]);
+  assert.deepEqual(arrivals, [[null], ["261.63"], ["293.66"]]);
+  assert.ok(result.machine.names.get("Do").runtime.input.every(port => !port.fifo.length));
   assert.equal(events.filter(([kind, name]) => kind === "DELAY" && name === "ACCOMPAGNAMENTO").length, 0);
 });
 
@@ -685,7 +695,7 @@ test("l'avvio e KEYBOARD condividono l'input di VIDEO-TEXT", async () => {
 test("KEYBOARD propaga mentre il ramo iniziale è in attesa", { timeout: 2000 }, async () => {
   const source = `
 [HELLO] = ('Hello')
-[Attesa]( {Kernel: DELAY 50;} )
+[Attesa]( {Kernel: DELAY 50; OUTPUT = INPUT; SLEEP;} )
 [AVVIO](1..n) = [Attesa] =
 [VIDEO-TEXT](1..n) = (RasterizeText) =
 = [HELLO] = [AVVIO] = [VIDEO-TEXT]
@@ -766,7 +776,7 @@ test("ordinatore composto e Kernel concorrenti nella stessa cellula", async () =
     const source = [
       "[Uno]( {Kernel: OUTPUT = 1;} )",
       "[Due]( {Kernel: OUTPUT = 2;} )",
-      "[Ricevi]( {Kernel: DELAY 1; OUTPUT = INPUT;}{Kernel: SCRIVI DREAM;} )",
+      "[Ricevi]( {Kernel: DELAY 1; OUTPUT = INPUT; SLEEP;}{Kernel: SCRIVI DREAM;} )",
       "[Raccolta](n-1=n) = [Uno][Due][Ricevi] =",
     ].join("\n");
     const result = await runProgram(source, dir, undefined, {

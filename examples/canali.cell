@@ -1,0 +1,14 @@
+' Il valore della chiave e sempre 1. Il dominio distingue le due uscite.
+[Canali]({Kernel:
+  INPUT;
+  DREAM[chiave] = INT(1);
+  OUTPUT[BYTE(1)] = 10;
+  OUTPUT[DREAM[chiave]] = 20;
+  OUTPUT[BYTE(1)] = 30;
+  OUTPUT = OUTPUT[BYTE(1)];
+  OUTPUT = OUTPUT[INT(1)];
+  OUTPUT = AVAILABLE(OUTPUT[BYTE(1)]);
+  OUTPUT = AVAILABLE(OUTPUT[DREAM[chiave]]);
+  SLEEP;
+})
+[Canali] = [VIDEO-TEXT]

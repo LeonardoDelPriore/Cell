@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import { setTimeout } from "node:timers/promises";
 import path from "node:path";
-import { createCell } from "./cell.mjs";
+import { createCell, debugDream } from "./cell.mjs";
 import { compileSource, symbolSequence } from "./compile.mjs";
 import { runProgram, runSession } from "./run.mjs";
 
@@ -26,6 +26,10 @@ async function body(request) {
   return JSON.parse(text);
 }
 
+function displayCode(line) {
+  return line.replace(/JSON@([A-Za-z0-9_-]+)/g, (_, data) => Buffer.from(data,"base64url").toString());
+}
+
 function snapshot(cell) {
   const members = cell.placeCells?.map((place) => place.areas.Kernel.find((step) => step.function === "CARATTERE")?.value);
   const symbols = cell.ordinatore === "1..n" && members && members.every((value) => value !== undefined)
@@ -33,12 +37,16 @@ function snapshot(cell) {
   return {
     name: cell.name,
     tissueIndex: cell.tissueIndex,
+    cellIndex: cell.cellIndex,
+    parentId: cell.parentId,
     replicaOf: cell.replicaOf,
     runtime: cell.runtime && {
       state: cell.runtime.state, previous: cell.runtime.previous, next: cell.runtime.next,
+      kernels: cell.runtime.kernels.map(({state,previous,next},i) => ({index:cell.kernelKeys[i],state,previous,next})),
       machine: cell.runtime.machine, version: cell.runtime.version, weight: cell.runtime.weight,
       ports: ["input", "output"].flatMap(side => cell.runtime[side].flatMap((port, i) => port ? [{
-        label: side.toUpperCase() + "[" + (i + 1) + "]", depth: port.remoteDepth ?? port.fifo.length, last: port.last,
+        label: side.toUpperCase() + "[" + port.key + "]", depth: port.remoteDepth ?? port.fifo.length, last: port.last,
+        bytes:port.remoteBytes ?? port.bytes, pressure:port.remotePressure ?? port.pressure,
         peer: cell.entanglements[side][i]?.[side === "input" ? "from" : "to"]?.name,
       }] : [])),
     },
@@ -46,9 +54,9 @@ function snapshot(cell) {
     places: cell.places.slice(),
     ordering: cell.ordinatore,
     symbols,
-    kernel: cell.genotype.slice(),
+    kernel: cell.genotype.map(displayCode),
     fitness: cell.areas.Fitness,
-    dream: structuredClone(cell.areas.Dream),
+    dream: debugDream(cell.areas.Dream),
     dreamStats: cell.dreamStats?.checks ? structuredClone(cell.dreamStats) : undefined,
     stimulus: cell.stimulus,
     lastKey: cell.lastKey,
@@ -145,7 +153,7 @@ async function streamRun(response, settings) {
   }
 }
 function kernelLabel(step) {
-  if (step.text) return step.text;
+  if (step.text) return displayCode(step.text);
   if (step.function === "WAIT OUTPUT") return `IF OUTPUT(${step.source}) == ${step.value} : OUTPUT = ${step.output}`;
   if (step.function === "CONDITION") {
     const value = step.value === "\b" ? "BACKSPACE" : "('" + step.value + "')";
@@ -155,10 +163,18 @@ function kernelLabel(step) {
   return [step.function, step.target, step.source].filter(Boolean).join(" ");
 }
 
-async function execute({ source, inputs = [], events = [] }, stream) {
+async function execute({ source, libraries = [], inputs = [], events = [] }, stream) {
   if (typeof source !== "string" || !Array.isArray(inputs) || !Array.isArray(events)) throw Error("Richiesta non valida.");
   if (inputs.length > 100 || events.length > 100) throw Error("Sono ammessi al massimo 100 stimoli per tipo.");
-  const records = compileSource(source);
+  if (!Array.isArray(libraries)) throw Error("Elenco librerie non valido.");
+  const localFiles = new Map();
+  for (const file of libraries) {
+    if (typeof file?.name !== "string" || !/^[\w+-]+\.(?:cell|json)$/.test(file.name) || typeof file.source !== "string")
+      throw Error("Libreria locale non valida.");
+    if (localFiles.has(file.name)) throw Error("Libreria duplicata: " + file.name);
+    localFiles.set(file.name,file.source);
+  }
+  const records = compileSource(source, {localFiles});
   const timeline = [];
   const started = performance.now();
   const hosts = new Map();
@@ -230,19 +246,22 @@ async function execute({ source, inputs = [], events = [] }, stream) {
     for (const side of ["input", "output"]) {
       frame[side].forEach((port, i) => {
         if (!port) return;
-        const label = side.toUpperCase() + "[" + (i + 1) + "]";
+        const label = side.toUpperCase() + "[" + (port.key ?? i + 1) + "]";
         let slot = runtime.ports.find(p => p.label === label);
         if (!slot) runtime.ports.push(slot = {label});
         Object.assign(slot, port);
       });
     }
     state.dream = frame.dream;
+    if (frame.kernels) runtime.kernels = frame.kernels;
+    if (frame.genotype) state.kernel = frame.genotype.map(displayCode);
     record({kind:frame.kind, to:cell.name, machine:frame.machine, stimulus:frame.stimulus,
-      detail:frame.step && kernelLabel(frame.step), state});
+      detail:frame.detail ?? (frame.step && kernelLabel(frame.step)), state});
   }, stream?.observing);
   try {
     await registry.inventory();
     await runProgram(source, directory, undefined, {
+      localFiles,
       machine: { bridge, id:registry.local.id },
       events: liveKeyboard ? stream.openKeyboard(events) : events,
       onLoad(loaded) {
@@ -288,11 +307,11 @@ async function execute({ source, inputs = [], events = [] }, stream) {
           record({ kind: event.kind, detail: event.detail, to: event.cell.name, tissue: event.tissue, stimulus: event.stimulus, state: snapshot(event.cell) });
         }
       },
-      async instruction(step, channel, stimulus) {
+      async instruction(step, channel, stimulus, signal) {
         if (step.function === "DELAY") {
           const duration = Number(step.time);
           record({ kind: "delay", detail: channel, stimulus: duration });
-          await setTimeout(duration, undefined, { signal: stream?.signal });
+          await setTimeout(duration, undefined, { signal: signal ?? stream?.signal });
         }
         if (step.function === "WRITE") record({ kind: "output", detail: "VIDEO", stimulus });
         if (step.function === "SOUND") record({ kind: "output", detail: "AUDIO · " + channel, stimulus: step.hz });

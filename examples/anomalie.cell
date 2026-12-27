@@ -1,0 +1,26 @@
+' Il dato continua a viaggiare anche dopo due divisioni impossibili.
+[Origine]({Kernel:
+  DIV DREAM[0], 10, 0;
+  OUTPUT = DREAM[0];
+  SLEEP;
+})
+
+[Calcolo]({Kernel:
+  ADD DREAM[0], INPUT, 5;
+  DIV DREAM[0], 0;
+  OUTPUT = DREAM[0];
+  SLEEP;
+})
+
+' Recupera prima il dividendo più recente, poi quello originario.
+[Esamina]({Kernel:
+  DREAM[0] = INPUT;
+  OUTPUT = ANOMALY(DREAM[0])[1][left];
+  OUTPUT = ANOMALY(DREAM[0])[2][left];
+  CLEAR ANOMALY(DREAM[0]);
+  OUTPUT = DREAM[0];
+  SLEEP;
+})
+
+[Percorso](1..n) = [Origine][Calcolo][Esamina]
+= [Percorso] = [VIDEO-TEXT]

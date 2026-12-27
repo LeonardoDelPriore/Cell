@@ -1,0 +1,19 @@
+' Scendi in un ramo, modifica il Dream e torna alla posizione precedente.
+[Albero]({Kernel:
+  INPUT;
+  DREAM[1][1][10] = 40;
+  DREAM[1][1][20] = 80;
+  DREAM[1][2][10] = 120;
+  FOR DREAM[1] ORDER (FOR KEY ASC);
+  FOR DOWN;
+  ADD FOR VALUE, 2;
+  OUTPUT = FOR VALUE;
+  FOR LAST;
+  OUTPUT = FOR KEY;
+  FOR UP;
+  OUTPUT = FOR POSITION;
+  FOR NEXT;
+  OUTPUT = FOR VALUE[10];
+  SLEEP;
+})
+[Albero] = [VIDEO-TEXT]

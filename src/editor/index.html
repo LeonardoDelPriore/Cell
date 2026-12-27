@@ -37,6 +37,12 @@
       </section>
       <div class="heading"><h2>Sorgente</h2><span id="filename">.cell</span></div>
       <textarea id="source" aria-label="Sorgente Cell" spellcheck="false" wrap="off"></textarea>
+      <details><summary id="library-count">Librerie locali</summary>
+        <label>File inviati alla Machine con il programma
+          <input id="libraries" type="file" accept=".cell,.json" multiple>
+        </label>
+        <button id="clear-libraries" type="button">Rimuovi selezione</button>
+      </details>
       <details id="inputs"><summary>Stimoli di ingresso</summary>
         <label id="numeric-label">Valori numerici <input id="numeric" placeholder="3, 4, 4, 4, 5"></label>
         <label id="keyboard-label">Sequenza iniziale <input id="keyboard" placeholder="Facoltativa, es. Ciao"></label>

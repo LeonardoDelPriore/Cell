@@ -22,7 +22,9 @@ Una domanda guida lo sviluppo di Cell. Quando una cellula ha già risolto un pro
 
 La [versione interattiva](examples/hello-cell.cell) aggiunge due filtri per la tastiera. Digitando aggiungi un simbolo. Con Backspace scolleghi l'ultimo posto.
 
-## Prova Cell 0.2
+## Prova Cell 0.3 in sviluppo
+
+Clona il repository o scarica i sorgenti da GitHub. Il [set minimo del Kernel](docs!syntax.md#kernel-03) è in verifica. Per provare Studio e la Machine insieme esegui `node scripts/start.mjs` dalla radice e apri [Cell Studio](http://127.0.0.1:4174/). Seleziona `kernel-base.cell` e premi **Esegui**. I cinque valori attesi sono 42, 0, 256, 3 e 1. Ctrl+C arresta i due servizi.
 
 Usa Node.js 20.20.1 o una versione successiva compatibile. Esegui i comandi dalla cartella principale del progetto. Compilatore, runtime, editor e test usano i moduli inclusi in Node.js.
 
@@ -53,6 +55,8 @@ Apri [Cell Studio](http://127.0.0.1:4174/). La Machine risponde su `127.0.0.1:51
 | Esempio | Prova | Osserva |
 | --- | --- | --- |
 | [Hello](examples/hello-cell.cell) | Premi **Esegui** e digita in **Tastiera attiva**. | Il testo cambia quando aggiungi e scolleghi i simboli. |
+| [Stimolo strutturato](examples/stimolo-strutturato.cell) | In **Debug** apri il **Dream** di `Lettore`. | Un solo messaggio contiene la nota e il volume. Sul video compare la frequenza 440. |
+| [RNA](examples/rna.cell) | In **Debug** seleziona `Destinataria` e apri **Kernel**. | Il primo Kernel attende il riposo del secondo e lo sostituisce. Il nuovo codice emette 42. |
 | [Fattoriale](examples/fattoriale.cell) | Inserisci `3, 4, 4, 5` in **Stimoli di ingresso**, premi **Debug** e seleziona `cellFattoriale`. | Confronta i passi del Kernel e i tempi dei due 4 nella scheda **Dream**. |
 | [Bridge](examples/bridge.cell) | Con M2 disponibile, premi `+` una volta e digita alcuni caratteri. | Il video indica quale Machine ha elaborato ciascuno stimolo. |
 | [Continuità](examples/continuita.cell) | Chiudi Studio, riaprilo e scegli **Aggiorna** e **Osserva**. | Il programma ha continuato a lavorare sulla Machine. |

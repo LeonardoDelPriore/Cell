@@ -1,0 +1,10 @@
+' Il ramo D, E arriva prima. F legge C sul primo ingresso ed E sul secondo.
+[A]({Kernel: OUTPUT = 1;})
+[B]({Kernel: DELAY 150; OUTPUT = 2; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT;})
+[D]({Kernel: DELAY 20; OUTPUT = 4; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT;})
+[F]({Kernel: IF AVAILABLE(INPUT[1]) > 0 : OUTPUT = INPUT[1];}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];})
+
+[RETE](1..(2..3,4..5), 6) = (A),(B),(C),(D),(E),(F)
+= [RETE] = [VIDEO-TEXT]

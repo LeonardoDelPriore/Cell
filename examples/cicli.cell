@@ -1,0 +1,10 @@
+' Un solo stimolo iniziale. Il contatore continua a lavorare nel tessuto.
+[Avvio]({Kernel: OUTPUT = NULL; SLEEP;})
+[Contatore]({Kernel:
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  IF DREAM[1] == 4 : SLEEP;
+})
+[Lettore]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..n) = (Avvio),(Contatore),(Lettore)
+= [Rete] = [VIDEO-TEXT]

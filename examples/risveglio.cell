@@ -1,0 +1,14 @@
+' Il primo Kernel conserva il dato nel Dream e si sospende.
+' Il secondo aspetta la sospensione e lo risveglia senza un nuovo INPUT.
+[Sorgente]({Kernel: OUTPUT = 42;})
+[Ricevitore](
+  {Kernel:
+    IF AVAILABLE(INPUT) > 0 : DREAM[0] = INPUT;
+    IF DREAM[1] == NULL : DREAM[1] = 1;
+    IF DREAM[1] == 1 : SLEEP;
+    OUTPUT = DREAM[0];
+  }
+  {Kernel: WAIT STATE(KERNEL[1]) == SLEEP; DREAM[1] = 2; WAKE KERNEL[1];}
+)
+[RETE](1..n) = (Sorgente),(Ricevitore)
+= [RETE] = [VIDEO-TEXT]

@@ -1,5 +1,6 @@
 import { Bridge } from "./bridge.mjs";
 import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { CellError, compileSource, dreamFromBackup, fitnessFromBackup, filesFor } from "./compile.mjs";
@@ -175,23 +176,20 @@ function openVoice() {
 
 let voice = null;
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, Number(ms)));
-}
-
 async function audio(command) {
   voice ??= openVoice();
   await voice.command(command);
 }
 
-async function executeInstruction(instruction, line, stimulus) {
+async function executeInstruction(instruction, line, stimulus, signal) {
   if (instruction.function === "SOUND") await audio(`F ${line} ${instruction.hz}`);
   else if (instruction.function === "CLOSE") await audio(`C ${line}`);
-  else if (instruction.function === "DELAY") await wait(instruction.time);
+  else if (instruction.function === "DELAY") await sleep(Number(instruction.time), undefined, {signal});
   else if (instruction.function === "WRITE") process.stdout.write(`${stimulus ?? ""}\n`);
 }
 
 async function outputDevice(cell, line, stimulus) {
+  if (stimulus?.type === "cell-number") stimulus = stimulus.value;
   if (cell.device === "VIDEO") process.stdout.write(`${stimulus?.type === "pixels" ? stimulus.text : stimulus ?? ""}\n`);
   if (cell.device === "PRINTER") process.stdout.write(`PRINTER ${stimulus ?? ""}\n`);
   if (cell.device === "AUDIO") {

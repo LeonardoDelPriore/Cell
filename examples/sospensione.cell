@@ -1,0 +1,17 @@
+' Il primo Kernel interrompe il secondo durante DELAY e lo risveglia.
+[Prova](
+  {Kernel:
+    WAIT DREAM[1] == 10;
+    SLEEP KERNEL[2];
+    WAKE KERNEL[2];
+    SLEEP;
+  }
+  {Kernel:
+    IF DREAM[1] == 10 : OUTPUT = DREAM[1];
+    IF DREAM[1] == 10 : SLEEP;
+    DREAM[1] = 10;
+    DELAY 60000;
+    DREAM[1] = 20;
+  }
+)
+[Prova] = [VIDEO-TEXT]

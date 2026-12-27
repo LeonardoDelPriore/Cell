@@ -1,0 +1,109 @@
+' Una richiesta contiene TIME e ZONE. Il calendario è gregoriano.
+[CIVIL](
+{Dream:
+  ' Fusi e alias, incorporati nel Dream alla compilazione.
+  0 = JSON 'tzdata.json';
+  ' Primo gennaio 1970 UTC nel modello orbitale corrente.
+  1 = {"ERA":"3429","YEAR":"999943","ELAPSED":"566728716009487229948841149366742054296529170338511"};
+}
+{Kernel:
+  DREAM[richiesta] = INPUT;
+  IF DOMAIN(DREAM[richiesta][TIME]) != 'TIME' : OUTPUT = NULL;
+  IF DOMAIN(DREAM[richiesta][TIME]) != 'TIME' : SLEEP;
+
+  SUB DREAM[unita], DREAM[richiesta][TIME], DREAM[1];
+
+  ' Unità Cell di 5391247 / 10^50 secondi. Aggiungi mezza unità prima
+  ' del troncamento per rispettare gli istanti arrotondati dalla Machine.
+  ' Sposta l'origine dei giorni al primo marzo dell'anno 0 (719468 giorni).
+  MUL DREAM[scala], DREAM[unita], 2;
+  ADD DREAM[scala], 1;
+  MUL DREAM[scala], 5391247;
+  ADD DREAM[scala], 124324070400e50;
+  DIV DREAM[secondi], DREAM[scala], 2e50;
+  ' Fuori dagli anni civili 1..9999 il quadrante non produce una data.
+  IF DREAM[secondi] < 26438400 : OUTPUT = NULL;
+  IF DREAM[secondi] < 26438400 : SLEEP;
+  IF DREAM[secondi] >= 315564336000 : OUTPUT = NULL;
+  IF DREAM[secondi] >= 315564336000 : SLEEP;
+  SUB DREAM[utc], INT64(DREAM[secondi]), 62162035200;
+
+  ' Ogni riga contiene inizio UTC, scarto in secondi, ora legale e sigla.
+  ' Seleziona in Cell l'ultima regola entrata in vigore.
+  DREAM[fuso] = DREAM[richiesta][ZONE];
+  IF EXISTS(DREAM[0][aliases][DREAM[fuso]]) == TRUE : DREAM[fuso] = DREAM[0][aliases][DREAM[fuso]];
+  FOR DREAM[0][rows][DREAM[fuso]] FILTER (FOR VALUE[0] <= DREAM[utc]);
+  FOR LAST;
+  IF FOR POSITION == NULL : OUTPUT = NULL;
+  IF FOR POSITION == NULL : SLEEP;
+  ADD DREAM[locale], INT64(DREAM[secondi]), FOR VALUE[1];
+  DREAM[risposta][ZONE] = FOR VALUE[3];
+  DREAM[risposta][DST] = FOR VALUE[2];
+  DREAM[risposta][OFFSET] = FOR VALUE[1];
+
+  ' Giorni interi e secondi dalla mezzanotte locale.
+  DIV DREAM[giorni], DREAM[locale], 86400;
+  MOD DREAM[resto], DREAM[locale], 86400;
+  DIV DREAM[ore], DREAM[resto], 3600;
+  MOD DREAM[resto], 3600;
+  DIV DREAM[minuti], DREAM[resto], 60;
+  MOD DREAM[secondo], DREAM[resto], 60;
+
+  ' Il ciclo gregoriano di 400 anni contiene 146097 giorni.
+  ' Tratta febbraio come ultimo mese. L'ultimo giorno di un ciclo
+  ' appartiene ancora al quarto secolo e al quarto anno.
+  DIV DREAM[cicli], DREAM[giorni], 146097;
+  MOD DREAM[resto], DREAM[giorni], 146097;
+  DIV DREAM[secoli], DREAM[resto], 36524;
+  IF DREAM[secoli] == 4 : DREAM[secoli] = INT64(3);
+  MUL DREAM[passati], DREAM[secoli], 36524;
+  SUB DREAM[resto], DREAM[passati];
+  DIV DREAM[quadrienni], DREAM[resto], 1461;
+  MOD DREAM[resto], 1461;
+  DIV DREAM[anni], DREAM[resto], 365;
+  IF DREAM[anni] == 4 : DREAM[anni] = INT64(3);
+  MUL DREAM[passati], DREAM[anni], 365;
+  SUB DREAM[resto], DREAM[passati];
+  MUL DREAM[anno], DREAM[cicli], 400;
+  MUL DREAM[passati], DREAM[secoli], 100;
+  ADD DREAM[anno], DREAM[passati];
+  MUL DREAM[passati], DREAM[quadrienni], 4;
+  ADD DREAM[anno], DREAM[passati];
+  ADD DREAM[anno], DREAM[anni];
+
+  ' Da marzo, ogni gruppo completo di cinque mesi dura 153 giorni.
+  MUL DREAM[indice], DREAM[resto], 5;
+  ADD DREAM[indice], 2;
+  DIV DREAM[indice], 153;
+  MUL DREAM[passati], DREAM[indice], 153;
+  ADD DREAM[passati], 2;
+  DIV DREAM[passati], 5;
+  SUB DREAM[giorno], DREAM[resto], DREAM[passati];
+  ADD DREAM[giorno], 1;
+  ADD DREAM[mese], DREAM[indice], 3;
+  IF DREAM[mese] > 12 : ADD DREAM[anno], 1;
+  IF DREAM[mese] > 12 : SUB DREAM[mese], 12;
+
+  ' Costruisci i campi e il testo per il quadrante.
+  CONCAT DREAM[risposta][YEAR], '', DREAM[anno];
+  CONCAT DREAM[risposta][MONTH], '', DREAM[mese];
+  IF DREAM[mese] < 10 : CONCAT DREAM[risposta][MONTH], '0', DREAM[mese];
+  CONCAT DREAM[risposta][DAY], '', DREAM[giorno];
+  IF DREAM[giorno] < 10 : CONCAT DREAM[risposta][DAY], '0', DREAM[giorno];
+  CONCAT DREAM[risposta][HOUR], '', DREAM[ore];
+  IF DREAM[ore] < 10 : CONCAT DREAM[risposta][HOUR], '0', DREAM[ore];
+  CONCAT DREAM[risposta][MINUTE], '', DREAM[minuti];
+  IF DREAM[minuti] < 10 : CONCAT DREAM[risposta][MINUTE], '0', DREAM[minuti];
+  CONCAT DREAM[risposta][SECOND], '', DREAM[secondo];
+  IF DREAM[secondo] < 10 : CONCAT DREAM[risposta][SECOND], '0', DREAM[secondo];
+  CONCAT DREAM[hhmm], DREAM[risposta][HOUR], ':';
+  CONCAT DREAM[hhmm], DREAM[hhmm], DREAM[risposta][MINUTE];
+  CONCAT DREAM[hhmm], DREAM[hhmm], ':';
+  CONCAT DREAM[risposta][CLOCK], DREAM[hhmm], DREAM[risposta][SECOND];
+  CONCAT DREAM[testo], DREAM[risposta][CLOCK], ' ';
+  CONCAT DREAM[risposta][TEXT], DREAM[testo], DREAM[risposta][ZONE];
+  OUTPUT = DREAM[risposta];
+  SLEEP;
+})
+
+[Time](1..n) = (CIVIL)

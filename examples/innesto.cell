@@ -1,0 +1,14 @@
+' Il terzo ramo porta G al terzo ingresso di F.
+[A]({Kernel: OUTPUT = 1;})
+[B]({Kernel: DELAY 100; OUTPUT = 2; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT;})
+[D]({Kernel: DELAY 200; OUTPUT = 4; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT;})
+[F]({Kernel: IF AVAILABLE(INPUT[1]) > 0 : OUTPUT = INPUT[1];}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];}{Kernel: IF AVAILABLE(INPUT[3]) > 0 : OUTPUT = INPUT[3];})
+[G]({Kernel: OUTPUT = 7;})
+
+[RETE](1..(2..3,4..5),6) = (A),(B),(C),(D),(E),(F)
+[RETE] (1..(2..3,4..5, +), 6) =+> (G)
+' Togli il commento alla riga seguente per scollegare G.
+' [RETE] (1..(2..3,4..5, -), 6) =-> (G)
+= [RETE] = [VIDEO-TEXT]
