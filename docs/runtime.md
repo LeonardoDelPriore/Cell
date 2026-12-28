@@ -1,5 +1,7 @@
 # A stimulus through Cell
 
+[Cell 0.3.0](../CHANGELOG.md) · [Programming guide](../docs/guida.md)
+
 [English introduction](../README.md) · [Introduzione italiana](../README.it.md) · [Current syntax](../docs!syntax.md)
 
 Imagine a program that answers the same question twice. In Cell you can inspect which cell produced each answer, what it remembered and which connection carried the result.
@@ -54,7 +56,7 @@ Each `+` slot has a local order. For an empty slot, `=+>` and `=>+` produce the 
 
 ## Autonomous cycles and FIFO pressure
 
-The [autonomous counter](../examples/contatore-autonomo.cell) starts once and increments its Dream until the fifth output triggers `SLEEP`. For an activated cell without incoming bonds, the scheduler checks the Dream values written by each Kernel. A net change or a `DELAY` schedules another cycle after yielding to other work. Rewriting the same data alone lets the Kernel idle. Kernels in ordered tissues continue to follow their incoming bonds.
+Every Kernel has its own cycle. The [autonomous counter](../examples/contatore-autonomo.cell) starts once and increments its Dream until the fifth output triggers `SLEEP`. The [connected counter](../examples/cicli.cell) sends four outputs through an ordered tissue after one input. Each cycle reuses the outgoing route without enqueuing a synthetic input. The reference Machine yields between cycles while the Kernel remains in `RUNNING`. Constant output, an unchanged Dream and empty input all allow another cycle. A final unconditional `SLEEP` makes a handler respond once per arrival. Conditional sleep only takes effect when executed. See [continuous output](../examples/ciclo-continuo.cell) and [empty input](../examples/ciclo-vuoto.cell). The host can tune `cycleMs` (default 1 ms). The scheduler backs off quiet cycles and waits for capacity under FIFO pressure.
 
 In [sospensione.cell](../examples/sospensione.cell), `SLEEP KERNEL[2]` interrupts the current invocation immediately, including a pending `DELAY` or `WAIT`. Completed Dream writes and emitted stimuli survive. A wake starts at the first instruction with fresh registers and a fresh cursor. Internal bookkeeping such as recording a state transition must preserve these observable effects.
 
@@ -76,7 +78,39 @@ In the [RNA example](../examples/rna.cell), the recipient decides whether to ins
 
 Each structured FIFO entry contains compact UTF-8 JSON, optionally compressed with DEFLATE if the payload is at least 32 bytes and compression saves space. The Machine seals it with AES-256-GCM using an ephemeral key local to this execution. The format adds 29 bytes including the encoding flag, nonce and authentication tag. Small messages can grow. A dequeue authenticates the entry before decoding it. Scalar values use the existing fast path. Debuggers, Dream, SIGNAL and the receiving process can access decoded data.
 
-Upgrade both bridge endpoints together. TCP and mTLS use CEL1 for small messages and accept legacy CEL1 frames up to 8 MiB. JSON messages over 256 KiB use contiguous CEL2 fragments compressed independently. Each carries the transfer ID, total byte length and byte offset. The receiver validates order and size before exposing one complete message. An interrupted transfer is discarded without automatic retry. Allow memory for the entire decoded envelope (up to 64 MiB). Each structured FIFO entry is limited to 32 MiB. The HTTP API and local worker channels are separate. Ordinary stream responses omit the replica's Dream and port snapshots. Debug sessions can include them.
+Upgrade both bridge endpoints together. TCP and mTLS use CEL1 for small messages and accept legacy CEL1 frames up to 8 MiB. JSON messages over 256 KiB use contiguous CEL2 fragments compressed independently. Each carries the transfer ID, total byte length and byte offset. The receiver validates order and size before exposing one complete message. A resumed session retries the entire unacknowledged envelope after discarding partial fragments. Allow memory for the entire decoded envelope (up to 64 MiB). Each structured FIFO entry is limited to 32 MiB. The HTTP API and local worker channels are separate. Ordinary stream responses omit the replica's Dream and port snapshots. Debug sessions can include them.
+
+The destination schedules the replica's own Kernel cycles. After a delivery returns, the bridge routes further outputs by replica address and peer session. Activity notifications keep the program alive until the replica is idle. Stopping a program cancels pending waits and releases its replicas. Closing a Studio tab or losing the socket leaves the replicas running.
+
+### Bridge recovery
+
+The Machine owns the bridge queues. After accepting a complete envelope into its receive FIFO, it acknowledges that channel's sequence number. The sender retains a serialized copy until acknowledgement. Replaying a number repeats the acknowledgement without a second enqueue. Two identical values with different sequence numbers are distinct stimuli. The first implementation sends one outstanding envelope per connection to preserve ordering across outputs and lifecycle events. Under pressure the Machine can pause autonomous producers between cycles. Debug frames can be dropped.
+
+For registered peers the retry delay grows from 100 ms to 5 seconds. Embedders can pass a socket factory as the third argument to `Bridge.connectStream`. Both ends must retain the session and sequence counters. mTLS requires the same peer certificate. See the [recovery tests](../tests/reconnect.test.mjs).
+
+### Controlled shutdown and recovery
+
+Set `CELL_PEER_STATE` to enable periodic snapshots of hosted replicas, queues and session cursors. `CELL_CHECKPOINT_MS` defaults to 5000. Restart with the same Machine ID and credentials. The origin must keep its session. A crash can lose changes after the last snapshot, including acknowledgements. External effects can repeat.
+
+Run `node src/cellc/cli.mjs serve examples/recovery/a.json` for a standalone persistent process. The optional `monitor.mjs` starts a local process group, prepares a common checkpoint and restarts the group from its last committed manifest. The optional `blockchain.mjs` stores signed encrypted snapshots and incremental blocks on independent nodes. Concurrent branches retain independent Dreams. A per-cell Fitness comparison selects the active copy after reconnection. See the [recovery guide](recovery.md) for examples and failure boundaries.
+
+For a local program, use `node src/cellc/cli.mjs save examples/criogenesi.cell --state state.bin --after 150` followed by `node src/cellc/cli.mjs resume state.bin`. The two outputs are 1 and 42. A `.json` suffix selects readable JSON. Other suffixes select a versioned header followed by raw DEFLATE. Both formats contain executable code and decoded queue contents. Limit file access, use encrypted storage and load trusted files only.
+
+The execution returned by `prepareExecution` exposes the following operations.
+
+- `await execution.freeze()` stops the local execution and returns its image. Pass a cell, name or list to restrict the operation. Tissues include nested members.
+- `execution.snapshot(selection)` refreshes the image after further arrivals on retained links. `execution.thaw(selection)` resumes in place.
+- `await execution.freeze(selection, {detach:true})` cuts external links for transfer. Both endpoints discard the old queues. Save needed data in Dream before detaching. Internal links retain their queues.
+- `writeState(file, image)` and `readState(file)` come from `src/cellc/checkpoint.mjs`. `restoreExecution(readState(file), options)` creates a frozen execution. Call `thaw(selection, addressMap)` to resume. The optional map translates saved addresses into local ones. For unresolved addresses, call `reconnect(selection, addressMap)` once the targets exist. Use a whole execution or a detached group for portable images.
+
+`AGE` counts elapsed lifetime including sleep and waits. Freezing pauses it and preserves the remaining delay, registers and FOR cursor. TIME reads the destination clock. Physical devices and effects already delivered outside the Machine cannot be rewound.
+
+Try [the remote counter](../examples/cicli-remoti.cell) and [two concurrent Kernels](../examples/kernel-remoti.cell) with the local worker named M2. The expected video outputs are 1, 2, 3, 4 and 10, 1, 2, 3 respectively.
+
+```sh
+node src/cellc/cli.mjs run examples/cicli-remoti.cell --peer M2 --out build/cicli-remoti
+node src/cellc/cli.mjs run examples/kernel-remoti.cell --peer M2 --out build/kernel-remoti
+```
 
 For incremental delivery, [blocchi.cell](../examples/blocchi.cell) sends two independent selections with `OUTPUT = FOR`. The receiver combines them by key with `MERGE` and emits 10 and 40 once all four fields are present.
 
@@ -125,3 +159,7 @@ The [source](../examples/fattoriale.cell) can already carry initial Dream associ
 | How does a stimulus reach a Kernel? | [Execution](../src/cellc/run.mjs) and [Kernel steps](../src/cellc/kernel.mjs) |
 | What does Studio see? | [Machine server](../src/cellc/server.mjs) and [Studio](../src/editor/editor.mjs) |
 | Which behaviors can I reproduce? | [Machine tests](../tests/machine.test.mjs) and [end-to-end examples](../tests/standalone.test.mjs) |
+
+### Multi-host recovery
+
+Run a management service on each host with `fleet.mjs`. Register the endpoints in `CELL_STUDIO_MONITORS` on the Studio server. A trusted coordinator can pin a generation across groups and retry a partially completed restore. Group activation is progressive. See the [deployment guide](monitor.md) for identity provisioning, transport, optional presence relay, and failure cases.

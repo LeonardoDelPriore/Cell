@@ -1,0 +1,6 @@
+{
+  "id":"C",
+  "state":"build/other/c.bin",
+  "interval":2000,
+  "chain":{"key":"build/recovery.key","nodes":["http://127.0.0.1:5291"]}
+}

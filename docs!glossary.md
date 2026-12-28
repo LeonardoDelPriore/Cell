@@ -1,5 +1,7 @@
 # CELL Glossary
 
+Historical context. For Cell 0.3.0 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
+
 This glossary records historical terminology and design discussions. For current terms and behavior, see the [runtime guide](docs/runtime.md) and [language reference](docs!syntax.md).
 
 - **Cell:** on the papers, the unit of the language. It holds executable code, communicates by explicit channels, and is run by the CVM or by CELL'S MACHINE. The printed manual says it is not an entity with its own intelligence. The handwritten notes add a kernel, a stream, dream, and clone. In CELL-0.2 the same word also covers DNA, memory, and adaptation; that wider sense is a proposal, recorded in `docs!vision.md` under "Working definition".

@@ -1,0 +1,31 @@
+{
+  "id": "Sud",
+  "identity": "build/fleet/sud.identity",
+  "state": "build/fleet/sud.state",
+  "port": 5392,
+  "url": "http://127.0.0.1:5392",
+  "heartbeat": 2000,
+  "group": "examples/fleet/group-sud.json",
+  "recover": [
+    {
+      "from": "Nord",
+      "config": "examples/fleet/replacement.json",
+      "priority": 5
+    }
+  ],
+  "peers": [
+    {
+      "id": "Nord",
+      "key": "build/fleet/nord.identity.pub",
+      "url": "http://127.0.0.1:5391"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "Archivio",
+      "dir": "build/fleet/ledger",
+      "key": "build/fleet/chain.key.pub",
+      "port": 5295
+    }
+  ]
+}

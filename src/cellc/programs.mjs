@@ -24,16 +24,19 @@ export class MachineRegistry {
     if (peer.pending) return peer.pending;
     peer.pending = (async () => {
       try {
-        if (!this.bridge.has(peer.id)) {
+        if (!this.bridge.peers.has(peer.id)) {
           if (peer.host) {
             const socket = await connectPeer(peer);
-            this.bridge.connectStream(peer.id, socket);
+            this.bridge.connectStream(peer.id, socket,()=>connectPeer(peer));
           } else this.bridge.spawn(peer.id);
         }
+        if (!this.bridge.has(peer.id))
+          return {machine:peer.id, online:false, error:"Riconnessione in corso"};
         const info = await this.bridge.describe(peer.id);
         return {...info, online:true, transport:this.bridge.peers.get(peer.id)?.transport ?? "Worker"};
       } catch (error) {
-        this.bridge.peers.get(peer.id)?.close?.();
+        if (!peer.host || error.message === "Identità Cell Machine inattesa")
+          this.bridge.peers.get(peer.id)?.close?.();
         return {machine:peer.id, online:false, error:error.message};
       }
     })();
@@ -43,7 +46,8 @@ export class MachineRegistry {
   async inventory() {
     const {id, version, states} = this.local;
     return {
-      machines: [{ machine:id, version, states, online:true, transport:"Server" },
+      machines: [{ machine:id, version, states, online:true, transport:"Server",
+          monitor:process.env.CELL_MONITOR_ID || null,monitorUrl:process.env.CELL_MONITOR_URL || null },
         ...await Promise.all([...this.peers.values()].map(peer => this.connect(peer)))],
       programs: [...this.programs].map(([id, program]) => ({id, name:program.name, started:program.started, keyboard:Boolean(program.keyboard)})),
     };
@@ -80,6 +84,7 @@ export class LiveProgram {
   publish(event) {
     if (event.state) this.cells.set(event.state.name, event.state);
     if (event.symbol) this.cells.set(event.symbol.name, event.symbol);
+    for (const cell of event.created ?? []) this.cells.set(cell.name,cell);
     if (event.kind === "growth") {
       for (const id of event.removed) this.links.delete(id);
       this.graph([], event.added);

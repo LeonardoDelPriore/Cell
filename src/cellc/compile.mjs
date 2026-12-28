@@ -1,5 +1,6 @@
 import { anomalous, withAnomalies, numericConstant, spelling, domains } from "./numbers.mjs";
 import { hasTable } from "../../library/tables.mjs";
+import { growthLayout, insertPlace, removePlace } from "./growth.mjs";
 import { CellError } from "./error.mjs";
 import { LABEL as LABEL_NAME } from "./names.mjs";
 import { bindings, indices, initialCell } from "./indices.mjs";
@@ -13,7 +14,8 @@ const NAMED_FORM = new RegExp("^\\((" + CELL_NAME + ")\\)$");
 const TISSUE_FORM = new RegExp("^\\[(" + LABEL_NAME + ")\\]$");
 const RETURN_LINK = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\.$");
 const CLONE_LINK = new RegExp("^" + NAMED_FORM.source.slice(1, -1) + "\\s*=>\\+\\s*\\[(" + LABEL_NAME + ")\\]$");
-const MUTATION_LINK = new RegExp("^\\[(" + LABEL_NAME + ")\\](?:\\s*=\\s*\\[(" + LABEL_NAME + ")\\])?\\s*=>([+-])\\s*\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\[(" + LABEL_NAME + ")\\]$");
+// Structural edits and explicit conversions have different operand types.
+const BUILD_LINK = /^(?:\[([\w+-]+)\]|\(([\w+-]+)\))(?:\s*=\s*\[([\w+-]+)\])?\s*(=->\(\)|=>[+-]\(\)(?:\s*=>\+\[\])?|=>[+-]\[\]|\(\)=>|\[\]=>)\s*\[([\w+-]+)\](?:\s*=\s*\[([\w+-]+)\])?$/;
 const DIRECT_LINK = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\[(" + LABEL_NAME + ")\\](\\s*=\\s*\\.)?$");
 const STANDARD_ENDPOINT_FILES = new Map([["KEYBOARD", "Keyboard"], ["VIDEO-TEXT", "VIDEO-TEXT"]]);
 const PROJECT_LIBRARIES = ["../../devices/", "../../library/"]
@@ -156,7 +158,7 @@ export function bindDreamLabels(lines, labels = new Map(), reserved = []) {
   for (const line of lines) {
     const key = /(?:^|:\s*)(?:(?:ADD|SUB|MUL|DIV|MOD|NEG|NOT|AND|OR|XOR|SHL|SHR|ROL|ROR|EQ|NE|GT|LT|GE|LE|REAL|IMAG|CONJ|ABS)\s+)?DREAM\[(\w+)\]\s*(?:\[|=(?!=)|,|$)/.exec(line)?.[1];
     const keys = [key];
-    if (/\b(?:DELETE|CLEAR|SWAP|MERGE|EXISTS|SIZE|CONCAT|LOOKUP)\b/.test(line)) {
+    if (/\b(?:WAIT|DELETE|CLEAR|SWAP|MERGE|EXISTS|SIZE|CONCAT|LOOKUP)\b/.test(line)) {
       for (const match of line.matchAll(/'[^']*'|\bDREAM\[(\w+)\]/g)) keys.push(match[1]);
     }
     for (const name of keys) {
@@ -866,7 +868,7 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
       const [, name, digits] = initial;
       if (seen.has(name)) throw new CellError("riga " + lineNo + ": cellula già dichiarata: " + name);
       seen.add(name);
-      cells.push({name, meta:[], opcode:["OUTPUT = " + digits], dream:null, fitness:null});
+      cells.push({name, meta:[], opcode:["OUTPUT = " + digits,"SLEEP"], dream:null, fitness:null});
       i++;
       skipBlanks();
       continue;
@@ -884,12 +886,41 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
     }
     // Resolve logical positions before connect() applies the ordinatore once.
     const edit = /^\[([\w+-]+)\]\s*(?:\\?\(([\w.,=()+-]+)\))?\s*=\s*(>\+|\+>|>-|->)\s*\(([\w+-]+)\)$/.exec(rawLine);
-    if (edit) {
-      const [, name, ordering, operator, member] = edit;
+    const nestedEdit = /^\[([\w+-]+)\]\s*(?:\\?\(([\w.,=()+-]+)\))?\s*=\s*(>\+|\+>|>-|->)\s*\[([\w+-]+)\]$/.exec(rawLine);
+    const selected=/=>-\(([\w+-]+)\)\s*\[/.exec(rawLine);
+    const conversion = BUILD_LINK.exec(selected ? rawLine.replace("=>-("+selected[1]+")","=>-()") : rawLine);
+    if (conversion) {
+      const [,label,member,filter,syntax,to,target] = conversion;
+      const from = label ?? member;
+      const transfer = syntax.endsWith("=>");
+      if (from===to || filter===to || filter===from || target===to || (transfer && (filter || target)))
+        throw new CellError("riga "+lineNo+": conversione non valida");
+      if (!seen.has(from)) requireCell(from,lineNo,member?"member":"tissue");
+      for (const name of [filter,target].filter(Boolean)) if (!seen.has(name)) requireCell(name,lineNo);
+      if (!seen.has(to)) {
+        if (transfer) requireCell(to,lineNo);
+        else {
+          const tissue={name:to,meta:[],opcode:["(1..n)"],dream:null,fitness:null};
+          register(tissue);
+          seen.add(to);
+          cells.push(tissue);
+        }
+      }
+      const destination=cells.find(c=>c.name===to);
+      if (!transfer && parseOpcode(destination.opcode[0] ?? "")?.op!=="ordering")
+        throw new CellError("riga "+lineNo+": la destinazione richiede una trama");
+      routes.push({from,to,filter,target,selected:selected?.[1],conversion:syntax.replace(/\s/g,"")});
+      i++;
+      skipBlanks();
+      continue;
+    }
+    const removeDefault=/^\[([\w+-]+)\]\s*=(>-|->)\(\)$/.exec(rawLine);
+    if (edit || nestedEdit || removeDefault) {
+      const [, name, ordering, operator, member] = edit ?? nestedEdit ?? [null,removeDefault[1],null,removeDefault[2]];
       let tissue = cells.find(c => c.name === name);
       if (!tissue) {
-        if (!parseOpcode("(" + (ordering ?? "n") + ")")) throw new CellError("Ordinatore non valido");
-        tissue = { name, meta: [], opcode: ["(" + (ordering ?? "n") + ")"], dream: null, fitness: null };
+        if (!parseOpcode("(" + (ordering ?? "1..n") + ")")) throw new CellError("Ordinatore non valido");
+        tissue = { name, meta: [], opcode: ["(" + (ordering ?? "1..n") + ")"], dream: null, fitness: null };
         cells.push(tissue);
         seen.add(name);
         register(tissue);
@@ -898,8 +929,28 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
         throw new CellError("Ordinatore incompatibile per " + name);
       }
       const ref = "=(" + member + ")";
-      const ensureMember = () => { if (!seen.has(member)) requireCell(member, lineNo, "member"); };
-      editMember(tissue, ordering, operator, ref, ensureMember, sequenceLayouts);
+      const ensureMember = () => {
+        if (name===member) throw new CellError("riga "+lineNo+": appartenenza circolare");
+        if (!seen.has(member)) requireCell(member,lineNo,nestedEdit?"tissue":"member");
+      };
+      if (tissue.growth) {
+        if (ordering && ordering!==tissue.opcode[0].slice(1,-1))
+          throw new CellError("Ordinatore incompatibile per "+name);
+        const pos=tissue.opcode.indexOf(ref,1)-1;
+        if (operator.includes("-")) {
+          const index=removePlace(tissue.growth,member ? pos : undefined,operator==="->");
+          if (index>=0) tissue.opcode.splice(index+1,1);
+        } else if (pos<0) {
+          ensureMember();
+          const index=insertPlace(tissue.growth,operator==="+>");
+          tissue.opcode.splice(index+1,0,ref);
+        }
+      } else if (removeDefault) {
+        if (!["(1..n)","(n)"].includes(tissue.opcode[0]))
+          throw new CellError("riga "+lineNo+": punto di crescita assente");
+        if (tissue.opcode.length>1) tissue.opcode.splice(operator==="->"?1:-1,1);
+      } else if (!nestedEdit || operator.includes("-") || !tissue.opcode.includes(ref))
+        editMember(tissue, ordering, operator, ref, ensureMember, sequenceLayouts);
       tissue.meta = [...new Set(tissue.opcode.slice(1).map(item => "input " + item.slice(2, -1)))];
       i++;
       skipBlanks();
@@ -947,7 +998,9 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
       skipBlanks();
       continue;
     }
-    const chain = parseChainLabel(rawLine, lineNo, seen, requireCell);
+    // A bare passage [A] = [B] remains distinct from a list of members.
+    const composition=rawLine.replace(/^(\[[\w+-]+\])(?=\s*=\s*(?:\([\w+-]+\)|\[[\w+-]+\]\s*,))/, "$1(1..n)");
+    const chain = parseChainLabel(composition, lineNo, seen, requireCell);
     if (chain) {
       for (const [, value] of rawLine.matchAll(/\((-?\d+)\)/g)) {
         const leaf = leafCell("number", value);
@@ -958,6 +1011,7 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
       }
       if (seen.has(chain.name)) throw new CellError(`riga ${lineNo}: cellula già dichiarata: ${chain.name}`);
       seen.add(chain.name);
+      if (chain.opcode[0].includes("+")) chain.growth=growthLayout(chain.opcode[0].slice(1,-1),chain.opcode.length-1);
       register(chain);
       cells.push(chain);
       i += 1;
@@ -987,14 +1041,10 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
       skipBlanks();
       continue;
     }
-    const mutation = MUTATION_LINK.exec(rawLine);
-    const direct = mutation ? null : DIRECT_LINK.exec(rawLine);
-    if (mutation || direct) {
-      const [, from, filter, operation, to, target] = mutation ?? [null, direct[1], null, null, direct[2], null];
-      for (const name of [from, filter, to, target].filter(Boolean)) {
-        if (!seen.has(name)) requireCell(name, lineNo);
-        if (!seen.has(name)) throw new CellError("riga " + lineNo + ": etichetta non dichiarata: " + name);
-      }
+    const direct = DIRECT_LINK.exec(rawLine);
+    if (direct) {
+      const [,from,to] = direct;
+      for (const name of [from,to]) if (!seen.has(name)) requireCell(name,lineNo);
       const repeat = Boolean(direct?.[3]);
       const deviceOf = (name) => {
         const cell = cells.find((record) => record.name === name);
@@ -1002,31 +1052,22 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
           ? cells.find((member) => member.name === parseOpcode(cell.opcode[1])?.name) : cell;
         return endpoint?.meta.find((line) => line.startsWith("device "))?.slice(7);
       };
-      if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to)) || (target && !INPUT_DEVICES.has(deviceOf(from)))) {
+      if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to))) {
         throw new CellError("riga " + lineNo + ": sorgente o destinazione del collegamento non valida");
       }
       const onBoundary = name => cells.some(cell => cell.name === name && cell.tissueIndex != null);
-      if (!target && !deviceOf(from) && !deviceOf(to) && onBoundary(from) && onBoundary(to)) {
+      if (!deviceOf(from) && !deviceOf(to) && onBoundary(from) && onBoundary(to)) {
         routes.push({sequence:true, from, to});
         if (repeat) routes.push({feedback:true, from:to, to:from});
         i++;
         skipBlanks();
         continue;
       }
-      if (target) {
-        const tissue = cells.find((cell) => cell.name === to);
-        if (!symbolSequence(tissue.opcode) || to === target || INPUT_DEVICES.has(deviceOf(target))) {
-          throw new CellError("riga " + lineNo + ": =>" + operation + " richiede un tessuto di simboli (1..n) e una destinazione di uscita");
-        }
-      }
-      if (filter && (filter === from || filter === to || deviceOf(filter))) {
-        throw new CellError("riga " + lineNo + ": il filtro deve essere una cellula di elaborazione");
-      }
-      const existing = routes.find((route) => !route.feedback && !route.sequence && route.from === from && route.to === to && route.target === (target ?? undefined) && route.operation === (operation ?? undefined) && route.filter === (filter ?? undefined));
+      const existing = routes.find(route=>!route.conversion && !route.feedback && !route.sequence && route.from===from && route.to===to);
       if (existing) {
         if (repeat) existing.repeat = true;
       } else {
-        routes.push(target ? { from, to, target, operation, filter } : repeat ? { from, to, repeat } : { from, to });
+        routes.push(repeat ? { from, to, repeat } : { from, to });
       }
       i += 1;
       skipBlanks();
@@ -1207,6 +1248,15 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
       }
     } else stems.set(key, cell);
   }
+  for (const route of routes) {
+    if (route.conversion!=="=->()") continue;
+    const tissue=cells.find(c=>c.name===route.to);
+    if (tissue.growth) continue;
+    const order={"(1..n)":"+..k","(n)":"+"}[tissue.opcode[0]];
+    if (!order) throw new CellError("Punto di crescita assente: "+route.to);
+    tissue.growth=growthLayout(order,0);
+    for (let i=1;i<tissue.opcode.length;i++) insertPlace(tissue.growth);
+  }
   if (routes.length) cells.routes = routes;
   if (templates.size) cells.templates = templates;
   return cells;
@@ -1258,6 +1308,7 @@ export function filesFor(cell) {
   const stem = cell.buildName ?? cell.name;
   const meta = cell.tissueIndex != null ? ["index " + cell.tissueIndex, ...cell.meta]
     : cell.cellIndex != null ? ["cell-index " + cell.cellIndex, ...cell.meta] : cell.meta;
+  if (cell.growth) meta.push("growth "+JSON.stringify(cell.growth));
   const cellText = meta.length ? `${meta.join("\n")}\n` : "";
   const cexText = cell.opcode.length ? `${cell.opcode.join("\n")}\n` : "";
   const dreamText = cell.dream

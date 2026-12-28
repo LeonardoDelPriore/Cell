@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { runProgram } from "../src/cellc/run.mjs";
 
+import { MACHINE_VERSION } from "../src/cellc/version.mjs";
+
 const root = path.resolve(import.meta.dirname, "..");
 const guides = ["README.md", "README.it.md"];
 const read = file => readFileSync(path.join(root, file), "utf8").replaceAll("\r", "");
@@ -24,8 +26,8 @@ test("the English and Italian introductions run the same Hello program", async t
 });
 
 test("local links in the public guides resolve with exact spelling", () => {
-  for (const file of [...guides, "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
-    const markdown = read(file).replace(/```[\s\S]*?```/g, "");
+  for (const file of [...guides, "CHANGELOG.md", "docs/guida.md", "docs/kernel.md", "docs/monitor.md", "docs/recovery.md", "public-monitor/README.md", "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
+    const markdown = read(file).replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
     for (const [, href] of markdown.matchAll(/(?:\]\(|src=")([^)"\s]+)/g)) {
       if (/^(https?:|#)/.test(href)) continue;
       let dir = path.dirname(path.join(root, file));
@@ -37,3 +39,31 @@ test("local links in the public guides resolve with exact spelling", () => {
     }
   }
 });
+
+test("source release metadata agrees with the Machine", () => {
+  assert.equal(MACHINE_VERSION, "0.3.0");
+  assert.ok(read("CITATION.cff").split("\n").includes('version: "' + MACHINE_VERSION + '"'));
+  for (const file of [...guides, "CHANGELOG.md", "docs!syntax.md", "docs/kernel.md", "docs/guida.md"]) {
+    assert.ok(read(file).includes(MACHINE_VERSION), file);
+  }
+});
+
+for (const [file, expected] of [
+  ["docs/kernel.md", [["0", "256"]]],
+  ["docs/guida.md", [["17", "42"], ["42"]]],
+]) {
+  test(file + " programs emit the documented video frames", async t => {
+    const programs = [...read(file).matchAll(/\x60{3}cell\n([\s\S]*?)\n\x60{3}/g)];
+    assert.equal(programs.length, expected.length);
+    for (const [i, match] of programs.entries()) {
+      const dir = mkdtempSync(path.join(tmpdir(), "cell-guide-"));
+      t.after(() => rmSync(dir, {recursive:true, force:true}));
+      const frames = [];
+      await runProgram(match[1], dir, undefined, {
+        signal: AbortSignal.timeout(6000),
+        output(cell, channel, pixels) { frames.push([cell.device, pixels.text]); },
+      });
+      assert.deepEqual(frames, expected[i].map(value => ["VIDEO", value]), file + " #" + (i + 1));
+    }
+  });
+}

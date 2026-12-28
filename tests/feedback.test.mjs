@@ -6,12 +6,12 @@ import test from "node:test";
 import {runProgram} from "../src/cellc/run.mjs";
 
 const source = `
-[a]({Kernel: OUTPUT = 7;})
-[b]({Kernel: OUTPUT = INPUT;})
-[c]({Kernel: OUTPUT = INPUT;})
-[d]({Kernel: IF INPUT == 7 : OUTPUT = 8;})
-[e]({Kernel: OUTPUT = INPUT;})
-[f]({Kernel: OUTPUT = INPUT;})
+[a]({Kernel: OUTPUT = 7; SLEEP;})
+[b]({Kernel: OUTPUT = INPUT; SLEEP;})
+[c]({Kernel: OUTPUT = INPUT; SLEEP;})
+[d]({Kernel: IF INPUT == 7 : OUTPUT = 8; SLEEP;})
+[e]({Kernel: OUTPUT = INPUT; SLEEP;})
+[f]({Kernel: OUTPUT = INPUT; SLEEP;})
 [A](1..n) = [a], [b], [c]
 [B](1..n) = [d], [e], [f]`;
 
@@ -43,9 +43,9 @@ async function observe(t, code, limit = 30) {
 for (const [ordering, path] of [["2..3.", "bcbcb"], ["n..n-1.", "cbcbc"]]) {
   test(ordering + " torna al primo posto della sequenza locale", async t => {
     const {calls, returns} = await observe(t, `
-[a]({Kernel: OUTPUT = 1;})
-[b]({Kernel: OUTPUT = 2;})
-[c]({Kernel: OUTPUT = 3;})
+[a]({Kernel: OUTPUT = 1; SLEEP;})
+[b]({Kernel: OUTPUT = 2; SLEEP;})
+[c]({Kernel: OUTPUT = 3; SLEEP;})
 [RETE] (${ordering}) = (a),(b),(c)
 = [RETE]`, 5);
     assert.equal(calls.map(([name]) => name).join(""), path);
@@ -55,12 +55,12 @@ for (const [ordering, path] of [["2..3.", "bcbcb"], ["n..n-1.", "cbcbc"]]) {
 
 test("il punto in un ramo lascia proseguire solo le altre uscite", async t => {
   const {calls, returns, graph} = await observe(t, `
-[a]({Kernel: OUTPUT = 7;})
-[b]({Kernel: IF INPUT == 7 : OUTPUT = 8;})
-[c]({Kernel: OUTPUT = INPUT;})
-[d]({Kernel: OUTPUT = 9;})
-[e]({Kernel: OUTPUT = INPUT;})
-[f]({Kernel: OUTPUT = INPUT;})
+[a]({Kernel: OUTPUT = 7; SLEEP;})
+[b]({Kernel: IF INPUT == 7 : OUTPUT = 8; SLEEP;})
+[c]({Kernel: OUTPUT = INPUT; SLEEP;})
+[d]({Kernel: OUTPUT = 9; SLEEP;})
+[e]({Kernel: OUTPUT = INPUT; SLEEP;})
+[f]({Kernel: OUTPUT = INPUT; SLEEP;})
 [RETE](1..(2..3.,4..5)..6) = (a),(b),(c),(d),(e),(f)
 = [RETE]`);
   assert.deepEqual(returns, [["c","b","8"]]);
@@ -123,7 +123,7 @@ test("il primo elemento di B può essere una trama con più ingressi", async t =
 });
 
 test("il punto di una catena di tre trame torna alla prima della riga", async t => {
-  const {calls, returns} = await observe(t, source + "\n[g]({Kernel: OUTPUT = INPUT;})\n[C](1..n) = [g]\n[A] = [B] = [C] = .", 8);
+  const {calls, returns} = await observe(t, source + "\n[g]({Kernel: OUTPUT = INPUT; SLEEP;})\n[C](1..n) = [g]\n[A] = [B] = [C] = .", 8);
   assert.deepEqual(returns, [["g","a","8"]]);
   assert.equal(calls.map(([name]) => name).join(""), "abcdefga");
 });

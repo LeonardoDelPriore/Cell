@@ -1,5 +1,7 @@
 # CELL — Vision and origin
 
+Historical context. For Cell 0.3.0 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
+
 ## Origin
 
 CELL began as a programming-language idea in the early 2000s, during the author's first year studying computer science. The initial inspiration included Java and the idea of executing work across multiple machines in a peer-to-peer model.

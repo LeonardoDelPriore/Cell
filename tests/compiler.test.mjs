@@ -46,7 +46,7 @@ test("il contatore scrive il conto nel dream e la tabella tiene tempo e frequenz
 });
 
 test("lo stesso stimolo, ripetuto, fissa il legame e non riesegue il kernel", async () => {
-  const source = "[c]( {Kernel: SCRIVI DREAM 7; WRITE;} )\n= [c]\n";
+  const source = "[c]( {Kernel: SCRIVI DREAM 7; WRITE; SLEEP;} )\n= [c]\n";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cache-"));
   let kernels = 0;
   const run = () => runProgram(source, dir, async (cell) => {
@@ -260,7 +260,7 @@ test("brilla crea le note e poi la catena ordinata", () => {
   assert.equal(filesFor(cells.find((cell) => cell.name === "La"))["La.CEX"], "READ INPUT nota\nOUTPUT = 440\nDELAY 450\nSLEEP\n");
   assert.equal(filesFor(cells.find((cell) => cell.name === "Si"))["Si.CEX"], "READ INPUT nota\nOUTPUT = 493.88\nDELAY 450\nSLEEP\n");
   assert.equal(filesFor(cells.find((cell) => cell.name === "Pausa"))["Pausa.CEX"], "READ INPUT nota\nOUTPUT = OFF\nDELAY 450\nSLEEP\n");
-  assert.deepEqual(cells.find((cell) => cell.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT"]);
+  assert.deepEqual(cells.find((cell) => cell.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT", "SLEEP"]);
   assert.deepEqual(cells.find((cell) => cell.name === "BassoDo3").opcode, ["READ INPUT nota", "IF OUTPUT(Audio) == 329.63 : OUTPUT = 130.81", "SLEEP"]);
   assert.equal(cells.some((cell) => cell.opcode.some((line) => line.startsWith("SEND "))), false);
   assert.throws(() => compileSource("[a]( {Kernel: SOUND;} )"), /richiede un dispositivo AUDIO/);
@@ -638,7 +638,7 @@ test("una libreria generica può definire una cellula e una trama come Audio", t
     if (first.includes("Secondo")) assert.deepEqual(records.find(c => c.name === "Secondo-1").opcode, ["OUTPUT = 42"]);
   }
   const audio = compileSource("[Audio]\n(Audio)");
-  assert.deepEqual(audio.find(c => c.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT"]);
+  assert.deepEqual(audio.find(c => c.name === "Audio-1").opcode, ["SOUND INPUT = OUTPUT", "SLEEP"]);
   const indexed = compileSource("Strumento = 101\nalias = 101\n[Strumento]\n= [alias]", {sourcePath});
   assert.equal(indexed.find(c => c.name === "Strumento").tissueIndex, "101");
   assert.deepEqual(indexed.entry, [["Strumento"]]);
@@ -774,9 +774,9 @@ test("ordinatore composto e Kernel concorrenti nella stessa cellula", async () =
   const events = [];
   try {
     const source = [
-      "[Uno]( {Kernel: OUTPUT = 1;} )",
-      "[Due]( {Kernel: OUTPUT = 2;} )",
-      "[Ricevi]( {Kernel: DELAY 1; OUTPUT = INPUT; SLEEP;}{Kernel: SCRIVI DREAM;} )",
+      "[Uno]( {Kernel: OUTPUT = 1; SLEEP;} )",
+      "[Due]( {Kernel: OUTPUT = 2; SLEEP;} )",
+      "[Ricevi]( {Kernel: DELAY 1; OUTPUT = INPUT; SLEEP;}{Kernel: SCRIVI DREAM; SLEEP;} )",
       "[Raccolta](n-1=n) = [Uno][Due][Ricevi] =",
     ].join("\n");
     const result = await runProgram(source, dir, undefined, {
@@ -805,7 +805,7 @@ test("i gruppi di posti attraversano n anche se un posto compare sui due lati", 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-groups-"));
   const events = [];
   const source = [
-    ...Array.from("ABCDEFG", (name, index) => "[" + name + "]( {Kernel: OUTPUT = " + (index + 1) + ";} )"),
+    ...Array.from("ABCDEFG", (name, index) => "[" + name + "]( {Kernel: OUTPUT = " + (index + 1) + "; SLEEP;} )"),
     "[Trama](1,4,6=n=3,4,2) = [A][B][C][D][E][F][G] =",
   ].join("\n");
   try {
@@ -824,12 +824,12 @@ test("una trama sequenziale attraversa i connettori delle trame annidate", async
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cell-nested-"));
   const events = [];
   try {
-    fs.writeFileSync(path.join(dir, "Bacio.cell"), "[Bacio]( {Kernel: OUTPUT = 3;} )");
+    fs.writeFileSync(path.join(dir, "Bacio.cell"), "[Bacio]( {Kernel: OUTPUT = 3; SLEEP;} )");
     const program = [
-      "[A]( {Kernel: OUTPUT = 1;} )",
-      "[B]( {Kernel: OUTPUT = 2;} )",
-      "[C]( {Kernel: OUTPUT = INPUT;} )",
-      "[Fuori]( {Kernel: OUTPUT = 7;} )",
+      "[A]( {Kernel: OUTPUT = 1; SLEEP;} )",
+      "[B]( {Kernel: OUTPUT = 2; SLEEP;} )",
+      "[C]( {Kernel: OUTPUT = INPUT; SLEEP;} )",
+      "[Fuori]( {Kernel: OUTPUT = 7; SLEEP;} )",
       "[Uomo](1..n) = [A][B] =",
       "[Donna](1..n) = [C] =",
       "[Indipendente](1..n) = [Fuori] =",

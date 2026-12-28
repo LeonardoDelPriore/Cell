@@ -2,6 +2,8 @@
 
 # Cell · Cellular Evolutionary Language
 
+**0.3.0** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
+
 **English** · [Italiano](README.it.md) · [Language reference](docs!syntax.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 
 Cell is an experimental programming language for building networks of small, stateful programs called **cells**. Connect cells into **tissues**, send a stimulus and watch it travel through the network in **Cell Studio**.
@@ -22,9 +24,9 @@ The question behind Cell is practical. When a cell has already solved a problem,
 
 The [interactive version](examples/hello-cell.cell) adds two keyboard filters. Typing appends a symbol. Backspace detaches the last position.
 
-## Run the Cell 0.3 development branch
+## Run Cell 0.3.0
 
-Clone the repository or download its source from GitHub. The [minimum Kernel instruction set](docs!syntax.md#kernel-03) is under test. Run `node scripts/start.mjs` from the repository root and open [Cell Studio](http://127.0.0.1:4174/). Run `kernel-base.cell` and check for 42, 0, 256, 3 and 1 in order. Ctrl+C stops both services.
+Clone the repository or download its source from GitHub. The [Kernel instruction set](docs!syntax.md#kernel-03) is available in this experimental source release. Run `node scripts/start.mjs` from the repository root and open [Cell Studio](http://127.0.0.1:4174/). Run `kernel-base.cell` and check for 42, 0, 256, 3 and 1 in order. Ctrl+C stops both services.
 
 Use Node.js 20.20.1 or a compatible newer version. Run the commands from the repository root. The compiler, runtime, editor and test suite use Node's built-in modules.
 
@@ -84,7 +86,7 @@ The [runtime guide](docs/runtime.md) explains the biological analogy, prediction
 | --- | --- |
 | Compiler, CLI, Studio debugger, device modules and interactive examples | A compiler written in Cell |
 | Exact recall, experimental numeric prediction and learning in nested numeric sequences | Autonomous execution of entire tissues from their Dream |
-| Cloning, lifecycle transitions and communication between Machines | Evolution of Kernel code, persistent distributed Genomes and reconstruction of an organism |
+| Cloning, lifecycle transitions, communication between Machines and [checkpoint recovery](docs/recovery.md) | Autonomous evolution of Kernel code and reconstruction of evolved source from runtime state |
 
 ## Explore the repository
 
@@ -106,3 +108,11 @@ For research or teaching, use the [citation metadata](CITATION.cff) and record t
 Run `node --test` from the repository root. Read the [contribution guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [security guidance](SECURITY.md) before sharing a report or proposal.
 
 Leonardo Del Priore founded Cell. Uma Innovation develops and funds the project. The [CELL Use License 1.0](LICENSE) permits use, execution and study. It restricts redistribution and forks. The Italian text governs. [GitHub’s terms for public repositories](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users) separately allow forks within the service. Only the project line published by Leonardo Del Priore or Uma Innovation is official.
+
+## Recovery
+
+Run `node src/cellc/cli.mjs serve examples/recovery/a.json` for a persistent Machine. See [recovery examples](docs/recovery.md) for the optional local process monitor and distributed blockchain nodes.
+
+## Distributed monitors
+
+Use the [Cell Monitor guide](docs/monitor.md) and [two-host examples](examples/fleet/) to configure one-way trust, resource limits, coordinated recovery and automatic failover from Cell Studio. The [optional public directory](public-monitor/README.md) relays signed presence messages.

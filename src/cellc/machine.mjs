@@ -1,3 +1,4 @@
+import { genomeOf } from "./genome.mjs";
 import { MACHINE_VERSION } from "./version.mjs";
 import { ticks, timeAt } from "./time.mjs";
 import { lookup, mergeTrees, replaceBranch, sizeOf } from "./structure.mjs";
@@ -31,6 +32,10 @@ function memoryKey(key,read) {
     return key;
   const value = read(key);
   return value == null ? "NULL" : String(spelling(value));
+}
+
+function waitOperands(guard) {
+  return guard.terms ? guard.terms.flatMap(waitOperands) : [guard.left,guard.right];
 }
 
 export class Machine {
@@ -96,12 +101,19 @@ export class Machine {
     });
   }
 
-  constructor(cells, { id = "local", version = MACHINE_VERSION, states = STATES, trace, bridge, chooseDestination, policy,
-    now = Date.now, waitAlarmMs = Number(process.env.CELL_WAIT_ALARM_MS ?? 30000),
+  constructor(cells, { id = "local", version = MACHINE_VERSION, states = STATES, trace, bridge, chooseDestination, policy, idleApoptosisMs=60000, cycleMs=1,
+    now = Date.now, clock = () => performance.now(), waitAlarmMs = Number(process.env.CELL_WAIT_ALARM_MS ?? 30000),
     fifoLimitBytes = Number(process.env.CELL_FIFO_LIMIT_BYTES ?? 65536), tolerance = Number(process.env.CELL_DREAM_TOLERANCE ?? 0) } = {}) {
     if (!Number.isSafeInteger(fifoLimitBytes) || fifoLimitBytes <= 0) throw new CellError("Soglia FIFO non valida");
     if (!Number.isSafeInteger(waitAlarmMs) || waitAlarmMs < 0 || waitAlarmMs > 2147483647) throw new CellError("Soglia WAIT non valida");
+    if (!Number.isSafeInteger(idleApoptosisMs) || idleApoptosisMs<0 || idleApoptosisMs>2147483647)
+      throw new CellError("Intervallo di inattività non valido");
+    if (!Number.isSafeInteger(cycleMs) || cycleMs<0 || cycleMs>2147483647)
+      throw new CellError("Intervallo dei cicli non valido");
+    this.cycleMs=cycleMs;
+    this.idleApoptosisMs=idleApoptosisMs;
     this.now = now;
+    this.clock = clock;
     this.waitAlarmMs = waitAlarmMs;
     this.fifoLimitBytes = fifoLimitBytes;
     this.pressure = new WeakMap();
@@ -144,7 +156,8 @@ export class Machine {
     group.push(cell);
     cell.runtime = {
       address, origin, machine: this.id, version: this.version,
-      previous: null, state: "BIRTH", next: null, pending: [], retired: false,
+      ageMs:0, since:this.clock(), frozen:false, arrivals:[],
+      previous: null, state: "BIRTH", next: null, pending: [], disabled: [], retired: false,
       input: [], output: [], portSlots:{input:new Map(),output:new Map()},
       kernels: (cell.kernels ?? []).map(kernelRuntime),
       cycles: [], busy: 0, deliveries:0, weight: 1, credit: 0, elapsed: 0,
@@ -158,8 +171,9 @@ export class Machine {
   }
 
   select(cell) {
+    if (cell.runtime.frozen) return cell;
     const members = this.groups.get(cell.runtime.origin);
-    const candidates = members.filter(c => !c.runtime.retired && c.runtime.weight > 0 && !c.runtime.preparing);
+    const candidates = members.filter(c => c.runtime.placement===cell.runtime.placement && !c.runtime.retired && !c.runtime.frozen && c.runtime.weight > 0 && !c.runtime.preparing);
     const available = candidates.filter(c => c.runtime.machine === this.id || this.bridge?.has(c.runtime.machine));
     const ready = available.length ? available : candidates;
     if (!ready.length) return null;
@@ -246,7 +260,9 @@ export class Machine {
     if (this.matches(cell, guard, read)) return null;
     return new Promise((resolve, reject) => {
       const sets = new Set();
+      let timer;
       const clear = () => {
+        clearInterval(timer);
         signal.removeEventListener("abort", cancel);
         for (const set of sets) set.delete(check);
       };
@@ -260,7 +276,8 @@ export class Machine {
         } catch (error) { clear(); reject(error); }
         finally { reading = false; }
       };
-      for (const expr of [guard.left, guard.right].flatMap(arg => {
+      const operands=waitOperands(guard);
+      for (const expr of operands.flatMap(arg => {
         const cast = /^([A-Z0-9]+)\((.*)\)$/.exec(arg);
         return cast && (domains.includes(cast[1]) || cast[1] === "DOMAIN" || ["ANOMALY","SIZE","EXISTS"].includes(cast[1])) ? cast[2].split(/,\s*/) : [arg];
       })) {
@@ -283,13 +300,41 @@ export class Machine {
         map.get(key).add(check);
         sets.add(map.get(key));
       }
+      if (operands.some(arg=>/\b(?:AGE|TIME)\b/.test(arg))) timer = setInterval(check,10);
       signal.addEventListener("abort", cancel, {once:true});
     });
   }
 
   // Reads and writes are synchronous critical sections. No await between
   // removing an entry and updating its shared SIGNAL cache.
+  age(cell,now=this.clock()) {
+    const r = cell.runtime;
+    return r.ageMs + (r.frozen ? 0 : Math.max(0,now-r.since));
+  }
+
+  fifoData(channel) {
+    return channel.fifo.map(packet=>this.#packets.open(packet));
+  }
+
+  resetPort(cell,side,index) {
+    const r = cell.runtime;
+    const old = r[side][index];
+    if (!old) return;
+    this.pressure.delete(old);
+    this.#retiring.delete(old);
+    for (const resume of old.drains ?? []) resume();
+    old.fifo = [];
+    old.bytes = 0;
+    old.last = null;
+    old.pressure = false;
+    delete old.arrivals;
+    delete old.lastArrival;
+    if (side === "input") r.arrivals = r.arrivals.filter(event=>event.index!==index);
+    this.notify(old,"DEPTH");
+  }
+
   read(cell, text, read = arg => this.read(cell,arg), origin, pathOf = target => this.memoryTarget(target,read)) {
+    if (text === "AGE") return {type:"cell-number",domain:"DURATION",value:String(ticks(Math.floor(this.age(cell))))};
     if (text === "TIME" || text.startsWith("TIME[")) {
       const current = timeAt(ticks(this.now()));
       return text === "TIME" ? current : current[text.slice(5,-1)];
@@ -316,6 +361,8 @@ export class Machine {
       case "CELLID": return cell.cellIndex;
       case "PARENTID": return cell.parentId;
       case "RNA": return "RNA";
+      case "CELL": return genomeOf(cell,true);
+      case "CELLCODE":
       case "CELL_CODE": return "CELL_CODE";
       case "BACKSPACE": return "\b";
       case "VERSION": return r.version;
@@ -350,7 +397,9 @@ export class Machine {
     }
     if (text.startsWith("ADDRESS(")) {
       const { side, bond } = this.port(cell, text.slice(8, -1),read);
-      return (side === "input" ? bond?.from : bond?.to)?.runtime.address ?? null;
+      const peer=(side === "input" ? bond?.from : bond?.to)?.runtime;
+      if (r.state==="APOPTOSIS" || peer?.state==="APOPTOSIS") return null;
+      return peer?.address ?? null;
     }
     if (/^(INPUT|OUTPUT|SIGNAL)(?:$|[[(])/.test(text)) {
       const { channel } = this.port(cell, text,read);
@@ -429,6 +478,7 @@ export class Machine {
     }
     for (const input of pending.keys()) this.notify(cell,"DREAM[" + input + "]");
     this.notify(cell,"DREAM");
+    this.reviewIdle?.(cell);
   }
 
   changed(changes) {
@@ -440,28 +490,31 @@ export class Machine {
 
   // A self-driven Kernel can start before its first delivery. Leave consumers
   // and handlers with an unconditional final SLEEP parked until stimulated.
-  startsAutonomously(kernel) {
-    if (kernel.some(step => step.control === "SLEEP" && !step.target && !step.guard)) return false;
-    if (kernel.some(step => step.function === "READ INPUT" || step.function === "WAIT OUTPUT" ||
-      /\b(?:INPUT|SIGNAL)\b/.test(step.text ?? step.output ?? ""))) return false;
-    return kernel.some(step => step.function === "DELAY" || step.target?.startsWith("DREAM["));
+  cyclic(cell,k) {
+    // Pure memoized calculations have no observable work without a sample.
+    return !cell.memoizable && cell.cycleModes[k]==="cyclic";
   }
 
-  continuesAutonomously(kernel,changes) {
-    return this.changed(changes) || kernel.some(step=>step.function === "DELAY");
+  cycleDelay(slot,changes,emissions) {
+    // Back off quiet polls, but never treat an unchanged Dream as SLEEP.
+    slot.quiet=emissions.length || this.changed(changes) ? 0 : Math.min(5,(slot.quiet??0)+1);
+    return Math.max(this.cycleMs,slot.quiet ? 2**slot.quiet : 0);
   }
 
   matches(cell, guard, read = arg => this.read(cell,arg)) {
     if (!guard) return true;
+    if (guard.logic==="AND") return guard.terms.every(term=>this.matches(cell,term,read));
+    if (guard.logic==="OR") return guard.terms.some(term=>this.matches(cell,term,read));
     const left = read(guard.left);
     const right = read(guard.right);
     return compare(guard.operator,left,right) === true;
   }
 
-  rewire(cell, target, address, read) {
+  rewire(cell, target, address, read, peerKey) {
     const { owner, side, index, bond } = this.port(cell, target.slice(8, -1),read);
     const remote = address == null ? null : this.addresses.get(address);
     if (address != null && !remote) throw new CellError("Indirizzo sconosciuto");
+    if (owner.runtime.state==="APOPTOSIS" || remote?.runtime.state==="APOPTOSIS") return;
     const input = side === "input";
     const opposite = input ? "output" : "input";
     const old = input ? bond?.from : bond?.to;
@@ -492,20 +545,25 @@ export class Machine {
     if (input && !bond) link.continues = owner.entanglements.output[0] ?? null;
     if (remote) {
       const ports = remote.entanglements[opposite];
-      const free = ports.findIndex(p => p?.open === opposite);
+      const free = peerKey == null ? ports.findIndex(p => p?.open === opposite)
+        : this.slot(remote,opposite,peerKey);
+      if (peerKey != null) {
+        if (ports[free] && ports[free].open !== opposite) throw new CellError("Connettore già occupato");
+      }
       this.portAt(remote,opposite,free < 0 ? ports.length : free);
       if (free < 0) ports.push(link);
       else {
         const previous = ports[free];
-        if (!input) link.continues = previous.continues;
+        if (!input) link.continues = previous?.continues;
         ports[free] = link;
         for (const incoming of remote.entanglements.input) {
-          if (incoming.continues === previous) incoming.continues = link;
+          if (previous && incoming?.continues === previous) incoming.continues = link;
         }
       }
     }
     this.trace?.({ kind: "rewire", cell: owner, bond: link, stimulus: address });
     if (link.from && link.to) this.onConnected?.(link);
+    for (const endpoint of new Set([owner,old,remote])) if (endpoint) this.reviewIdle?.(endpoint);
   }
 
   transition(cell, next) {
@@ -518,10 +576,18 @@ export class Machine {
     return true;
   }
 
-  request(cell, step) {
-    if (!Object.hasOwn(this.states, step.transition)) return;
-    const pending = cell.runtime.pending;
-    if (!pending.some(p => p.transition === step.transition && p.destination === step.destination)) pending.push(step);
+  request(cell, step, automatic=false) {
+    const {transition,destination}=step;
+    const {pending,disabled}=cell.runtime;
+    if (!Object.hasOwn(this.states,transition)) return;
+    if (step.veto) {
+      if (!disabled.includes(transition)) disabled.push(transition);
+      return;
+    }
+    if (automatic && disabled.includes(transition)) return;
+    const existing=pending.find(p=>p.transition===transition && p.destination===destination);
+    if (!existing) pending.push({transition,destination,automatic});
+    else if (!automatic) existing.automatic=false;
   }
 
   assess(cell, stimulus, arrival) {
@@ -536,16 +602,27 @@ export class Machine {
     const threshold = Clone.find(line => line.startsWith("numeri grandi "))?.split(" ")[2];
     if (live.length === 1 && Clone.includes("stimoli veloci") && arrival - previous.arrival <= 1000 &&
         value >= Number(threshold) && previous.value >= Number(threshold)) {
-      this.request(cell, { transition: "CLONING" });
+      this.request(cell, { transition: "CLONING" },true);
     } else if (Clean.includes("stimoli in diminuzione") && value < previous.value &&
                (!Clean.includes("verifica tessuto") || live.length > 1)) {
-      this.request(cell, { transition: "APOPTOSIS" });
+      this.request(cell, { transition: "APOPTOSIS" },true);
     }
   }
 
-  async settle(cell, onClone, onFitness, observe) {
+  unused(cell) {
+    const r=cell.runtime;
+    return r.machine===this.id && !r.frozen && !r.retired && !r.preparing && !r.standby &&
+      !r.disabled.includes("APOPTOSIS") && !r.busy && !cell.device && !cell.ordinatore &&
+      ["RUNNING","SLEEP"].includes(r.state) && r.kernels.length>0 &&
+      r.kernels.every(k=>k.state==="SLEEP" && !k.queued && !k.scheduled && !k.cycle) &&
+      !r.arrivals.length && ![...r.input,...r.output].some(p=>p?.fifo.length || p?.tail) &&
+      !cell.entanglements.input.some(p=>p && !p.unused && (p.from || p.passed || p.producers?.length)) &&
+      !cell.entanglements.output.some(p=>p && !p.unused && (p.to || p.passages?.length));
+  }
+
+  async settle(cell, onClone, onFitness, observe, collect=false) {
     const r = cell.runtime;
-    if (r.settling || r.busy || r.retired || r.state === "SLEEP") return;
+    if (r.frozen || r.settling || r.busy || r.retired || r.state==="APOPTOSIS" || (collect ? !this.unused(cell) : r.state==="SLEEP")) return;
     r.settling = true;
     try {
       const enter = async state => {
@@ -553,16 +630,17 @@ export class Machine {
       };
       if (r.state === "BIRTH") await enter("RUNNING");
       const idle = () => !r.busy && !r.pending.length &&
-        r.kernels.every(k => k.state === "SLEEP") &&
+        r.kernels.every(k => k.state==="SLEEP" || (k.scheduled && !k.cycle && !k.queued)) &&
         !r.input.some(p => p?.fifo.length) && !r.output.some(p => p?.tail);
-      const automatic = this.policy
+      const automatic = collect ? {transition:"APOPTOSIS"} : this.policy
         ? this.policy({cell, elapsed:r.elapsed, weight:r.weight, replicas:this.groups.get(r.origin).length,
             fifoPressure:[...r.input,...r.output].some(p=>p?.pressure)})
         : idle() && r.kernels.length && r.kernels.every(k => k.suspended) && {transition:"SLEEP"};
-      if (automatic) this.request(cell, automatic);
+      if (automatic) this.request(cell, automatic,true);
       const visited = new Set();
       while (r.pending.length && !r.retired) {
         const step = r.pending.shift();
+        if (step.automatic && r.disabled.includes(step.transition)) continue;
         const deliveries = r.deliveries;
         const key = step.transition + "/" + (step.destination ?? "");
         if (visited.has(key)) continue;
@@ -571,20 +649,30 @@ export class Machine {
         this.notify(cell, "STATE");
         this.trace?.({ kind: "state", cell, stimulus: "NEXT " + r.next });
         await observe?.(cell, "NEXT STATE");
-        const veto = cell.areas.Kernel.some(s => s.veto && this.matches(cell, s.guard));
+        const veto = step.automatic && r.disabled.includes(step.transition);
         r.next = null;
-        if (veto) continue;
+        if (veto || (collect && step.automatic && (deliveries!==r.deliveries || !this.unused(cell)))) continue;
         if (step.transition === "SLEEP") {
           // A stimulus or a runnable cycle takes priority over an idle policy.
           if (r.deliveries !== deliveries || !idle()) continue;
+          for (const [k,slot] of r.kernels.entries()) {
+            slot.capacityWait?.abort();
+            this.kernelState(cell,k,"SLEEP");
+          }
           await enter("SLEEP");
           break;
         }
         const destination = step.transition === "CLONING" ? step.destination ?? this.chooseDestination?.(cell) ?? this.id : null;
         r.next = destination && destination !== this.id ? "MIGRATION" : r.pending[0]?.transition ?? null;
+        if (step.automatic && r.next==="MIGRATION" && r.disabled.includes("MIGRATION")) {
+          r.next=null;
+          continue;
+        }
+        // Stop new deliveries before exposing the terminal state. Existing
+        // output channels remain available to the transport until drained.
+        if (step.transition==="APOPTOSIS") r.weight=0;
         await enter(step.transition);
         if (step.transition === "APOPTOSIS") {
-          r.weight = 0;
           await Promise.all(r.output.map(p => p.tail));
           this.retireAfterDrain(cell);
           break;
@@ -599,6 +687,7 @@ export class Machine {
       }
     } finally {
       r.settling = false;
+      this.reviewIdle?.(cell);
     }
   }
 }

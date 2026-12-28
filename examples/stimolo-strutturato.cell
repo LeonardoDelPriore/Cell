@@ -1,4 +1,4 @@
-[Sorgente]({Kernel: OUTPUT = {"nota":{"frequenza":440,"durata":500},"volume":80};})
+[Sorgente]({Kernel: OUTPUT = {"nota":{"frequenza":440,"durata":500},"volume":80}; SLEEP;})
 [Lettore]({Kernel: DREAM[nota] = INPUT; OUTPUT = DREAM[nota][nota][frequenza]; SLEEP;})
 [RETE](1..n) = (Sorgente),(Lettore)
 = [RETE] = [VIDEO-TEXT]

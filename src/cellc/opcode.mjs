@@ -5,8 +5,17 @@ export { CELL_NAME };
 const SEND_CELL = new RegExp("^=\\((" + LABEL + ")\\)$");
 const PLACE_SRC = "n-\\d+|n|\\d+|\\.";
 const PLACE_LIST = `(?:${PLACE_SRC})(?:,(?:${PLACE_SRC}))*`;
-export const ORDINATORE_SRC = "[n0-9.,=()-]+";
+export const ORDINATORE_SRC = "[nk0-9.,=()+-]+";
 const collection = new RegExp("^(?:(?:1\\.\\.)?n-1=n|" + PLACE_LIST + "=n=" + PLACE_LIST + ")$");
+
+export function compileCycle(kernel) {
+  // Literal symbols and empty connectors have no executable instruction loop.
+  if (!kernel.length || kernel.every(step=>step.function==="CARATTERE")) return "passive";
+  // A final unconditional SLEEP defines a stimulus handler. A conditional
+  // SLEEP, including one in RNA, takes effect only when actually executed.
+  return kernel.at(-1).control==="SLEEP" && !kernel.at(-1).target && !kernel.at(-1).guard
+    ? "reactive" : "cyclic";
+}
 
 // Commas inside a group separate paths. A comma after the outer group
 // connects each path to a separate inlet of the following place.
@@ -17,7 +26,13 @@ export function parseOrder(source) {
     const stages = [];
     let independent = false;
     while (true) {
-      if (source[pos] === "(") {
+      if (source[pos] === "+") {
+        const match=/^\+(?:\.\.k(?:-(\d+))?)?/.exec(source.slice(pos));
+        pos+=match[0].length;
+        const offset=match[0]==="+" ? null : Number(match[1] ?? 0);
+        if (offset!==null && !Number.isSafeInteger(offset)) return null;
+        stages.push({slot:offset,independent});
+      } else if (source[pos] === "(") {
         pos++;
         const branches = [];
         while (true) {

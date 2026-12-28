@@ -134,8 +134,9 @@ test("mTLS tra processi logici: verifica reciproca e trasmissione RNA", {timeout
   denied.on("error",()=>{});
   await new Promise(resolve=>denied.once("close",resolve));
   assert.equal(accepted,0);
-  const secure = await connectPeer(peer,{...client,ca:host.cert});
-  bridge.connectStream("M2",secure);
+  const dial = () => connectPeer(peer,{...client,ca:host.cert});
+  const secure = await dial();
+  const link = bridge.connectStream("M2",secure,dial);
   assert.equal((await bridge.describe("M2")).machine,"M2");
   assert.equal(accepted,1);
   const c = createCell({name:"A",opcode:["INPUT","IF SIGNAL[1][type] == RNA : KERNEL[1] = SIGNAL[1][code]"]});
@@ -149,6 +150,12 @@ test("mTLS tra processi logici: verifica reciproca e trasmissione RNA", {timeout
   const debug = await bridge.deliver(c,0,data,signal,()=>{});
   assert.ok(Array.isArray(debug.dream));
   assert.deepEqual(debug.input[0].last,data);
+  const resumed = once(link,"online");
+  secure.destroy();
+  await resumed;
+  assert.equal(accepted,2);
+  assert.equal((await bridge.describe("M2")).cells,1);
+  assert.deepEqual((await bridge.deliver(c,0,data,signal)).outputs,["44"]);
   const bulk = AbortSignal.timeout(10000);
   const echo = createCell({name:"Eco",opcode:["OUTPUT = INPUT","OUTPUT = DREAM[1]"]});
   new Machine([echo]);
@@ -159,4 +166,22 @@ test("mTLS tra processi logici: verifica reciproca e trasmissione RNA", {timeout
   const result = await bridge.deliver(echo,0,{bulk:payload},bulk);
   assert.ok(result.outputs[0]?.bulk?.text === payload.text);
   assert.ok(result.outputs[1]?.text === payload.text);
+  const counter = createCell({name:"Cicli",opcode:[
+    "ADD DREAM[1], 1","OUTPUT = DREAM[1]","DELAY 5","IF DREAM[1] == 3 : SLEEP",
+  ]});
+  new Machine([counter],{id:"M2"});
+  const session = bridge.session();
+  const values = [];
+  let finish;
+  const idle = new Promise(resolve=>{finish=resolve;});
+  try {
+    await session.install("M2",counter,bulk,event=>{
+      if (event.type === "output") values.push(event.value);
+      if (event.type === "idle") finish(event);
+    });
+    const last = await idle;
+    assert.deepEqual(values,["1","2","3"]);
+    assert.equal(last.status.state,"SLEEP");
+    assert.equal(Object.hasOwn(last,"dream"),false);
+  } finally { await session.close(); }
 });

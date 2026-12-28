@@ -4,6 +4,7 @@
   OUTPUT = 255;
   OUTPUT = BYTE(255);
   OUTPUT = 255;
+  SLEEP;
 })
 
 ' Il Dream distingue i due ingressi anche quando il valore numerico coincide.

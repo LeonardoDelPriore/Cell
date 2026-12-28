@@ -65,7 +65,7 @@ test("Studio: il progetto può ridefinire (+) solo nella propria esecuzione", as
     }
     return outputs;
   }
-  assert.deepEqual(await display([{name:"+.cell",source:"[+]({Kernel: OUTPUT = 99;})"}]),["99"]);
+  assert.deepEqual(await display([{name:"+.cell",source:"[+]({Kernel: OUTPUT = 99; SLEEP;})"}]),["99"]);
   assert.deepEqual(await display([]),["1"]);
   await assert.rejects(display([{name:"../+.cell",source:""}]),/Libreria locale/);
 });
@@ -119,7 +119,7 @@ test("l'indirizzo pubblico espone solo identità e versione", async t => {
   t.after(machine.close);
   const directory = await machine.address();
   assert.equal((await fetch(machine.url + "/api/machines")).status, 401);
-  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.3-dev"}]});
+  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.3.0"}]});
   assert.equal((await fetch(directory + "/api/studio/run", {method:"POST"})).status, 404);
 });
 
@@ -134,9 +134,12 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
     "fattoriale": ["120"],
     "somma": ["10","22"],
     ...JSON.parse(await readFile(path.join(root,"tests/fixtures/core-0.3.json"),"utf8")),
+    "ciclo-continuo": ["42","42","42","42","42"],
     "orologio": 2,
     "contatore": ["0"],
     "contatore-autonomo": ["1","2","3","4","5"],
+    "cicli-remoti": ["1","2","3","4"],
+    "kernel-remoti": ["10","1","2","3"],
     "indirizzi": 1, "repliche": 6, "bridge": 6, "brilla": 30, "continuita": 2,
   };
   const files = await readdir(path.join(root, "examples"));
@@ -159,7 +162,7 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
           const {stimulus, detail} = message.event;
           outputs.push(stimulus?.text ?? stimulus);
           if (name === "brilla") audio.set(detail, (audio.get(detail) ?? 0) + 1);
-          if ((events.length || ["brilla","continuita","orologio"].includes(name)) && outputs.length >= (expected.length ?? expected)) break;
+          if ((events.length || ["brilla","continuita","orologio","ciclo-continuo"].includes(name)) && outputs.length >= (expected.length ?? expected)) break;
         }
         if (Array.isArray(expected)) assert.deepEqual(outputs,expected);
         else assert.equal(outputs.length, expected);

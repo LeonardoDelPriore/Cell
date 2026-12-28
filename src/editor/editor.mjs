@@ -166,11 +166,18 @@ async function refreshMachines() {
     renderTransport();
     const list = get("machine-list");
     list.replaceChildren();
-    for (const {machine, version, online, states, transport, error} of data.machines) {
+    for (const {machine, version, online, states, transport, error,monitor,monitorUrl,blockchain,checkpoint} of data.machines) {
       const row = element("div", undefined, "machine-row" + (online ? "" : " offline"));
       const details = element("div");
       details.append(element("strong", "MACHINE " + machine),
         element("small", online ? "VERSION " + version + " · " + transport : "Non raggiungibile"));
+      if (monitor) {
+        const label=element("small","Monitor · "+monitor);
+        label.title=monitorUrl ?? "";
+        details.append(label);
+      }
+      if (blockchain?.length) details.append(element("small","Blockchain · "+blockchain.join(", ")));
+      if (checkpoint) details.append(element("small","Salvataggio · "+new Date(checkpoint).toLocaleString()));
       details.title = online ? Object.keys(states).join(" · ") : error;
       const active = connected.has(machine);
       const toggle = control(active ? "Scollega" : "Connetti", async () => {
@@ -482,6 +489,7 @@ function restoreGraph() {
     if (event.kind !== "growth") continue;
     cells.set(event.state.name, event.state);
     if (event.symbol) cells.set(event.symbol.name, event.symbol);
+    for (const cell of event.created ?? []) cells.set(cell.name,cell);
     for (const id of event.removed) links.delete(id);
     for (const link of event.added) links.set(link.id, link);
   }

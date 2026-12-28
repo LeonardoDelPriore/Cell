@@ -1,0 +1,17 @@
+' Trasferisce la rete, compresi i Dream delle trame annidate.
+[Base]({Kernel: INPUT; OUTPUT = 40; SLEEP;})
+[Incremento]({Kernel:
+  DREAM[0] = INPUT;
+  ADD DREAM[0], 2;
+  OUTPUT = DREAM[0];
+  SLEEP;
+})
+[Modulo](1..n) = (Base),(Incremento)
+[Sistema](1..n) = [Modulo]
+[Trasporto]({Kernel:
+  INPUT;
+  IF DOMAIN(SIGNAL) == CELL_CODE : OUTPUT = SIGNAL;
+  SLEEP;
+})
+[Sistema] []=> [Trasporto]
+[Trasporto] =>+[] [Copia] = [VIDEO-TEXT]

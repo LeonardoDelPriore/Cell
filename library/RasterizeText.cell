@@ -8,5 +8,6 @@ LOOKUP glyph BITMAP_FONT symbol;
 APPEND frame glyph;
 END EACH;
 OUTPUT = @frame;
+SLEEP;
 } )
 [RasterizeText] = [Video]

@@ -1,0 +1,7 @@
+{
+  "id":"C",
+  "state":"build/recovery/c.bin",
+  "source":"examples/recovery/contatore.cell",
+  "interval":2000,
+  "chain":{"key":"build/recovery.key","nodes":["http://127.0.0.1:5290","http://127.0.0.1:5291"]}
+}

@@ -1,10 +1,10 @@
 ' C e D rimangono gli ultimi due posti mentre la sequenza cresce.
-[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: IF INPUT == 1 : OUTPUT = 2;})
-[G]({Kernel: IF INPUT == 2 : OUTPUT = 3;})
-[H]({Kernel: IF INPUT == 3 : OUTPUT = 4;})
-[C]({Kernel: IF INPUT == 4 : OUTPUT = 5;})
-[D]({Kernel: IF INPUT == 5 : OUTPUT = 6;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: IF INPUT == 1 : OUTPUT = 2; SLEEP;})
+[G]({Kernel: IF INPUT == 2 : OUTPUT = 3; SLEEP;})
+[H]({Kernel: IF INPUT == 3 : OUTPUT = 4; SLEEP;})
+[C]({Kernel: IF INPUT == 4 : OUTPUT = 5; SLEEP;})
+[D]({Kernel: IF INPUT == 5 : OUTPUT = 6; SLEEP;})
 
 [RETE](1..n) = (A),(B),(C),(D)
 [RETE](1..2..+..3..4) =+> (G)

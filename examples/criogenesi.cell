@@ -1,0 +1,14 @@
+' Il risveglio riprende dalla seconda posizione del libro.
+[Memoria]({Kernel:
+  INPUT;
+  ADD DREAM[avvii], 1;
+  DREAM[valori][1] = 10;
+  DREAM[valori][2] = 42;
+  FOR DREAM[valori] ORDER (FOR KEY ASC);
+  FOR NEXT;
+  DELAY 2000;
+  OUTPUT = DREAM[avvii];
+  OUTPUT = FOR VALUE;
+  SLEEP;
+})
+[Memoria] = [VIDEO-TEXT]

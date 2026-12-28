@@ -1,7 +1,8 @@
+import { growthLayout, insertPlace, removePlace, planGrowth } from "./growth.mjs";
 import { spelling, typed } from "./numbers.mjs";
 import { setImmediate } from "node:timers/promises";
 import { CellError, holderName } from "./compile.mjs";
-import { INPUT_DEVICES, ORDINATORE, parseOrder, parseOpcode } from "./opcode.mjs";
+import { INPUT_DEVICES, ORDINATORE, parseOrder, parseOpcode, compileCycle } from "./opcode.mjs";
 
 function channels(meta, direction) {
   const names = [];
@@ -85,11 +86,13 @@ export function createCell(record) {
   }
   return {
     name: record.name,
+    growth:record.growth ? structuredClone(record.growth) : JSON.parse(channels(record.meta,"growth")[0] ?? "null"),
     buildName: record.buildName,
     tissueIndex: record.tissueIndex ?? channels(record.meta, "index")[0],
     cellIndex: record.cellIndex ?? channels(record.meta, "cell-index")[0],
     originCell: channels(record.meta, "origin-cell")[0],
     parentId: record.parentId,
+    cycleModes:kernels.map(compileCycle),
     kernelKeys: record.kernelKeys ?? kernels.map((_,i) => String(i+1)),
     device,
     // Only skip a pure calculation. Guards, other consumers and side effects must run.
@@ -194,13 +197,29 @@ function looseBond(tissue, cell, side, extra = {}) {
 
 export function connect(cells, entry = null, routes = []) {
   const byName = new Map(cells.map((cell) => [cell.name, cell]));
-  for (const cell of cells) {
-    if (!cell.ordinatore || !cell.places.length) continue;
+  const ordered=[], done=new Set(), active=new Set();
+  function visit(cell) {
+    if (!cell?.ordinatore || done.has(cell)) return;
+    if (active.has(cell)) throw new CellError("Appartenenza circolare: "+cell.name);
+    active.add(cell);
+    for (const name of cell.places) visit(byName.get(name));
+    active.delete(cell);
+    done.add(cell);
+    ordered.push(cell);
+  }
+  cells.forEach(visit);
+  for (const cell of ordered) {
+    if (!cell.places.length) {cell.placeCells=[];continue;}
     cell.placeCells = cell.places.map((name) => {
       const other = byName.get(name);
       if (!other) throw new CellError(`cellula non trovata: ${name}`);
       return other;
     });
+    if (cell.growth || cell.ordinatore.includes("+")) {
+      cell.growth ??= growthLayout(cell.ordinatore,cell.places.length);
+      wireGrowth(cell);
+      continue;
+    }
     if (cell.ordinatore.includes("=n")) {
       const [left, , right] = cell.ordinatore.split("=");
       const target = cell.placeCells.at(-1);
@@ -270,7 +289,46 @@ export function connect(cells, entry = null, routes = []) {
     for (const input of inlets) destinations.set(input, input.to.entanglements.input.indexOf(input));
     returns.set(route.from, destinations);
   }
-  const transfers = routes.filter(route => !route.feedback && !route.sequence);
+  const transfers = routes.filter(route => !route.feedback && !route.sequence && !route.conversion);
+  for (const route of routes.filter(r=>r.conversion)) {
+    const source=byName.get(route.from), tissue=byName.get(route.to);
+    if (route.conversion.endsWith("=>")) {
+      (source.exports ??= []).push({to:route.to,collective:route.conversion==="[]=>"});
+      tissue.transferInput=true;
+      continue;
+    }
+    tissue.transferInput=true;
+    if (route.target) byName.get(route.target).transferInput=true;
+    tissue.placeCells ??= [];
+    const filter=byName.get(route.filter);
+    const symbolic=INPUT_DEVICES.has(source.device) || tissue.placeCells.some(c=>c.kernels[0]?.[0]?.function==="CARATTERE");
+    if (tissue.growth && !tissue.growth.base && route.target) {
+      // The end of a fully dynamic sequence can move or disappear.
+      const links=tissue.entanglements;
+      if (!links.destination) {
+        const receiver=byName.get(route.target);
+        links.destination=openSide(receiver,"input");
+        if (!links.destination.length && !receiver.ordinatore) {
+          const input=looseBond(receiver,receiver,"input");
+          receiver.entanglements.input.push(input);
+          links.destination.push(input);
+        }
+        passThrough(openSide(tissue,"output"),links.destination);
+      }
+    } else if ((symbolic || tissue.growth) && tissue.placeCells.length && route.target && !entry?.some((group,i)=>group.includes(route.to) && entry[i+1]?.includes(route.target)))
+      settleEntry(cells,[[route.to],[route.target]]);
+    const sources=source.placeCells?.length ? openSide(source,"output").map(p=>p.from) : [source];
+    function link(sender,target,building) {
+      const deviceRoute=INPUT_DEVICES.has(sender.device);
+      const bond=looseBond(tissue,sender,"output",{synapse:building?route.conversion:"=",
+        deviceRoute,outputRoute:!deviceRoute,conversion:building?route.conversion:undefined,
+        downstream:route.target,selected:route.selected,symbolic});
+      sender.entanglements.output.push(bond);
+      attachOutput(bond,target);
+    }
+    for (const sender of new Set(sources)) link(sender,filter??tissue,!filter);
+    if (filter) link(filter,tissue,true);
+  }
   const routeInputs = new Map(transfers.filter(route => !route.target).map(({to}) => [to, openSide(byName.get(to), "input")]));
   settleEntry(cells, entry);
   for (const route of routes) {
@@ -284,25 +342,6 @@ export function connect(cells, entry = null, routes = []) {
   for (const route of transfers) {
     const device = byName.get(route.from);
     const target = byName.get(route.to);
-    if (route.target) {
-      const connectedAtStartup = entry?.some((group, index) => group.includes(route.to) && entry[index + 1]?.includes(route.target));
-      if (!connectedAtStartup && openSide(target, "output").length) {
-        settleEntry(cells, [[route.to], [route.target]]);
-      }
-      const filter = byName.get(route.filter);
-      const sender = filter ?? device;
-      const bond = looseBond(target, sender, "output", { synapse: "=>" + route.operation, operation: route.operation });
-      sender.entanglements.output.push(bond);
-      attachOutput(bond, target);
-      if (filter) {
-        const input = looseBond(target, device, "output", { synapse: "=", mutation: bond });
-        device.entanglements.output.push(input);
-        attachOutput(input, filter);
-      } else {
-        bond.mutation = bond;
-      }
-      continue;
-    }
     const inputs = routeInputs.get(route.to);
     if (target.ordinatore && !inputs.length) throw new CellError("legame di ingresso assente: " + target.name);
     const isInput = INPUT_DEVICES.has(device.device);
@@ -403,6 +442,147 @@ function wireSequence(tissue, {stages, feedback}) {
     return {inputs, outputs:[]};
   }
   return {inputs, outputs};
+}
+
+// Each occurrence owns a pair of boundary ports. Reuse those ports and
+// unchanged passages so in-flight work on the other paths survives edits.
+function wireGrowth(tissue,machine) {
+  const order={"1..n":"+..k","n":"+"}[tissue.ordinatore] ?? tissue.ordinatore;
+  const graph=planGrowth(order,tissue.growth,tissue.placeCells.length,resolvePlace);
+  const ports=tissue.entanglements.visits ??= {};
+  const added=[],removed=[];
+  const connected=new Set();
+  function drop(p,side) {
+    const owner=side==="input"?p.to:p.from;
+    const list=owner.entanglements[side], index=list.indexOf(p);
+    if (index<0 || p.dynamic) return;
+    // Never renumber another active channel.
+    if (index===list.length-1) {
+      list.pop();
+      while (list.at(-1)?.unused) list.pop();
+    }
+    else list[index]=looseBond(tissue,owner,side,{passed:true,unused:true});
+  }
+  function retire(path) {
+    path.cancelled=true;
+    removed.push(path);
+  }
+  for (const [key,old] of Object.entries(ports)) {
+    if (graph.places.has(key) && old.member===tissue.placeCells[graph.places.get(key)]) continue;
+    for (const p of old.outputs) {
+      for (const path of p.passages ?? []) retire(path);
+      if (!old.member.ordinatore) drop(p,"output");
+      else {p.tissue=old.member.name;p.open="output";p.to=null;delete p.passages;}
+    }
+    for (const p of [...old.inputs,...old.extra]) {
+      if (!old.member.ordinatore || old.extra.includes(p)) drop(p,"input");
+      else {p.tissue=old.member.name;p.from=null;p.open="input";delete p.passed;}
+    }
+    machine?.reviewIdle?.(old.member);
+    delete ports[key];
+  }
+  for (const [key,index] of graph.places) {
+    if (ports[key]) continue;
+    const member=tissue.placeCells[index];
+    const pair=placePorts(tissue,member,index);
+    for (const p of [...pair.inputs,...pair.outputs]) p.tissue=tissue.name;
+    ports[key]={...pair,member,extra:[]};
+  }
+  const sources=new Map(),destinations=new Map();
+  for (const [key,v] of Object.entries(ports)) {
+    for (const input of v.inputs) sources.set(input,[]);
+    for (const output of v.outputs) destinations.set(output,[]);
+  }
+  const entries=new Set(graph.inputs.flatMap(key=>ports[key].inputs));
+  const used=new Set();
+  for (const edge of graph.edges) {
+    const receiver=ports[edge.to];
+    for (const output of ports[edge.from].outputs) for (const base of receiver.inputs) {
+      let input=base;
+      if (edge.independent && sources.get(base).length) {
+        input=receiver.extra.find(p=>p.producer===output && p.base===base);
+        if (!input) {
+          input=looseBond(tissue,base.to,"input",{continues:base.continues,producer:output,base});
+          receiver.extra.push(input);
+          base.to.entanglements.input.push(input);
+        }
+        used.add(input);
+        sources.set(input,[]);
+      }
+      sources.get(input).push(output);
+      destinations.get(output).push({input,feedback:!!edge.feedback,independent:!!edge.independent});
+    }
+  }
+  for (const v of Object.values(ports)) {
+    v.extra=v.extra.filter(input=>{
+      if (used.has(input)) return true;
+      drop(input,"input");
+      return false;
+    });
+  }
+  for (const [input,senders] of sources) {
+    const prior=input.producers ?? [];
+    if (!prior.length && !senders.length) {
+      if (!entries.has(input)) input.passed=true;
+      else if (graph.inputs.length>1) input.together=true;
+      continue;
+    }
+    if (input.dynamic || (prior.length===senders.length && prior.every((v,i)=>v===senders[i]))) continue;
+    input.producers=senders;
+    input.serial=senders.length>1;
+    input.passed=senders.length>0 || !entries.has(input);
+    input.from=senders.length===1 ? senders[0].from : null;
+    input.open=senders.length ? undefined : "input";
+  }
+  for (const [output,targets] of destinations) {
+    if (output.dynamic) continue;
+    const prior=output.passages ?? [];
+    if (!targets.length && !output.wired) continue;
+    const paths=targets.map(({input,feedback,independent})=>{
+      const inlet=input.to.entanglements.input.indexOf(input);
+      if (inlet<0) return null;
+      const previous=prior.find(p=>p.to===input.to && p.inlet===inlet && !!p.feedback===feedback);
+      if (previous) return previous;
+      const path={from:output.from,to:input.to,inlet,feedback,waiting:true,
+        tissue:tissue.name,synapse:feedback ? "." : independent ? "," : ".."};
+      added.push(path);
+      return path;
+    }).filter(Boolean);
+    for (const p of prior) if (!paths.includes(p)) retire(p);
+    if (paths.some(p=>!prior.includes(p))) connected.add(output);
+    output.wired=paths.length>0;
+    output.to=paths.length===1 ? paths[0].to : null;
+    if (paths.length) {output.passages=paths;delete output.open;}
+    else {delete output.passages;output.open="output";}
+  }
+  if (machine) for (const v of Object.values(ports)) {
+    for (const p of [...v.inputs,...v.extra]) machine.portAt(p.to,"input",p.to.entanglements.input.indexOf(p));
+    for (const p of v.outputs) machine.portAt(p.from,"output",p.from.entanglements.output.indexOf(p));
+  }
+  if (tissue.entanglements.destination) {
+    const ends=graph.outputs.flatMap(key=>ports[key].outputs).filter(p=>p.open==="output");
+    passThrough(ends,tissue.entanglements.destination);
+    for (const output of ends) connected.add(output);
+  }
+  for (const output of connected) machine?.onConnected?.(output);
+  return {added,removed};
+}
+
+export function changeGrowth(tissue,member,selected,machine,front=false) {
+  if (member) {
+    insertPlace(tissue.growth);
+    tissue.places.push(member.name);
+    tissue.placeCells.push(member);
+    tissue.genotype.push("=("+member.name+")");
+  } else {
+    const position=selected ? tissue.places.lastIndexOf(selected) : undefined;
+    const index=removePlace(tissue.growth,position,front);
+    if (index<0) return;
+    tissue.places.splice(index,1);
+    tissue.placeCells.splice(index,1);
+    tissue.genotype.splice(index+1,1);
+  }
+  return wireGrowth(tissue,machine);
 }
 
 function wireStages(tissue) {
@@ -604,6 +784,64 @@ export function appendSymbol(tissue, symbol, value) {
   tissue.places.push(symbol.name);
   tissue.genotype.push("=('" + value + "')");
   return { added: [hop, ...outgoing], removed };
+}
+
+// A passage reuses the destination FIFO. Keep the old open ends for
+// removal instead of regenerating the network (which would lose rewiring).
+export function appendMember(tissue, member, receiver) {
+  const links=tissue.entanglements;
+  const previous=links.ends ?? openSide(tissue,"output");
+  const ports=placePorts(tissue,member,tissue.places.length);
+  const sequential=tissue.ordinatore!=="n";
+  const history={previous,ports,original:previous.map(p=>({open:p.open,passages:p.passages})),
+    names:[...ports.inputs,...ports.outputs].map(p=>p.tissue)};
+  (links.edits ??= []).push(history);
+  if (previous.length && sequential) passThrough(previous,ports.inputs,true);
+  for (const p of [...ports.inputs,...ports.outputs]) p.tissue=tissue.name;
+  if (!sequential) for (const p of ports.inputs) p.together=true;
+  tissue.placeCells.push(member);
+  tissue.places.push(member.name);
+  tissue.genotype.push("=("+member.name+")");
+  links.ends=sequential ? ports.outputs : [...previous,...ports.outputs];
+  if (receiver) {
+    if (!links.destination) {
+      let inputs=openSide(receiver,"input");
+      if (!inputs.length && !receiver.ordinatore) {
+        const input=looseBond(receiver,receiver,"input");
+        receiver.entanglements.input.push(input);
+        inputs=[input];
+      }
+      links.destination=inputs;
+    }
+    passThrough(ports.outputs,links.destination);
+  }
+  return {added:[...ports.inputs,...ports.outputs],removed:[]};
+}
+
+export function detachMember(tissue) {
+  const links=tissue.entanglements;
+  const edit=links.edits?.pop();
+  if (!edit) return removeLastSymbol(tissue);
+  const member=tissue.placeCells.pop();
+  tissue.places.pop();
+  tissue.genotype.pop();
+  links.ends=edit.previous;
+  edit.previous.forEach((p,i)=>{
+    p.open=edit.original[i].open;
+    p.passages=edit.original[i].passages;
+  });
+  const {inputs,outputs}=edit.ports;
+  const removed=[...inputs,...outputs];
+  removed.forEach((p,i)=>{
+    if (!member.ordinatore) detachBond(p);
+    else {
+      p.tissue=edit.names[i];
+      delete p.passed;
+      delete p.serial;
+      if (outputs.includes(p)) { delete p.passages; p.open="output"; }
+    }
+  });
+  return {removed,added:[]};
 }
 
 export function openThreads(cells) {
@@ -851,9 +1089,9 @@ function namedCell(cells, name) {
 }
 
 function stimulusGroups(cells, entry) {
-  if (!entry) return [cells.filter(cell => openInputs(cell).length ||
+  if (!entry) return [cells.filter(cell => !cell.transferInput && (cell.exports || openInputs(cell).length ||
     (!cell.device && !cell.ordinatore && !cell.entanglements.input.length &&
-     (cells.length === 1 || cell.entanglements.output.some(bond => bond.outputRoute)))).map(cell => cell.name)];
+     (cells.length === 1 || cell.entanglements.output.some(bond => bond.outputRoute))))).map(cell => cell.name)];
   return entry;
 }
 
@@ -897,6 +1135,7 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
         released.length = 0;
         order.length = 0;
       }
+      if (passage.cancelled) return;
       bond = passage.to.entanglements.input[passage.inlet];
       if (!bond) return;
       passage.stimulus = stimulus;
@@ -935,8 +1174,8 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
         order.push(bond.to);
       }
       const line = bond.to.device && channel ? channel : bond.together ? bond.to.name : bond.tissue;
-      // A suspended sibling must not hold back the results of other kernels.
-      const advance = execute?.schedule && bond.to.kernels.length > 1 && bond.to.areas.Kernel.some(step => step.wait)
+      // Each Kernel completes independently, even when a sibling is delayed.
+      const advance = execute?.schedule && bond.to.kernels.length > 1
         ? result => {
           const parts = result?.branches ?? [result];
           const links = bond.branches ?? [bond.continues];
@@ -994,6 +1233,10 @@ async function runTissue(tissue, stimulus, execute, trace) {
 }
 
 export async function runStimulatedCell(cell, stimulus, execute, trace) {
+  if (cell.exports && execute?.pack) {
+    await execute.pack(cell);
+    return [];
+  }
   if (cell.emptyInputs && !cell.places.length) {
     for (const bond of cell.entanglements.output) {
       if (bond.tissue === cell.name && bond.order === 0) await wakeLiving(bond, "", [], [], execute, trace);

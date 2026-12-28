@@ -1,0 +1,14 @@
+' Due Kernel pubblicano nel Dream della stessa cellula.
+' Il terzo calcola solo quando entrambi i dati sono pronti.
+[Somma](
+  {Kernel: DELAY 10; DREAM[sinistra] = 17; SLEEP;}
+  {Kernel: DELAY 20; DREAM[destra] = 25; SLEEP;}
+  {Kernel:
+    WAIT DREAM[sinistra] != NULL AND DREAM[destra] != NULL;
+    ADD DREAM[totale], DREAM[sinistra], DREAM[destra];
+    OUTPUT = DREAM[totale];
+    SLEEP;
+  }
+)
+[Percorso](1..n) = (Somma)
+= [Percorso] = [VIDEO-TEXT]

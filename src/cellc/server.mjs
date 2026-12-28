@@ -297,6 +297,7 @@ async function execute({ source, libraries = [], inputs = [], events = [] }, str
           record({
             kind: "growth", operation: event.operation, to: event.cell.name, stimulus: event.stimulus,
             state: snapshot(event.cell), symbol: event.symbol && snapshot(event.symbol),
+            created: event.created?.map(cell=>snapshot(cell)),
             added: event.added.map(registerBond), removed: event.removed.map((bond) => bondIds.get(bond)),
           });
         } else if (event.kind === "kernel") {

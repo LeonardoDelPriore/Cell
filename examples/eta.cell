@@ -1,0 +1,11 @@
+' AGE misura la vita della cellula e viaggia con il dominio DURATION.
+[Vita]({Kernel:
+  INPUT;
+  DREAM[prima] = AGE;
+  DELAY 100;
+  DREAM[dopo] = AGE;
+  IF DOMAIN(AGE) == DURATION : OUTPUT = 1;
+  IF DREAM[dopo] > DREAM[prima] : OUTPUT = 2;
+  SLEEP;
+})
+[Vita] = [VIDEO-TEXT]

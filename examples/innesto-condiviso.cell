@@ -1,8 +1,8 @@
 ' C arriva per prima. G completa il suo stimolo prima di elaborare quello di B.
-[A]({Kernel: OUTPUT = 1;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
 [B]({Kernel: DELAY 100; OUTPUT = 2; SLEEP;})
 [C]({Kernel: DELAY 20; OUTPUT = 3; SLEEP;})
-[D]({Kernel: OUTPUT = INPUT;})
+[D]({Kernel: OUTPUT = INPUT; SLEEP;})
 [G]({Kernel: DELAY 150; OUTPUT = INPUT; SLEEP;})
 
 [RETE](1..(2,3)..4) = (A),(B),(C),(D)

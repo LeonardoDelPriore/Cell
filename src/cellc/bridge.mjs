@@ -1,6 +1,7 @@
 import { MACHINE_VERSION } from "./version.mjs";
 import { Worker } from "node:worker_threads";
 import { streamPort } from "./transport.mjs";
+import { BridgeLink } from "./link.mjs";
 import { once, EventEmitter } from "node:events";
 
 // A transport owns a MessagePort-compatible endpoint per machine. No code
@@ -8,6 +9,7 @@ import { once, EventEmitter } from "node:events";
 export class Bridge extends EventEmitter {
   peers = new Map();
   pending = new Map();
+  streams = new Map();
   sequence = 0;
 
   spawn(id, version = MACHINE_VERSION) {
@@ -17,16 +19,30 @@ export class Bridge extends EventEmitter {
     return worker;
   }
 
-  connectStream(id, stream) {
-    this.connect(id, streamPort(stream));
+  connectStream(id, stream, reconnect) {
+    const current = this.peers.get(id);
+    if (current && (!(current instanceof BridgeLink) || current.wire))
+      throw new Error("Machine già collegata");
+    const link = current ?? new BridgeLink(reconnect);
+    link.attach(streamPort(stream));
+    if (!current) this.connect(id,link);
+    return link;
   }
 
   connect(id, port) {
-    if (this.has(id)) throw new Error("Machine già collegata");
+    if (this.peers.has(id)) throw new Error("Machine già collegata");
     this.peers.set(id, port);
-    port.on("message", ({ seq, error, result, event }) => {
+    port.on("message", ({ seq, error, result, event, replica, waiting }) => {
+      if (replica) {
+        const stream = this.streams.get(replica);
+        if (stream?.port !== port) return;
+        try { stream.receive(event); }
+        catch (failure) { stream.receive({type:"failure",error:failure.message}); }
+        return;
+      }
       const job = this.pending.get(seq);
       if (job?.port !== port) return;
+      if (waiting) return job.suspend?.();
       if (event) {
         try { job.trace?.(event); } catch (error) { job.reject(error); }
         return;
@@ -37,6 +53,11 @@ export class Bridge extends EventEmitter {
     });
     const disconnect = error => {
       if (this.peers.get(id) === port) this.peers.delete(id);
+      for (const [address,stream] of this.streams) {
+        if (stream.port !== port) continue;
+        stream.detach();
+        stream.receive({type:"failure",error:"Machine scollegata: " + id});
+      }
       for (const [seq, job] of this.pending) {
         if (job.port !== port) continue;
         this.pending.delete(seq);
@@ -49,7 +70,10 @@ export class Bridge extends EventEmitter {
     this.emit("connected", id);
   }
 
-  has(id) { return this.peers.has(id); }
+  has(id) {
+    const peer = this.peers.get(id);
+    return Boolean(peer && (!peer.established || peer.online));
+  }
 
   async describe(id, signal = AbortSignal.timeout(2500)) {
     const info = await this.send(id, {type:"describe"}, signal);
@@ -58,34 +82,37 @@ export class Bridge extends EventEmitter {
   }
 
   // Each program owns only its replicas, even when several Studio tabs
-  // share a connection. Trace frames are correlated by the delivery seq.
+  // share a connection. Replies use seq, autonomous events use address + peer.
   session(trace, observing = () => true) {
     const replicas = new Map();
     return {
       has: id => this.has(id),
-      install: (id, cell, signal) => {
+      install: (id, cell, signal, receive) => {
         replicas.set(cell.runtime.address, id);
-        return this.install(id, cell, signal);
+        return this.install(id, cell, signal, receive, trace && observing(id) && (event => {
+          if (observing(id)) trace(cell,event);
+        }));
       },
-      deliver: (cell, index, stimulus, signal) => this.deliver(cell, index, stimulus, signal,
-        trace && observing(cell.runtime.machine) && (event => trace(cell, event))),
+      deliver: (cell, index, stimulus, signal, _trace, suspend) => this.deliver(cell, index, stimulus, signal,
+        trace && observing(cell.runtime.machine) && (event => trace(cell, event)), suspend),
       close: async () => {
+        for (const address of replicas.keys()) this.streams.get(address)?.detach();
         await Promise.allSettled([...replicas].map(([address, id]) =>
-          this.has(id) && this.send(id, {type:"release", address}, AbortSignal.timeout(1500))));
+          this.peers.has(id) && this.send(id, {type:"release", address}, AbortSignal.timeout(1500))));
         replicas.clear();
       },
     };
   }
 
-  async send(id, data, signal, trace) {
-    while (!this.has(id)) await once(this, "connected", { signal });
+  async send(id, data, signal, trace, suspend) {
+    while (!this.peers.has(id)) await once(this, "connected", { signal });
     signal?.throwIfAborted();
     const port = this.peers.get(id);
     const seq = ++this.sequence;
     const cancel = () => this.pending.get(seq)?.reject(signal.reason);
     try {
       return await new Promise((resolve, reject) => {
-        this.pending.set(seq, {resolve, reject, port, trace});
+        this.pending.set(seq, {resolve, reject, port, trace, suspend});
         signal?.addEventListener("abort", cancel, {once:true});
         port.postMessage({ ...data, seq });
       });
@@ -95,8 +122,29 @@ export class Bridge extends EventEmitter {
     }
   }
 
-  install(id, cell, signal) {
+  async install(id, cell, signal, receive, trace) {
+    const address = cell.runtime.address;
+    if (receive) {
+      while (!this.peers.has(id)) await once(this,"connected",{signal});
+      signal?.throwIfAborted();
+      const port = this.peers.get(id);
+      const detach = () => {
+        this.streams.delete(address);
+        signal?.removeEventListener("abort",stop);
+      };
+      const stop = () => {
+        detach();
+        if (this.peers.get(id) === port)
+          this.send(id,{type:"release",address},AbortSignal.timeout(1500)).catch(()=>{});
+      };
+      signal?.addEventListener("abort",stop,{once:true});
+      this.streams.set(address,{port,detach,receive:event=>{
+        if (event.type === "trace") trace?.(event.frame);
+        else receive(event);
+      }});
+    }
     return this.send(id, {
+      streaming:Boolean(receive), debug:Boolean(trace),
       type: "install", address: cell.runtime.address, origin: cell.runtime.origin,
       cellIndex:cell.cellIndex, parentId:cell.parentId, kernelKeys:cell.kernelKeys,
       portKeys:Object.fromEntries(["input","output"].map(side =>
@@ -104,13 +152,13 @@ export class Bridge extends EventEmitter {
       name: cell.name, opcode: cell.genotype, dream: cell.areas.Dream, dreamStats:cell.dreamStats, fitness: cell.areas.Fitness,
       ports: Object.fromEntries(["input", "output"].map(side => [side,
         cell.entanglements[side].map(b => b[side === "input" ? "from" : "to"]?.runtime.address)])),
-    }, signal);
+    }, signal).catch(error=>{this.streams.get(address)?.detach(); throw error;});
   }
 
-  deliver(cell, index, stimulus, signal, trace) {
+  deliver(cell, index, stimulus, signal, trace, suspend) {
     const id = cell.runtime.machine;
     const minimal = Boolean(this.peers.get(id)?.transport) && !trace;
-    return this.send(id, { type:"deliver", address:cell.runtime.address, index, stimulus, debug:Boolean(trace), minimal }, signal, trace);
+    return this.send(id, { type:"deliver", address:cell.runtime.address, index, stimulus, debug:Boolean(trace), minimal }, signal, trace, suspend);
   }
 
   async close() {

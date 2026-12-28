@@ -4,7 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { CellError, compileSource, dreamFromBackup, fitnessFromBackup, filesFor } from "./compile.mjs";
-import { formatLiving, formatPhase, formatSession, runCell, runPhase, runProgram, runSession } from "./run.mjs";
+import { formatLiving, formatPhase, formatSession, runCell, runPhase, runProgram, runSession, restoreExecution } from "./run.mjs";
+import { readState, writeState } from "./checkpoint.mjs";
 
 function fail(error) {
   const message = error instanceof CellError ? error.message : String(error);
@@ -203,13 +204,14 @@ async function outputDevice(cell, line, stimulus) {
   }
 }
 
-function deviceEvents(args) {
+function deviceEvents(args, saving = false) {
   const types = new Map([["--input", "NATURAL"], ["--keyboard", "KEYBOARD"], ["--mouse", "MOUSE"]]);
   const events = [];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index];
     const value = args[index + 1];
     if (value === undefined) throw new CellError("manca il valore per " + flag);
+    if (saving && ["--after","--state"].includes(flag)) continue;
     if (flag === "--out" || flag === "--peer") continue;
     if (!types.has(flag)) throw new CellError("opzione sconosciuta: " + flag);
     events.push({ type: types.get(flag), value });
@@ -228,7 +230,42 @@ function argValues(args, flag) {
 const [command, file, ...rest] = process.argv.slice(2);
 
 try {
-  if (command === "compile") {
+  if (command === "serve") {
+    const config=JSON.parse(fs.readFileSync(file,"utf8"));
+    if (config.peer) {
+      const { servePeer }=await import("./peer.mjs");
+      await servePeer(config);
+    } else {
+      const { serve }=await import("./service.mjs");
+      await serve(config,{instruction:executeInstruction,output:outputDevice});
+    }
+  } else if (command === "resume") {
+    const execution = restoreExecution(readState(file), {
+      instruction:executeInstruction,output:outputDevice,events:deviceEvents(rest),
+    });
+    try {
+      execution.thaw();
+      await Promise.all([execution.receiveEvents(),execution.drain()]);
+      await execution.drain();
+    } finally { voice?.close(); }
+  } else if (command === "save") {
+    const destination = argValues(rest,"--state")[0];
+    const after = Number(argValues(rest,"--after")[0] ?? 0);
+    if (!destination || !Number.isSafeInteger(after) || after < 0 || after > 2147483647)
+      throw new CellError("Uso: save programma.cell --state file --after millisecondi");
+    if (path.resolve(destination)===path.resolve(file)) throw new CellError("Scegli un file di stato distinto dal sorgente");
+    let saving;
+    try {
+      const running = runProgram(fs.readFileSync(file,"utf8"),argValues(rest,"--out")[0] ?? "build",undefined,{
+        sourcePath:file,instruction:executeInstruction,output:outputDevice,events:deviceEvents(rest,true),
+        onExecution(execution) {
+          saving = sleep(after).then(()=>execution.freeze()).then(state=>writeState(destination,state));
+        },
+      });
+      await Promise.all([running,saving]);
+      console.log("Salvataggio",destination);
+    } finally { voice?.close(); }
+  } else if (command === "compile") {
     if (!file) fail(new CellError("manca il sorgente"));
     const outDir = argValues(rest, "--out")[0] ?? "build";
     const cells = compileSource(fs.readFileSync(file, "utf8"), { sourcePath: file });
@@ -302,7 +339,7 @@ try {
     }
     }
   } else {
-    fail(new CellError("uso: compile <sorgente> --out <cartella> | run <cellula> --input <valore>"));
+    fail(new CellError("uso: compile <sorgente> --out <cartella> | run <cellula> --input <valore> | save <sorgente> --state <file> --after <ms> | resume <file> | serve <config.json>"));
   }
 } catch (error) {
   fail(error);

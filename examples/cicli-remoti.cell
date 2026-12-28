@@ -1,0 +1,10 @@
+' Avviare la Machine locale con il peer M2. La replica parte senza altri ingressi.
+[Contatore]({Kernel:
+  IF MACHINE != 'M2' : CLONE 'M2';
+  IF MACHINE != 'M2' : SLEEP;
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  DELAY 50;
+  IF DREAM[1] == 4 : SLEEP;
+})
+[Contatore] = [VIDEO-TEXT]

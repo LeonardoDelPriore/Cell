@@ -136,7 +136,7 @@ function result(n,d,domain) {
 
 const isComplex = x => typed(x) && typeof x.imag === "string";
 export const isCellCode = x => x?.type === "cell-code" && typeof x.code === "string";
-const domainOf = x => isCellCode(x) ? "CELL_CODE" : typed(x) ? x.domain : isTime(x) ? "TIME" : null;
+const domainOf = x => (isCellCode(x) || (x?.type==="cell-code" && x.genome?.version===1)) ? "CELL_CODE" : typed(x) ? x.domain : isTime(x) ? "TIME" : null;
 const boolean = value => result(value ? 1n : 0n,1n,"BOOL");
 const scalarText = value => exact(...fraction(value,"COMPLEX"));
 const components = x => isComplex(x) ? [x.real,x.imag] : [scalarText(x),"0"];

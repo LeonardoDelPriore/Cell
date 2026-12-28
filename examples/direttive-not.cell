@@ -1,0 +1,13 @@
+' Le direttive eseguite in BIRTH restano attive dopo il risveglio.
+' FITNESS esplicito resta disponibile.
+[Origine]({Kernel: OUTPUT = 17; OUTPUT = 25; SLEEP;})
+[Somma]({Kernel:
+  IF STATE == BIRTH : NOT CLONE;
+  IF STATE == BIRTH : NOT FITNESS;
+  ADD DREAM[totale], INPUT;
+  OUTPUT = DREAM[totale];
+  IF DREAM[totale] == 42 : FITNESS;
+  SLEEP;
+})
+[Percorso](1..n) = (Origine),(Somma)
+= [Percorso] = [VIDEO-TEXT]

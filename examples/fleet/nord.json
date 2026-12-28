@@ -1,0 +1,16 @@
+{
+  "id": "Nord",
+  "identity": "build/fleet/nord.identity",
+  "state": "build/fleet/nord.state",
+  "port": 5391,
+  "url": "http://127.0.0.1:5391",
+  "heartbeat": 2000,
+  "group": "examples/fleet/group-nord.json",
+  "peers": [
+    {
+      "id": "Sud",
+      "key": "build/fleet/sud.identity.pub",
+      "url": "http://127.0.0.1:5392"
+    }
+  ]
+}

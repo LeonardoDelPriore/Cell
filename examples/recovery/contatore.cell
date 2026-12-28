@@ -1,0 +1,6 @@
+' Ogni ciclo conserva un avanzamento nel Dream.
+[Contatore]({Kernel:
+  ADD DREAM[1], 1;
+  DELAY 250;
+})
+= [Contatore]

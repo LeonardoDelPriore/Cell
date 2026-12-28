@@ -1,5 +1,7 @@
 # Sintassi di Cell
 
+**Versione 0.3.0** · [Manuale delle primitive](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md) · [Note di versione](CHANGELOG.md)
+
 Questa è la sintassi corrente del linguaggio. Si aggiorna qui, nello stesso punto, quando il linguaggio cresce. Le fotografie in `docs/Documentazione originale/` restano l'archivio. Non si rileggono per ricostruire questa sintassi.
 
 Ciò che non è scritto qui non è ancora sintassi.
@@ -269,12 +271,12 @@ In `[MELODIA] = [Audio] = .`, le cellule di `[MELODIA]` inviano le frequenze ad 
 Il punto finale riporta lo stimolo al primo elemento della sequenza in cui compare. In `[RETE](2..3.) = (A),(B),(C)` il percorso è B → C → B. Il posto 1 rimane fuori dal ciclo. In `n..n-1.` il ritorno va dal penultimo posto all'ultimo.
 
 ```cell
-[A]({Kernel: OUTPUT = 7;})
-[B]({Kernel: IF INPUT == 7 : OUTPUT = 8;})
-[C]({Kernel: OUTPUT = INPUT;})
-[D]({Kernel: OUTPUT = 9;})
-[E]({Kernel: OUTPUT = INPUT;})
-[F]({Kernel: OUTPUT = INPUT;})
+[A]({Kernel: OUTPUT = 7; SLEEP;})
+[B]({Kernel: IF INPUT == 7 : OUTPUT = 8; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[D]({Kernel: OUTPUT = 9; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT; SLEEP;})
+[F]({Kernel: OUTPUT = INPUT; SLEEP;})
 [RETE](1..(2..3.,4..5)..6) = (A),(B),(C),(D),(E),(F)
 = [RETE]
 ```
@@ -309,7 +311,7 @@ Con `..6` C ed E convergono sullo stesso ingresso di F. Il primo risultato dispo
 Con `, 6` dopo il gruppo esterno, C ed E raggiungono F su due FIFO indipendenti. La posizione del ramo fissa il connettore. C scrive su `INPUT[1]` ed E su `INPUT[2]` anche quando E arriva prima. In F, `INPUT` da solo legge soltanto il primo ingresso. L'[esempio eseguibile](examples/ingressi-paralleli.cell) usa due Kernel per leggere i due canali.
 
 ```cell
-[F]({Kernel: OUTPUT = INPUT[1];}{Kernel: OUTPUT = INPUT[2];})
+[F]({Kernel: IF AVAILABLE(INPUT[1]) > 0 : OUTPUT = INPUT[1]; SLEEP;}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2]; SLEEP;})
 ```
 
 ## Funzioni cellulari
@@ -355,7 +357,7 @@ Una cellula può dichiarare più blocchi `{Kernel: ...}` nello stesso schema. Og
 
 #### Ciclo autonomo
 
-Una volta avviato, un Kernel indipendente può continuare a lavorare senza ricevere altri stimoli. In [contatore-autonomo.cell](examples/contatore-autonomo.cell) il cambiamento del Dream rende il Kernel nuovamente eseguibile dopo ogni ciclo.
+Ogni Kernel è ciclico, indipendentemente dagli Entanglement della cellula. Gli ordinatori stabiliscono come viaggiano gli stimoli. La Cell Machine decide quando eseguire il ciclo successivo. Il ciclo prosegue anche se il Dream resta invariato, se non arrivano stimoli e se manca un `DELAY`. In [contatore-autonomo.cell](examples/contatore-autonomo.cell) il Kernel conta fino alla condizione di sospensione.
 
 ```cell
 [Contatore]({Kernel:
@@ -366,11 +368,52 @@ Una volta avviato, un Kernel indipendente può continuare a lavorare senza ricev
 [Contatore] = [VIDEO-TEXT]
 ```
 
-Il video riceve 1, 2, 3, 4 e 5. Togliendo la riga con `SLEEP`, il conteggio prosegue finché la Machine può eseguirlo. Nel bootstrap il pianificatore confronta i valori delle posizioni scritte con quelli di inizio ciclo. Riscrivere un valore identico o aggiornare soltanto la frequenza di accesso non basta per ripartire. Anche `DELAY` può programmare un altro ciclo. Le cellule inserite in una sequenza seguono gli Entanglement e gli ordinatori della trama.
+Il video riceve 1, 2, 3, 4 e 5. Togliendo la riga con `SLEEP`, il conteggio prosegue finché la Machine può eseguirlo.
+
+In [cicli.cell](examples/cicli.cell) il contatore è al centro di una trama sequenziale. Riceve un solo stimolo e produce quattro valori. Il lettore si risveglia per ogni valore, lo inoltra e torna in `SLEEP`.
+
+```cell
+[Avvio]({Kernel: OUTPUT = NULL; SLEEP;})
+[Contatore]({Kernel:
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  IF DREAM[1] == 4 : SLEEP;
+})
+[Lettore]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..n) = (Avvio),(Contatore),(Lettore)
+= [Rete] = [VIDEO-TEXT]
+```
+
+Il nuovo ciclo non inserisce nulla in FIFO. Il contatore lascia quindi in coda l'unico `NULL` ricevuto. Dopo il quarto valore, la presenza di quel dato non provoca altri risvegli. Se continuano ad arrivare stimoli ignorati, la coda cresce e la Machine può segnalarne la pressione e applicare la propria politica di gestione delle risorse.
+
+In [ciclo-continuo.cell](examples/ciclo-continuo.cell) il produttore lavora senza timer e senza scrivere nel Dream. Questa variante minima consente di osservare le FIFO nel debugger.
+
+```cell
+[A]({Kernel: OUTPUT = 42;})
+[B]({Kernel: OUTPUT = INPUT;})
+[C]({Kernel: INPUT; SLEEP;})
+[RETE](1..n) = (A),(B),(C)
+```
+
+- A genera 42 a ogni ciclo. Lo stimolo iniziale è sufficiente per avviare la trama.
+- B ha un ritmo proprio. Se la FIFO contiene uno stimolo, lo estrae e lo inoltra. Se è vuota, la lettura restituisce `NULL` e la scrittura in OUTPUT accoda uno stimolo di dominio `NULL`.
+- C si risveglia anche per un `NULL`, consuma un solo stimolo e si sospende fino al prossimo arrivo. Il file di esempio inoltra a video solo i valori diversi da `NULL`. Usare **Stop** per terminare il programma.
+
+In [ciclo-vuoto.cell](examples/ciclo-vuoto.cell) la cellula a monte non scrive in uscita. Il lettore conta tre letture a vuoto, mostra 1, 2 e 3 ed esegue `SLEEP`.
+
+Il compilatore riconosce un `SLEEP` finale incondizionato come forma reattiva. La Machine può tenere questo Kernel a riposo fino a uno stimolo o a un `WAKE`. Un `IF ... : SLEEP` sospende solo quando la condizione è vera. I simboli letterali e i connettori privi di istruzioni restano passivi. Per i calcoli puri con Dream che richiedono un campione di ingresso, la Machine può evitare il lavoro a vuoto quando questo non ha effetti osservabili.
+
+La Machine cede la CPU tra cicli dello stesso Kernel. Il Kernel resta in `RUNNING` durante questa pausa di pianificazione. `WAIT` conserva la posizione di esecuzione e `SLEEP` interrompe il ciclo. Una nuova esecuzione riparte dalla prima istruzione con registri temporanei nuovi. La stessa regola vale per Kernel aggiunti via RNA e per le repliche.
+
+La velocità dipende dalle risorse e dalla pressione delle FIFO. La Machine Node.js usa `cycleMs` come intervallo minimo richiesto tra cicli autonomi, inizialmente 1 ms. Anche a zero cede il controllo al pianificatore. Se un ciclo non emette dati e non cambia il Dream, la Machine può allungare progressivamente la pausa fino a 32 ms, rispettando intervalli configurati più lunghi. Se una FIFO di uscita o di destinazione supera la soglia, il produttore può attendere che si liberi spazio. I tempi effettivi dipendono dalla Machine. Per esprimere un tempo nel programma si usa `DELAY`.
+
+Le [prove sui cicli](tests/cycles.test.mjs) interrompono dall'esterno i programmi continui dopo aver osservato le emissioni. La fine della prova non richiede un contatore nel programma Cell.
 
 Un semaforo protegge le scritture sul `Dream` condiviso. Anche le scritture sullo stesso `Output` sono protette da un semaforo. Se due Kernel tentano di scrivere contemporaneamente sulla stessa risorsa, scrive un Kernel alla volta. Chi progetta la cellula deve tenere conto dell'ordine in cui le scritture concorrenti possono avvenire.
 
 ### Tempo, durate e ora civile
+
+`AGE` restituisce la durata di vita della cellula in `DURATION`. Vedere [AGE e criogenesi](#age-e-criogenesi).
 
 `TIME` legge un istante dalla Cell Machine. Per consultare più campi dello stesso istante, salvarlo una volta nel Dream. Letture distinte possono attraversare il confine di un'orbita.
 
@@ -508,7 +551,7 @@ ADDRESS(OUTPUT[1]) = NULL;
 
 Dopo lo scollegamento il Kernel non può più recuperare da quel connettore l'indirizzo della cellula precedente. Se gli servirà per ristabilire il legame, può leggerlo prima dello scollegamento e conservarlo nel `Dream`. Per raggiungere una cellula con cui non ha legami e di cui non conosce l'indirizzo, può farselo comunicare tramite uno stimolo su un collegamento esistente. `ADDRESS` consulta il singolo Entanglement e non offre una ricerca globale delle cellule.
 
-L'indirizzo è un riferimento utilizzabile dal programma Cell. L'ID locale di esecuzione e la firma di origine restano interni alla Cell Machine. Nel bootstrap 0.3-dev l'indirizzo è un valore opaco rappresentato da una stringa. La lettura su un connettore aperto restituisce `NULL`. Sono scelte di questa implementazione. Il programma non deve interpretare il formato dell'indirizzo.
+L'indirizzo è un riferimento utilizzabile dal programma Cell. L'ID locale di esecuzione e la firma di origine restano interni alla Cell Machine. Nel bootstrap 0.3.0 l'indirizzo è un valore opaco rappresentato da una stringa. La lettura su un connettore aperto restituisce `NULL`. Sono scelte di questa implementazione. Il programma non deve interpretare il formato dell'indirizzo.
 
 #### Lettura e invio degli stimoli
 
@@ -549,8 +592,8 @@ Per gli oggetti e gli array, la Machine scrive nelle FIFO di ingresso e di uscit
 Quando estrae lo stimolo la Machine verifica il pacchetto, lo decifra e lo decomprime se necessario. Il Kernel legge il valore originale con `INPUT`. Studio mostra i dati già interpretati. Chi ha accesso al debug può leggerli. La protezione delle FIFO riguarda gli stimoli strutturati in coda. Valori scalari, cache SIGNAL, ultimo OUTPUT, Dream, sorgenti e tracce sono disponibili in chiaro nell'ambiente di esecuzione. Le chiavi delle FIFO restano locali anche quando una cellula viene clonata.
 
 ```cell
-[Sorgente]({Kernel: OUTPUT = {"frequenza":440,"durata":500,"volume":80};})
-[Lettore]({Kernel: DREAM[nota] = INPUT; OUTPUT = DREAM[nota][frequenza];})
+[Sorgente]({Kernel: OUTPUT = {"frequenza":440,"durata":500,"volume":80}; SLEEP;})
+[Lettore]({Kernel: DREAM[nota] = INPUT; OUTPUT = DREAM[nota][frequenza]; SLEEP;})
 [RETE](1..n) = (Sorgente),(Lettore)
 = [RETE] = [VIDEO-TEXT]
 ```
@@ -637,6 +680,38 @@ Un Kernel nasce in `BIRTH`, entra in `RUNNING` durante il ciclo e passa a `SLEEP
 | `WAIT DREAM[pronto] == 1;` | Attende il valore scritto nel Dream condiviso. |
 | `WAIT STATE(KERNEL[2]) == SLEEP;` | Attende che il secondo Kernel sia a riposo. |
 
+#### WAIT su più sorgenti
+
+Un solo `WAIT` può combinare confronti con `AND`, `OR` e parentesi. `AND` ha precedenza su `OR`. La Cell Machine valuta i confronti da sinistra a destra e salta quelli che non possono più cambiare l'esito. Le parentesi consentono di raggruppare alternative.
+
+**Quando più Kernel collaborano, conviene attendere i dati nel Dream.** Il Kernel che riceve uno stimolo lo estrae dalla sua FIFO e lo deposita nel Dream condiviso. Gli altri Kernel possono consultare il dato più volte senza consumarlo. Se `NULL` è un dato valido, si può usare una chiave separata per indicare che il dato è pronto.
+
+```cell
+WAIT DREAM[sinistra] != NULL AND DREAM[destra] != NULL;
+ADD DREAM[totale], DREAM[sinistra], DREAM[destra];
+OUTPUT = DREAM[totale];
+```
+
+In [wait-dream.cell](examples/wait-dream.cell) due Kernel scrivono 17 e 25. Il terzo attende entrambi i valori e invia 42 a video. Se un dato torna a `NULL` prima che arrivi l'altro, il Kernel continua ad attendere. I confronti devono risultare veri nella stessa valutazione.
+
+```cell
+WAIT DREAM[abilitato] == 1 AND (DREAM[principale] != NULL OR DREAM[riserva] != NULL);
+```
+
+In [wait-alternative.cell](examples/wait-alternative.cell) l'abilitazione da sola non basta. Quando arriva la misura di riserva, il Kernel riprende e invia 18 a video.
+
+La Machine osserva le sorgenti di tutti i confronti, anche quelle a destra degli operatori. Ogni cambiamento osservato fa rivalutare la condizione completa. Finché questa non è vera, il Kernel resta in `WAITING` e gli altri Kernel proseguono. Alla ripresa, la Machine rimuove le attese e passa all'istruzione successiva.
+
+```cell
+WAIT AVAILABLE(INPUT[1]) > 0 AND AVAILABLE(INPUT[2]) > 0;
+DREAM[1] = INPUT[1];
+DREAM[2] = INPUT[2];
+```
+
+`AVAILABLE` controlla la profondità delle FIFO senza estrarre stimoli. **`WAIT` non riserva i dati.** Tra la verifica e le letture un altro Kernel può consumare uno stimolo, e la lettura di una FIFO ormai vuota restituisce `NULL`. Anche il Dream può cambiare dopo la verifica. Il programmatore decide come coordinare letture e scritture. Un riferimento diretto a `INPUT` nella condizione consuma uno stimolo ogni volta che il confronto viene valutato.
+
+Le [prove di WAIT](tests/wait.test.mjs) coprono anche le uscite di cellule diverse, come `WAIT OUTPUT(A) == 1 AND OUTPUT(B) == 2;`.
+
 #### Sospensione e risveglio
 
 | Istruzione | Effetto |
@@ -644,7 +719,7 @@ Un Kernel nasce in `BIRTH`, entra in `RUNNING` durante il ciclo e passa a `SLEEP
 | `SLEEP;` | Termina il ciclo corrente e libera il libro e i registri locali. |
 | `SLEEP KERNEL[2];` | Interrompe immediatamente il ciclo del secondo Kernel, anche durante `DELAY` o `WAIT`. |
 | `WAKE KERNEL[2];` | Risveglia il secondo Kernel senza produrre uno stimolo o leggere le FIFO. |
-| `IF NEXT STATE == SLEEP : NOT SLEEP;` | Pone il veto alla sospensione dell'intera cellula proposta dalla Machine. |
+| `IF NEXT STATE == SLEEP : NOT SLEEP;` | Alla prima esecuzione disabilita la proposta corrente e le successive sospensioni automatiche della cellula. |
 
 Il primo stimolo su qualunque ingresso risveglia i Kernel in `SLEEP`. Ognuno riparte dalla prima istruzione con un contesto nuovo. I dati nel Dream e quelli ancora in coda rimangono disponibili. Per conservare una selezione prima di `SLEEP`, copiarla nel Dream.
 
@@ -663,8 +738,9 @@ La Cell Machine genera un evento `wait-alarm` in debug se la stessa attesa super
     IF DREAM[1] == NULL : DREAM[1] = 1;
     IF DREAM[1] == 1 : SLEEP;
     OUTPUT = DREAM[0];
+    SLEEP;
   }
-  {Kernel: WAIT STATE(KERNEL[1]) == SLEEP; DREAM[1] = 2; WAKE KERNEL[1];}
+  {Kernel: WAIT STATE(KERNEL[1]) == SLEEP; DREAM[1] = 2; WAKE KERNEL[1]; SLEEP;}
 )
 ```
 
@@ -694,15 +770,16 @@ In [codice.cell](examples/codice.cell) il primo Kernel invia il proprio codice. 
 Un messaggio RNA può contenere il corpo di un Kernel. `OUTPUT = RNA(KERNEL[2]);` emette un oggetto con i campi `type` e `code`. Lo stato del mittente, le sue FIFO e i suoi registri locali rimangono nella cellula di origine. Ricevere il messaggio da solo non modifica la cellula. Un Kernel già presente decide se accettarlo e quale operazione compiere.
 
 ```cell
-[Origine]({Kernel: OUTPUT = {"type":"RNA","version":1,"code":"OUTPUT = 42;"};})
-[Linfocita]({Kernel: INPUT; IF SIGNAL[1][version] == 1 : OUTPUT = SIGNAL;})
+[Origine]({Kernel: OUTPUT = {"type":"RNA","version":1,"code":"OUTPUT = 42; SLEEP;"}; SLEEP;})
+[Linfocita]({Kernel: INPUT; IF SIGNAL[1][version] == 1 : OUTPUT = SIGNAL; SLEEP;})
 [Destinataria](
   {Kernel:
     DREAM[messaggio] = INPUT;
     WAIT STATE(KERNEL[2]) == SLEEP;
     IF DREAM[messaggio][type] == RNA : KERNEL[2] = DREAM[messaggio][code];
+    SLEEP;
   }
-  {Kernel: DELAY 100;}
+  {Kernel: DELAY 100; SLEEP;}
 )
 [RETE](1..n) = (Origine),(Linfocita),(Destinataria)
 = [RETE] = [VIDEO-TEXT]
@@ -765,7 +842,7 @@ Un clone che ripartisce il carico della madre nella stessa trama condivide la su
 | `[somma] (1..n) =+> (+)` | Con l'ordinatore esplicito senza segnaposto, inserisce `(+)` come primo elemento della catena. |
 | `[somma] =+> (G)` | Accoda `(G)` alla trama già dichiarata utilizzando l'ultimo ordinatore. |
 
-Il controllo sull'ultimo elemento riguarda la cellula indicata a destra della trama. Quando invece si accoda uno stimolo a un tessuto di simboli, come in `[FilterChar] =>+ [HELLO]`, anche due simboli uguali consecutivi occupano due posti.
+Il controllo sull'ultimo elemento riguarda la cellula indicata a destra della trama. Quando invece si accoda uno stimolo a un tessuto di simboli, come in `[FilterChar] =>+() [HELLO]`, anche due simboli uguali consecutivi occupano due posti.
 
 Gli operatori `>-` e `->` hanno lo stesso effetto. Rimuovono l'elemento dalla trama se presente. Se manca, la trama resta invariata. La rimozione non distrugge la cellula. Le forme `<+` e `<-` non hanno ancora una semantica definita.
 
@@ -796,6 +873,82 @@ Per scollegare il ramo si usa lo stesso schema con `-`.
 ```
 
 La rimozione lascia disponibile la cellula G. Se G è già assente la trama rimane invariata. Il segno isolato `-` occupa un posto, mentre in `n-1` indica la distanza dall'ultimo posto. Se nell'esempio il destinatario era `n`, l'innesto mantiene F come destinatario aggiornando il riferimento a `n-1`. Il compilatore risolve queste righe prima dell'avvio dei Kernel. Il resto dello schema deve corrispondere alla trama dichiarata.
+
+#### Ordinatori dinamici nella dichiarazione
+
+Quando il `+` compare nella **dichiarazione** della trama, il punto di innesto rimane disponibile durante l'esecuzione. Il compilatore registra i posti iniziali e lo schema dei rami. La Cell Machine aggiorna i passaggi a ogni inserimento o distacco.
+
+```cell
+[RETE](1..+..k..2) = (A),(B)
+[Generatore] =>+() [RETE]
+[Rimuovi] =>-() [RETE]
+```
+
+All'inizio A è collegata a B. Il primo dato di Generatore diventa una cellula G e il percorso diventa A → G → B. Rimuovi scollega G e ripristina A → B. Lo sgancio e il riaggancio conservano le FIFO dei connettori, anche se piene. Gli stimoli già arrivati restano nella FIFO di INPUT della cellula ricevente. Quelli ancora nella FIFO di OUTPUT seguono il percorso attivo al riaggancio, in ordine di accodamento, prima dei nuovi stimoli. G rimane disponibile fino a quando la Machine ne decide il ciclo di vita.
+
+| Forma | Significato |
+| --- | --- |
+| `+` | Ogni membro aggiunto occupa un ramo parallelo. Se il gruppo è vuoto quel ramo manca. |
+| `+..k` | I membri aggiunti formano una sequenza. `k` è il suo ultimo elemento. |
+| `+..k-d` | Inserisce prima degli ultimi `d` membri della sequenza. Se ce ne sono meno di `d`, inserisce in testa. |
+| `n`, `n-1` | Ultimo e penultimo posto dell'intera trama. |
+| `(+..k.)` | Il punto riporta lo stimolo al primo membro della sequenza locale. |
+
+Per esempio, con `[RETE](1..+..k-1..2) = (A),(B)` si possono innestare cellule per nome.
+
+```cell
+[RETE] =>+ (G)
+[RETE] =>+ (H)
+[RETE] =>+ (I)
+[RETE] =>+ (J)
+[RETE] =>-()
+[RETE] =>-(G)
+```
+
+| Dopo l'operazione | Sequenza con `k-1` |
+| --- | --- |
+| Inserimento di G | G |
+| Inserimento di H | H → G |
+| Inserimento di I | H → I → G |
+| Inserimento di J | H → I → J → G |
+| `=>-()` | H → I → G |
+| `=>-(G)` | H → I |
+
+Con `k-2` gli stessi quattro inserimenti producono I → J → H → G. L'operatore `=>-()` scollega il membro alla posizione relativa di coda (`k-2` in questo esempio). L'operatore `=->()` scollega il membro in testa, alla posizione 1 della sequenza dinamica. Se la sequenza è vuota, entrambe le operazioni la lasciano invariata. Una rimozione per nome scollega il membro da tutti i suoi percorsi. A runtime si può scrivere `[Rimuovi] =>-(G) [RETE]` per effettuare il distacco all'arrivo dello stimolo.
+
+```cell
+[RETE](1..(2..+..k..3,4..+..k-1..5)..6) = (A),(B),(C),(D),(E),(F)
+[RETE] =>+ (G)
+[RETE] =>+ (H)
+[RETE] =>+ (I)
+```
+
+Il primo ramo percorre A → B → G → H → I → C → F. Il secondo percorre A → D → H → I → G → E → F. G, H e I hanno ciascuna un solo Dream e gli stessi Kernel sui due percorsi. Ogni passaggio ha i suoi connettori. In F il tratto `..6` serializza gli arrivi.
+
+Se si inserisce anche J e poi si scollega esplicitamente G, entrambi i tratti dinamici contengono H → I → J. Tra `k` e `k-1` prevale `k-1` perché `k` ha offset zero. Le due operazioni seguenti sono alternative e partono dalla stessa sequenza.
+
+| Operazione | Posizione | Cellula scollegata da entrambi i rami | Sequenza residua |
+| --- | --- | --- | --- |
+| `[RETE] =>-()` | `k-1` | I | H → J |
+| `[RETE] =->()` | `1` | H | I → J |
+
+**Precedenza tra offset diversi.** Quando più rami condividono le cellule dinamiche, `=>-()` usa il **maggiore** degli offset `d` presenti in `k-d`, indipendentemente dall'ordine di dichiarazione. Il compilatore e la Cell Machine individuano la cellula una sola volta nella sequenza che ha quell'offset e la scollegano da tutti i rami. Ogni ramo conserva l'ordine dei membri rimasti.
+
+```cell
+[RETE](1..(2..+..k-1..3,4..+..k-2..5)..6) = (A),(B),(C),(D),(E),(F)
+[RETE] =>+ (G)
+[RETE] =>+ (H)
+[RETE] =>+ (I)
+[RETE] =>+ (J)
+[RETE] =>-(H)
+[RETE] =>-()
+```
+
+Dopo il distacco di H entrambi i tratti dinamici percorrono I → J → G. Il ramo con `k-1` indica J e quello con `k-2` indica I. Prevale 2, quindi l'ultima istruzione scollega I da entrambi. Restano i percorsi A → B → J → G → C → F e A → D → J → G → E → F. La stessa scelta vale se il distacco è attivato da uno stimolo con `[Rimuovi] =>-() [RETE]`.
+
+Con `[RETE](1..(2..3,4..5,+),6)` F riceve invece da C ed E su due ingressi indipendenti. Il ramo vuoto non crea un passaggio diretto A → F. Aggiungendo G si apre il percorso A → G → F sul terzo ingresso di F.
+
+Si possono eseguire [innesto-dinamico.cell](examples/innesto-dinamico.cell) per vedere tre innesti da stimoli e [innesto-offset.cell](examples/innesto-offset.cell) per verificare il distacco di J con `k-1`.
 
 #### Innesto tra due posti consecutivi
 
@@ -941,7 +1094,7 @@ I domini interi troncano verso zero e applicano l'aritmetica modulare alla largh
 
 #### Logica e operazioni binarie
 
-`AND`, `OR` e `XOR` operano sui valori logici e sui singoli bit degli interi. Accettano le stesse forme a due o tre operandi di `ADD`. La forma breve di `NOT` modifica la destinazione sul posto. L'istruzione `NOT CLONE` mantiene il significato di veto a una transizione.
+`AND`, `OR` e `XOR` operano sui valori logici e sui singoli bit degli interi. Accettano le stesse forme a due o tre operandi di `ADD`. La forma breve di `NOT` modifica la destinazione sul posto. L'istruzione `NOT CLONE` disabilita la clonazione automatica per tutta la vita della cellula.
 
 | Istruzione | Risultato in `DREAM[0]` |
 | --- | --- |
@@ -1011,6 +1164,7 @@ La libreria [system.cell](library/system.cell) definisce la cellula `(+)` in Cel
     READ INPUT valore;
     ADD DREAM[0], @valore;
     OUTPUT = DREAM[0];
+    SLEEP;
   }
 )
 ```
@@ -1033,9 +1187,38 @@ Il trasferimento su un'altra Cell Machine inizia con una clonazione. Gli Entangl
 La continuità dei legami è indipendente dalla gestione degli stimoli già accodati. Il programma sceglie, in base al compito della cellula, se trasferire al clone gli stimoli ancora in attesa nelle FIFO di ingresso.
 
 - **Se l'originale resta attiva**, può continuare a elaborare le proprie code. Il clone riceve gli stimoli attraverso gli Entanglement del nuovo contesto.
-- **Se l'originale entra in apoptosi**, un suo Kernel può rilevare lo stato di eliminazione, collegarsi al clone e inoltrargli gli stimoli di ingresso ancora da elaborare. Il programma decide quali ingressi trasferire e quando, tenendo conto dei nuovi Entanglement del clone. Uno stimolo valido nel contesto di origine potrebbe avere un significato diverso a destinazione.
+- **Se l'originale deve ritirarsi**, il programma prepara i collegamenti quando i rispettivi indirizzi sono ancora disponibili. Può conservarli nel Dream prima di scollegarli. `NEXT STATE == APOPTOSIS` permette un ultimo intervento prima dell'isolamento. Quando `STATE == APOPTOSIS` la cellula non riceve più lavoro e gli indirizzi dei suoi legami non sono più visibili. Il trasporto completa le uscite già affidate alle FIFO. La Machine ritira definitivamente la cellula quando le uscite sono vuote.
 
-Durante l'apoptosi, gli stimoli già accodati in uscita vengono consegnati dagli Output dell'originale fino allo svuotamento delle rispettive FIFO. Terminata la gestione degli ingressi prevista dal programma e svuotate le uscite, la Cell Machine elimina la cellula originale.
+#### Trasferimento programmabile delle FIFO
+
+```cell
+OUTPUT[2] = INPUT[1];
+```
+
+La lettura estrae **un solo stimolo** dalla testa di `INPUT[1]` e aggiorna `SIGNAL[1]`. La scrittura ne accoda una copia indipendente in `OUTPUT[2]` con dominio, struttura e anomalie. La destinazione dipende dall'entanglement di uscita. Si usano le normali istruzioni di Cell, anche quando il trasporto passa per un bridge.
+
+Per trasferire un lotto, un solo Kernel deve consumare quella FIFO per la durata del trasferimento. Si legge `AVAILABLE` una volta e si conserva il numero di elementi rimasti nel Dream. Ecco un Kernel con uscita 2 già predisposta e un lotto per cellula.
+
+```cell
+NOT APOPTOSIS;
+IF DREAM[restano] == NULL : DREAM[restano] = AVAILABLE(INPUT[1]);
+IF DREAM[restano] == 0 : SLEEP;
+OUTPUT[2] = INPUT[1];
+SUB DREAM[restano], 1;
+IF DREAM[restano] == 0 : SLEEP;
+```
+
+Il Kernel riparte ciclicamente finché il contatore raggiunge zero. Se all'inizio ci sono 10, 12 e 45, un 67 arrivato dopo la misura rimane in ingresso. Anche uno stimolo di dominio `NULL` conta come un posto. Il conteggio non prenota i dati. Un altro Kernel che consumasse la stessa FIFO cambierebbe il contenuto del lotto. Per un lotto successivo il programma deve reimpostare il contatore, per esempio con `CLEAR DREAM[restano]` quando decide di avviarlo.
+
+In [trasferisci-fifo.cell](examples/trasferisci-fifo.cell) il terzo arrivo avvia il trasferimento. Il video mostra 10, 20 e 30 in quest'ordine.
+
+Per un singolo stimolo già disponibile, con uscita 2 predisposta, si può programmare l'inoltro durante la preparazione.
+
+```cell
+IF NEXT STATE == APOPTOSIS : OUTPUT[2] = INPUT[1];
+```
+
+Questo controllo da solo non svuota l'ingresso. Se la FIFO fosse vuota invierebbe `NULL`. Per completare più cicli prima del ritiro, il programma può eseguire `NOT APOPTOSIS` e richiedere esplicitamente `APOPTOSIS` solo dopo aver gestito gli ingressi e i collegamenti.
 
 ### Repliche e interruzioni della comunicazione
 
@@ -1104,15 +1287,29 @@ La posizione distingue le istruzioni dalle costanti di stato. Per esempio, nella
 IF PREVIOUS STATE == FITNESS : APOPTOSIS;
 ```
 
-#### Blocco di una transizione prevista
+#### Direttive NOT persistenti
 
-Un Kernel può impedire una transizione se verifica con `NEXT STATE` che la Cell Machine la prevede e impartisce il comando di blocco corrispondente. La regola vale per tutti gli stati. Per esempio, una cellula che deve mantenere un unico totale può eseguire questa istruzione nel proprio Kernel ciclico.
+Una direttiva `NOT` su una transizione diventa attiva **quando il Kernel la esegue per la prima volta**. Vale per tutta la cellula, compresi gli altri Kernel, e resta attiva fino alla fine della sua vita. Un ramo `IF` mai eseguito non cambia le decisioni della Machine. Ripetere una direttiva già attiva non ne cambia l'effetto.
+
+| Direttiva | Decisione automatica disabilitata | Istruzione esplicita ancora disponibile |
+| --- | --- | --- |
+| `NOT CLONE;` | Creare una replica per distribuire il lavoro | `CLONE;` |
+| `NOT FITNESS;` | Avviare la Fitness | `FITNESS;` |
+| `NOT APOPTOSIS;` | Portare la cellula in apoptosi | `APOPTOSIS;` |
+| `NOT SLEEP;` | Sospendere la cellula per inattività | `SLEEP;` nel Kernel |
+
+La regola riguarda le scelte automatiche della Machine. Non impedisce il passaggio iniziale da `BIRTH` a `RUNNING`, un risveglio richiesto da uno stimolo o la sospensione necessaria per `WAIT`. Resta distinta dall'operazione numerica o logica `NOT DREAM[1]`.
 
 ```cell
-IF NEXT STATE == CLONING : NOT CLONE;
+IF STATE == BIRTH : NOT CLONE;
+IF NEXT STATE == FITNESS : NOT FITNESS;
 ```
 
-`NOT CLONE` blocca solo la clonazione prevista e verificata dal Kernel. Il comando non disabilita permanentemente la clonazione e non annulla una clonazione già in corso. Se la Cell Machine prevede una nuova clonazione, il Kernel deve verificare di nuovo `NEXT STATE` per bloccarla. La Cell Machine mantiene la gestione dello stato.
+La prima direttiva si attiva se il Kernel la esegue in `BIRTH`. La seconda può intercettare la prima proposta automatica di Fitness e bloccare anche le successive. Una richiesta esplicita prevale anche se nello stesso ciclo è stata eseguita la direttiva corrispondente. Vedi [direttive-not.cell](examples/direttive-not.cell), che produce 17 e 42.
+
+**Ripristino e clonazione.** La stessa cellula conserva le direttive dopo `SLEEP`, risveglio e ripristino di un checkpoint. Una figlia nasce in `BIRTH` e attiva solo le direttive che esegue nel proprio codice. Se la Fitness elimina `NOT CLONE` dal Kernel della figlia, la madre conserva il blocco e la figlia può essere clonata automaticamente. La Machine di riferimento permette all'host di proporre il codice della figlia con `machine.mutateKernel` durante `FITNESS`. Il compilatore convalida il codice proposto prima della creazione. La scelta della mutazione è facoltativa e spetta alla strategia dell'host.
+
+**Raccolta per inattività.** La Machine di riferimento attende un intervallo senza scritture nel Dream e verifica che la cellula sia isolata, abbia tutti i Kernel in `SLEEP` e non abbia lavori o stimoli pendenti. Un risveglio, una nuova scrittura o un collegamento attivo impediscono il ritiro immediato. Il valore predefinito di `idleApoptosisMs` è 60 000 ms. Zero disattiva la raccolta per inattività. La soglia è una scelta della Machine. Le [prove delle direttive](tests/directives.test.mjs) verificano anche il trasferimento e la nascita di una figlia mutata.
 
 #### Destinazione di `CLONE`
 
@@ -1145,13 +1342,13 @@ IF VERSION == '123456' : ...
 
 Ogni Cell Machine assegna alle cellule identificativi interni validi nel proprio contesto di esecuzione. Il programma Cell accede alle cellule tramite i riferimenti del linguaggio, per esempio `(Audio)`. I Kernel non possono leggere gli identificativi interni delle cellule. `MACHINE` identifica la macchina ospitante.
 
-### Verifica nel bootstrap 0.3-dev
+### Verifica nel bootstrap 0.3.0
 
-Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.3-dev'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
+Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.3.0'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
 
-Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel della cellula. Le attivazioni dello stesso Kernel si accodano, mentre Kernel diversi possono procedere insieme. Gli aggiornamenti del Dream e il prelievo dalla FIFO avvengono in sezioni sincrone senza sospensioni. Ogni uscita serializza le proprie trasmissioni. La continuazione di una trama ordinata attende il completamento dei Kernel. Il bootstrap riesamina le condizioni di stato alle transizioni e supporta cicli autonomi con `DELAY` su cellule indipendenti avviate esplicitamente o collegate in uscita.
+Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel in `SLEEP`. Le attivazioni dello stesso Kernel si accodano, mentre Kernel diversi possono procedere insieme. Gli aggiornamenti del Dream e il prelievo dalla FIFO avvengono in sezioni sincrone senza sospensioni. Ogni uscita serializza le proprie trasmissioni. In una trama ordinata, il risultato di un Kernel che ha concluso il ciclo può raggiungere la cellula successiva mentre un altro Kernel della stessa cellula è ancora in `DELAY` o in `WAIT`. Gli ordinatori continuano a regolare l'accesso agli ingressi di destinazione.
 
-Il bilanciamento usa il tempo medio di elaborazione e il lavoro già assegnato. L'ambiente può fornire un criterio per avviare trasformazioni automatiche. In assenza di tale criterio, il bootstrap esegue i comandi programmati. `FITNESS` attiva la fase `Mutation` se presente. `APOPTOSIS` disattiva la cellula dopo lo svuotamento delle uscite. Lo storico resta disponibile al debugger. La raccolta automatica delle cellule inutilizzate e la politica di sostituzione delle repliche restano da completare.
+Il bilanciamento usa il tempo medio di elaborazione e il lavoro già assegnato. L'ambiente può fornire un criterio per avviare trasformazioni automatiche. I comandi programmati restano disponibili anche quando la corrispondente strategia automatica è disabilitata. `FITNESS` attiva la fase `Mutation` se presente. `APOPTOSIS` disattiva la cellula dopo lo svuotamento delle uscite. Lo storico resta disponibile al debugger. Per le cellule isolate si applica la raccolta per inattività descritta nelle [direttive persistenti](#direttive-not-persistenti). La politica di sostituzione delle repliche resta da completare.
 
 Avviare la Cell Machine e Cell Studio in due terminali distinti. La macchina gestisce il programma anche se si chiudono il browser e il server dell'editor.
 
@@ -1170,7 +1367,98 @@ In Studio selezionare `bridge.cell`, avviare il debug, premere `+` una volta e d
 
 Il bridge trasporta il codice e il Dream iniziale della replica e scambia stimoli e risultati. Un nome come `M2` negli argomenti del server della Cell Machine o della CLI avvia un worker locale. Tra processi il mittente usa `Bridge.connectStream(id, stream)` e la destinazione `hostStream(stream, { id, version })`. Ogni lato riceve una connessione già stabilita. Su rete esterna è richiesto TLS 1.3 con certificati reciproci. La Machine remota riceve i dati necessari all'esecuzione. Durante la normale consegna tra processi la risposta omette Dream e contenuto dei connettori. In debug si possono richiedere anche questi dati.
 
-Se una macchina è scollegata, il bilanciatore preferisce le repliche disponibili. Restano da completare il recupero degli stimoli in transito dopo una disconnessione, la modifica remota dei legami e la migrazione completa dei dispositivi.
+#### Cicli e concorrenza sulle repliche remote
+
+La destinazione di una clonazione esegue i Kernel della replica con il proprio pianificatore. La replica riceve il codice, le chiavi e una copia del Dream. Inizia con FIFO e cache vuote. I suoi Kernel condividono il Dream della replica. Le modifiche successive restano locali a ciascuna copia.
+
+Un Kernel che può lavorare autonomamente può partire sulla destinazione senza attendere uno stimolo della madre. Il bridge mantiene il programma attivo finché la replica ha cicli in corso. Ogni risultato può attraversare gli Entanglement della rete di origine anche dopo la risposta al primo stimolo. La Machine di origine distingue le repliche per indirizzo e connessione. Nessun ciclo aggiunge automaticamente un valore alla FIFO di ingresso.
+
+In [cicli-remoti.cell](examples/cicli-remoti.cell) la madre richiede una sola clonazione e si sospende. Solo la replica su `M2` incrementa il contatore.
+
+```cell
+[Contatore]({Kernel:
+  IF MACHINE != 'M2' : CLONE 'M2';
+  IF MACHINE != 'M2' : SLEEP;
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  DELAY 50;
+  IF DREAM[1] == 4 : SLEEP;
+})
+[Contatore] = [VIDEO-TEXT]
+```
+
+In [kernel-remoti.cell](examples/kernel-remoti.cell) due Kernel condividono la memoria su `M2`. Il primo aspetta che il secondo sia in `WAITING`, emette 10 e scrive il via nel Dream. Il secondo esegue tre cicli e si sospende. Il primo può completare il proprio lavoro mentre il secondo è in attesa.
+
+Per provare entrambi dalla radice del progetto con un worker locale eseguire
+
+```sh
+node src/cellc/cli.mjs run examples/cicli-remoti.cell --peer M2 --out build/cicli-remoti
+node src/cellc/cli.mjs run examples/kernel-remoti.cell --peer M2 --out build/kernel-remoti
+```
+
+Il primo programma mostra `1, 2, 3, 4`, il secondo `10, 1, 2, 3`. In Studio scegliere gli stessi file e includere `M2` tra le Machine osservate per vedere anche i passaggi interni della replica. Il debug è facoltativo. Chiudendo la scheda di Studio il programma rimane sulla Machine. Fermando il programma si annullano le attese e si rilasciano le sue repliche.
+
+#### FIFO del bridge e ripristino del collegamento
+
+Per il Kernel l'invio termina quando la Cell Machine prende in carico lo stimolo. `OUTPUT` conserva il valore inviato. La conferma di ricezione appartiene alle FIFO del bridge e non produce uno stimolo, una voce in `SIGNAL` o un'istruzione aggiuntiva nel Kernel.
+
+1. La Machine conserva una copia dello stimolo nella FIFO di trasmissione del bridge. Assegna un progressivo interno per canale e direzione.
+2. Il bridge della Machine destinataria accoda una copia completa nella sua FIFO di ricezione e registra il progressivo prima di inviare la conferma. La conferma riguarda la presa in carico. Il Kernel destinatario può leggere `INPUT` in seguito.
+3. La Machine mittente libera la copia di trasmissione alla conferma. Se la conferma si perde, ritrasmette il messaggio. Il destinatario riconosce il progressivo già acquisito e ripete la conferma senza accodare di nuovo il dato.
+
+Due scritture consecutive di `OUTPUT = 42;` hanno progressivi diversi. Il ricevitore deve quindi elaborare due stimoli anche se i valori coincidono. I progressivi restano privati delle Machine.
+
+Quando il socket si interrompe le cellule restano sulla Machine che le ospita. Il Dream e le FIFO restano in memoria. I Kernel possono continuare a lavorare e il bilanciatore preferisce le repliche raggiungibili per i nuovi stimoli. Per contenere la crescita delle code il pianificatore può rallentare i cicli autonomi tra un'esecuzione e la successiva. Le tracce di debug durante la disconnessione possono andare perse.
+
+Per le destinazioni configurate con `M2@host:porta` il registro tenta automaticamente la riconnessione. Quando la sessione riprende, il bridge ritrasmette le copie non confermate nell'ordine di invio. Su mTLS la sessione è legata anche all'identità certificata del peer. Una richiesta esplicita di arresto resta distinta dalla perdita del collegamento.
+
+Aggiornare entrambe le Machine. Il bridge mantiene i progressivi e le code della sessione attraverso le interruzioni di rete. Il peer può anche salvarli durante un arresto controllato. Se la sessione richiesta manca, la Machine segnala il problema per evitare di ripetere operazioni.
+
+### AGE e criogenesi
+
+`AGE` è una lettura di tipo `DURATION`. Misura il tempo di vita della cellula dalla nascita, espresso in unità di Planck con la risoluzione disponibile sulla Machine. Il bootstrap usa un orologio monotono con lettura in millisecondi interi. Ogni clone parte da zero. Una cellula trasferita conserva la propria età.
+
+| Condizione | AGE | Ripresa |
+| --- | --- | --- |
+| `SLEEP` | Avanza | Un nuovo ciclo ricomincia dalla prima istruzione. |
+| `WAIT` | Avanza | Il Kernel prosegue appena la condizione è vera. |
+| Congelamento | Si ferma | La Machine ripristina il punto di esecuzione e le variabili locali. |
+
+Il congelamento è una scelta della Machine. Il Kernel conserva il suo stato visibile. `TIME` continua a indicare l'istante assoluto della Machine di destinazione. Al ripristino una `WAIT` rivaluta la condizione e un `DELAY` attende il tempo residuo. Se sono trascorsi 3 secondi di un `DELAY 10000`, ne restano 7, anche dopo un anno di conservazione.
+
+La Machine può congelare una cellula, una trama con i suoi membri annidati o l'intera esecuzione. Il salvataggio comprende il codice dei Kernel, gli indici con i rispettivi domini, il Dream, i registri, il libro `FOR`, le FIFO, la cache `SIGNAL` e la rete dei legami.
+
+- **Legame conservato.** Durante il congelamento locale gli stimoli continuano ad accodarsi. Al ripristino ciascuna FIFO conserva il proprio ordine. Per includere gli arrivi successivi al congelamento, acquisire una nuova immagine prima di scrivere il file.
+- **Nuovi connettori per trasferimento esplicito (`detach: true`).** Per trasferire una trama si possono scollegare i legami esterni. La Machine conserva le istruzioni di riconnessione con indirizzi e chiavi dei connettori. I legami interni restano intatti. Solo in questo caso i connettori esterni vengono sostituiti e partono con FIFO vuote su entrambe le estremità. Per conservare un dato della vecchia coda occorre leggerlo e copiarlo nel Dream prima del distacco. Il ripristino lascia la copia nel Dream senza reiniettarla.
+
+```cell
+[Memoria]({Kernel:
+  IF AVAILABLE(INPUT) > 0 : DREAM[1] = INPUT;
+  DREAM[2] = AGE;
+  SLEEP;
+})
+```
+
+Il programma [eta.cell](examples/eta.cell) misura due età separate da un `DELAY`. In [criogenesi.cell](examples/criogenesi.cell) il Kernel incrementa un contatore e si posiziona sul secondo valore di un libro `FOR` prima della pausa. Dalla radice del progetto eseguire i due comandi in sequenza.
+
+```sh
+node src/cellc/cli.mjs save examples/criogenesi.cell --after 150 --state stato.json
+node src/cellc/cli.mjs resume stato.json
+```
+
+`--after` indica i millisecondi dall'avvio. Il secondo processo stampa `1` e `42`. Il contatore conferma che il Kernel ha eseguito una sola volta la parte iniziale. Con `stato.bin` si ottiene la stessa immagine in formato binario compresso. Entrambi i formati contengono codice eseguibile e dati in chiaro dopo l'eventuale decompressione. Proteggere i file e caricare solo immagini fidate.
+
+Il servizio `peer.mjs` con `CELL_PEER_STATE` salva periodicamente le repliche, i progressivi e le code senza conferma. `CELL_CHECKPOINT_MS` regola l'intervallo. Ripartire con lo stesso identificativo e le stesse credenziali. Il processo di origine deve mantenere la sessione. Le modifiche successive all'ultima immagine possono andare perse.
+
+### Recupero automatico e rami evolutivi
+
+I [Monitor distribuiti](docs/monitor.md) coordinano le generazioni di più gruppi. Le politiche `MANUAL`, `AUTOMATIC` e `CONDITIONAL` sono impostazioni del servizio configurabili in Cell Studio. Il programma Cell conserva le stesse primitive anche quando viene ripristinato su un computer diverso.
+
+`node src/cellc/cli.mjs serve examples/recovery/a.json` avvia una Machine autonoma che riparte dal proprio salvataggio. Il Monitor facoltativo coordina più processi locali. La blockchain facoltativa replica il patrimonio completo su nodi indipendenti. Entrambi operano al livello della Machine e lasciano invariato il codice Cell.
+
+Se una copia torna online e trova la cellula attiva altrove, entra in standby e sincronizza il patrimonio. Se entrambe hanno lavorato dall'ultimo antenato comune, conservano due Dream distinti. La Fitness determina per ciascuna cellula quale ramo resta attivo. Lo standby rimane interno alla Machine. Consultare gli [esempi di recupero](docs/recovery.md) per configurazione, tempi e limiti.
+
+Le [prove di riconnessione](tests/reconnect.test.mjs) interrompono il socket TCP dopo l'accodamento e prima della conferma. Dalla radice del progetto eseguire `node --test tests/reconnect.test.mjs`.
 
 ### Connessioni del debugger di Cell Studio
 
@@ -1244,7 +1532,7 @@ SLEEP;
 
 Il primo blocco è già consultabile nel Dream. Il secondo completa i quattro campi e il ricevitore emette `10` e `40`. Valgono le normali regole di conflitto di `MERGE`. L'esempio tratta un solo trasferimento con quattro chiavi note. Per più trasferimenti sovrapposti il programma deve distinguere i rispettivi rami e decidere quando ciascuno è completo.
 
-**Frammentazione automatica.** Sul bridge TCP o mTLS ogni messaggio oltre 256 KiB di JSON viene diviso in frammenti, anche durante l'installazione di un clone con il suo Dream. La Machine ricompone il messaggio intero prima di interpretarlo. Uno stimolo resta una sola voce FIFO. Il kernel non vede i frammenti. Se la connessione cade, la parte incompleta viene scartata. Non è previsto il ripristino automatico del trasferimento.
+**Frammentazione automatica.** Sul bridge TCP o mTLS ogni messaggio oltre 256 KiB di JSON viene diviso in frammenti, anche durante l'installazione di un clone con il suo Dream. La Machine ricompone il messaggio intero prima di interpretarlo. Uno stimolo resta una sola voce FIFO. Il Kernel non vede i frammenti. Se la connessione cade, la parte incompleta viene scartata. Alla ripresa della sessione il mittente ritrasmette il messaggio completo dalla propria FIFO.
 
 La versione di prova ammette 32 MiB per struttura nella FIFO e 64 MiB per messaggio di rete, inclusi i metadati, prima della compressione. La ricomposizione richiede memoria per l'intero messaggio. Per lavorare progressivamente su dati più grandi usare blocchi espliciti.
 
@@ -1333,21 +1621,85 @@ Una dichiarazione di collegamento può seguire l’invio iniziale. Il compilator
 
 Se gli stimoli arrivano più rapidamente di quanto `VIDEO-TEXT` riesca a elaborarli, il tessuto può clonarsi per smaltire il carico, se ci sono risorse disponibili. Questa politica resta da implementare. Restano da definire la misura dell’accumulo, il limite dei cloni e la distribuzione degli stimoli tra i cloni.
 
+### Dalla struttura agli stimoli e ritorno
+
+Una trama contiene posti. Un posto può riferirsi a una cellula o a un'altra trama. Uno stimolo che attraversa un Entanglement resta un dato finché un operatore richiede una trasformazione.
+
+```cell
+[RETE](1..n) = (A),(B),(C)
+[GENERATORE] =>+ [RETE]
+```
+
+Il compilatore crea `[GENERATORE]` se manca e vi inserisce `[RETE]` una sola volta. Il primo posto di `[GENERATORE]` contiene la trama intera. Gli indici di `(A)`, `(B)` e `(C)` restano relativi a `[RETE]`. Se `(C)` emette `42` e il connettore è aperto, `42` resta nella FIFO di uscita. La dichiarazione `(42)` crea invece una cellula che restituisce quel valore.
+
+Una nuova trama con una lista di membri senza ordinatore esplicito, per esempio `[RETE] = (A),(B),(C)`, usa `(1..n)`. La stessa regola vale per una trama vuota creata da un inserimento. La forma `[A] = [B]` continua a indicare un passaggio. Un ordinatore già dichiarato resta associato alla trama.
+
+| Forma | Effetto |
+| --- | --- |
+| `[A] =>+ [B]` | Inserisce la trama B nella trama A, se manca. |
+| `[S] =>+() [T]` | Ogni stimolo utile di S materializza una cellula in coda a T. |
+| `[S] =>-() [T]` | Uno stimolo utile scollega da tutti i rami il membro indicato dall'offset maggiore, oppure l'ultimo posto nella sequenza predefinita. La cellula resta viva. |
+| `[S] =->() [T]` | Uno stimolo utile scollega la testa della sequenza, in posizione 1. La cellula resta viva. |
+| `[S] =>+[] [T]` | Aggrega una struttura cellulare già costruita. Una cellula singola entra in una trama anonima, una trama mantiene la propria composizione. I dati ordinari sono consumati senza inserimenti. |
+| `[S] =>+() =>+[] [T]` | Crea una cellula e una nuova trama anonima per ogni stimolo utile. |
+| `(A) ()=> [Canale]` | Trasmette la struttura della cellula come stimolo. |
+| `[R] ()=> [Canale]` | Trasmette la rete conservando i Dream delle cellule e omettendo quelli di tutte le trame. |
+| `[R] []=> [Canale]` | Conserva anche il Dream di ogni trama, a qualunque profondità. |
+
+`NULL` occupa un posto nella FIFO. Gli operatori di aggregazione e distacco lo consumano senza cambiare la composizione e senza riattivare la destinazione. Il numero zero rimane un dato valido. Un filtro che vuole fermare la propagazione evita di scrivere in `OUTPUT`.
+
+#### Contenuto della cellula
+
+Per numeri, valori con dominio esplicito e alberi di dati, `=>+()` memorizza una copia nel Dream della cellula. A ogni stimolo la cellula restituisce il dato con il suo dominio. Nei tessuti di simboli è possibile riusare una cellula esistente e assegnarle più posti distinti. Se dopo la destinazione compare un passaggio, per esempio `[S] =>+() [T] = [VIDEO-TEXT]`, la trama aggiornata viene stimolata e il risultato prosegue sul collegamento.
+
+```cell
+[Generatore]({Kernel:
+  OUTPUT = 10;
+  OUTPUT = NULL;
+  OUTPUT = 20;
+  OUTPUT = 30;
+  SLEEP;
+})
+[Generatore] =>+() =>+[] [Organismo] = [VIDEO-TEXT]
+```
+
+L'esempio [materializza.cell](examples/materializza.cell) crea tre trame anonime distinte dentro `[Organismo]`. Ciascuna contiene una cellula. Il video mostra in successione `10`, `20` e `30`.
+
+#### Trasporto del codice e del patrimonio
+
+`OUTPUT = KERNEL[1]` trasmette solo il codice del Kernel selezionato. `=>+()` ne fa una cellula con Dream inizialmente vuoto. `OUTPUT = CELL` trasmette invece la struttura della cellula corrente con tutti i Kernel e le loro chiavi, il Dream e la Fitness. Entrambe le forme hanno dominio `CELL_CODE`. Si può usare anche `CELLCODE` nel confronto del dominio. La lettura di `CELL` è di sola lettura. La copia ricostruita riceve una nuova identità locale e conserva l'origine. Parte da `BIRTH` con FIFO e `SIGNAL` vuoti.
+
+```cell
+[Madre]({Kernel: OUTPUT = CELL; SLEEP;})
+[Madre] =>+() [Colonia]
+```
+
+Il trasporto di una rete mantiene l'ordine dei posti e i riferimenti condivisi. Il pacchetto contiene la struttura interna, con gli ordinatori e le informazioni sui collegamenti dinamici. I connettori esterni restano fuori dalla copia. La ricostruzione esegue il codice della copia con un nuovo ciclo. Per riprendere da un'istruzione sospesa con le code originarie usare la [criogenesi](#age-e-criogenesi).
+
+```cell
+[Sistema] []=> [Trasporto]
+[Trasporto] =>+[] [Copia]
+```
+
+In [trasporto.cell](examples/trasporto.cell) il canale riceve una rete annidata, verifica il dominio e la inoltra. La copia calcola `40 + 2` e mostra `42`. Sostituendo `[]=>` con `()=>` si omettono ricorsivamente i Dream di Sistema e Modulo. Quelli delle cellule Base e Incremento restano nella copia. Il trasferimento lascia intatto il patrimonio di partenza. I [test di materializzazione](tests/materialization.test.mjs) verificano anche le copie indipendenti e il passaggio attraverso un salvataggio.
+
+La materializzazione di codice esegue istruzioni ricevute. Collegare questi operatori a sorgenti fidate o predisporre una cellula di controllo a monte.
+
 ### Aggiunta e rimozione in coda
 
 ```text
 [HELLO] = ('Hello')
 [VIDEO-TEXT](1..n) = (RasterizeText) =
 = [HELLO] = [VIDEO-TEXT]
-[FilterChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = SIGNAL;})
-[DeleteChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = SIGNAL;})
-[KEYBOARD] = [FilterChar] =>+ [HELLO] = [VIDEO-TEXT]
-[KEYBOARD] = [DeleteChar] =>- [HELLO] = [VIDEO-TEXT]
+[FilterChar] = ({Kernel: IF INPUT != BACKSPACE : OUTPUT = SIGNAL; SLEEP;})
+[DeleteChar] = ({Kernel: IF INPUT == BACKSPACE : OUTPUT = SIGNAL; SLEEP;})
+[KEYBOARD] = [FilterChar] =>+() [HELLO] = [VIDEO-TEXT]
+[KEYBOARD] = [DeleteChar] =>-() [HELLO] = [VIDEO-TEXT]
 ```
 
 Ogni pressione stimola entrambi i filtri. In ciascun filtro la condizione legge il carattere da `INPUT` una sola volta. Se è vera, il Kernel inoltra il carattere tramite `SIGNAL`. Se è falsa, il Kernel conclude il ciclo senza scrivere in uscita e il ramo si ferma. La forma compatta di `DeleteChar` è `? INPUT == BACKSPACE : OUTPUT = SIGNAL;`.
 
-`=>+` aggiunge lo stimolo in coda alla composizione della destinazione. `=>-` scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Backspace su un tessuto vuoto lascia invariata la composizione. La cellula scollegata resta disponibile per altri Entanglement o per un nuovo inserimento. Il recupero delle cellule rimaste inattive e prive di stimoli è un meccanismo separato da implementare nel runtime di Cell. Nell’esempio i caratteri diversi da Backspace passano per `FilterChar` e occupano un nuovo posto in `HELLO`. Backspace passa per `DeleteChar` e scollega il posto in coda. Si crea una cellula simbolo solo se manca, altrimenti il nuovo posto usa la cellula esistente. L'ordinatore `(1..n)` ereditato da `('Hello')` inizializza la sequenza. Durante l'esecuzione spetta ai Kernel mantenere la sequenza e spostare l'uscita sul nuovo estremo. Dopo una modifica, `HELLO` rilascia la stringa aggiornata a `VIDEO-TEXT`. Il bootstrap esegue `=>+` e `=>-` sui tessuti sequenziali di simboli con ordinatore `(1..n)`. Le modifiche valgono per l’esecuzione corrente.
+Nell'esempio [hello-cell.cell](examples/hello-cell.cell), `=>+()` aggiunge il simbolo alla sequenza. Backspace attiva `=>-()`, che scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Su una trama vuota Backspace lascia invariata la composizione. Il distacco conserva la cellula e gli eventuali altri posti che la usano. I simboli raggiungono `VIDEO-TEXT` come stimoli ordinari.
 
 ### Tessuto di testo sopra Video
 
@@ -1385,7 +1737,7 @@ Nel bootstrap un tessuto specializzato può essere rappresentato da una sola cel
 
 ```text
 [Video]( {Device: VIDEO;} )
-[Audio]( {Device: AUDIO;}{Kernel: SOUND;} )
+[Audio]( {Device: AUDIO;}{Kernel: SOUND INPUT = OUTPUT; SLEEP;} )
 [Printer]( {Device: PRINTER;} )
 [KEYBOARD]( {Device: KEYBOARD;} )
 [Mouse]( {Device: MOUSE;} )
@@ -1407,9 +1759,9 @@ Il bootstrap mostra il video nel terminale, usa l'uscita audio di Windows e pres
 
 ## Kernel 0.3
 
-La 0.3 è in sviluppo. Il primo obiettivo è poter scaricare i sorgenti da GitHub, scrivere un programma e verificarne l'esecuzione con la Cell Machine di riferimento in Node.js. Il set minimo proposto comprende le seguenti operazioni e regole osservabili.
+La versione 0.3.0 si esegue dai sorgenti con Node.js. La tabella collega le operazioni del Kernel alle prove della Machine di riferimento.
 
-| Area | Operazioni da verificare | Prova |
+| Area | Operazioni coperte | Prova |
 | --- | --- | --- |
 | Stimoli | `INPUT` consuma una voce, `SIGNAL` conserva la lettura, `OUTPUT` accoda una copia, `AVAILABLE` distingue una FIFO vuota da un valore `NULL` | [Machine](tests/machine.test.mjs) |
 | Calcolo | `ADD SUB MUL DIV MOD NEG ABS REAL IMAG CONJ`, domini espliciti, ampliamento dei valori liberi e anomalie | [Numeri](tests/numbers.test.mjs) |
@@ -1421,17 +1773,17 @@ La 0.3 è in sviluppo. Il primo obiettivo è poter scaricare i sorgenti da GitHu
 
 ### Prova ripetibile su più implementazioni
 
-Il file [core-0.3.json](tests/fixtures/core-0.3.json) associa al nome di ciascun programma in `examples/` la sequenza di testi attesi su video. Avviare ogni programma con un Dream iniziale pulito e confrontare ogni emissione, inclusi ordine e ripetizioni. Per esempio [kernel-base.cell](examples/kernel-base.cell) emette `42`, `0`, `256`, `3`, `1`. I test dei singoli componenti controllano anche domini, code e stato interno che il testo visualizzato non distingue.
+Il file [core-0.3.json](tests/fixtures/core-0.3.json) raccoglie le sequenze di testi attesi per gli esempi deterministici. Le prove con eventi, limiti di osservazione o dispositivi sono specificate anche in [standalone.test.mjs](tests/standalone.test.mjs). Avviare ogni programma con un Dream iniziale pulito e confrontare ogni emissione, inclusi ordine e ripetizioni. Per esempio [kernel-base.cell](examples/kernel-base.cell) emette `42`, `0`, `256`, `3`, `1`. I test dei singoli componenti controllano anche domini, code e stato interno che il testo visualizzato non distingue.
 
 Eseguire `node --test tests/standalone.test.mjs` per provare gli esempi con una Machine indipendente e `node --test` per la suite completa. Il confronto dei risultati va mantenuto durante il passaggio a una Machine nativa. Il file JSON descrive risultati osservabili, senza imporre un formato binario agli opcode.
 
-### Questioni aperte prima della 0.3
+### Limiti della versione 0.3.0
 
-La ripetizione autonoma dei Kernel collegati richiede altre verifiche. La tabella seguente distingue i limiti attuali dalle funzionalità sperimentali di evoluzione e distribuzione.
+La tabella seguente distingue i limiti attuali dalle funzionalità sperimentali di evoluzione e distribuzione.
 
 ## Stato delle regole
 
-Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine 0.3-dev eseguono oggi dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
+Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine 0.3.0 eseguono oggi dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
 
 | Regola | Stato nel bootstrap |
 | --- | --- |
@@ -1440,15 +1792,15 @@ Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio.
 | Ricircolo con `.` | Verificati ritorno locale e di catena, ingressi sequenziali e paralleli, prima trama annidata e uscite audio indipendenti. Vedi i [test di ricircolo](tests/feedback.test.mjs). |
 | Nomi, indici e librerie | Verificati costanti numeriche, cellule inizializzate, alias di trama, caricamento al primo riferimento e assegnazione automatica in assenza del file. Una libreria invalida produce un errore. |
 | Entanglement | Verificati chiavi sparse con dominio, FIFO distinte, lettura distruttiva di INPUT, SIGNAL condiviso, ultimo OUTPUT, ADDRESS e modifica dinamica dei legami. |
-| Kernel | Più Kernel condividono il Dream e competono per le letture. Nelle cellule senza collegamenti di ingresso il bootstrap ripete i cicli autonomi che modificano il Dream o contengono `DELAY`. |
-| Composizione dinamica | Aggiunta e distacco in coda in Hello, priorità di inserimento alla composizione e clonazione dichiarativa in Brilla. Le mutazioni dinamiche `=>+` e `=>-` pilotate da un dispositivo sono limitate ai tessuti di simboli. |
-| Clonazione e distribuzione | CLONE locale e remoto, firma di origine condivisa, copie indipendenti del Dream, FIFO e SIGNAL inizialmente vuoti. La Machine distribuisce i nuovi stimoli con pesi basati sui tempi e sul lavoro in corso. Restano da completare il trasferimento programmabile delle code e la sincronizzazione delle repliche di riserva. |
-| Ciclo di vita | Verificati SLEEP, WAKE, veto e risveglio al primo stimolo. Restano da sviluppare la raccolta generale delle cellule inattive e l'archiviazione opzionale delle cellule sospese. |
+| Kernel | Più Kernel condividono il Dream e competono per le letture. I cicli autonomi proseguono anche a FIFO vuota, senza scritture nel Dream e senza `DELAY`. |
+| Composizione dinamica | Verificati inserimento strutturale, materializzazione di dati e codice, distacco, trasporto ricorsivo con e senza i Dream delle trame. Le prove coprono sequenze dinamiche, offset, rami paralleli, ritorno locale e ripristino delle FIFO. |
+| Clonazione e distribuzione | CLONE locale e remoto, firma di origine condivisa, copie indipendenti del Dream, FIFO e SIGNAL inizialmente vuoti. La Machine distribuisce i nuovi stimoli con pesi basati sui tempi e sul lavoro in corso. Il programma può trasferire un lotto tramite AVAILABLE, INPUT e OUTPUT. La sincronizzazione delle riserve resta in verifica. |
+| Ciclo di vita | Verificati SLEEP, WAKE, veto e risveglio al primo stimolo. Verificate le direttive NOT persistenti e la raccolta per inattività. Resta sperimentale l'archiviazione delle cellule sospese. |
 | RNA | Aggiunta e sostituzione di Kernel tramite codice Cell, con validazione prima dell'innesto. Vedi i [test di esecuzione](tests/rna.test.mjs). |
-| Sincronizzazione osservando `OUTPUT(Audio)` | Verificata in Brilla. Restano aperte le attese su più sorgenti. |
+| Sincronizzazione osservando `OUTPUT(Audio)` | Verificata in Brilla. `WAIT` supporta condizioni su più sorgenti con `AND`, `OR` e parentesi. |
 | Dream | Memoria indicizzata, richiamo esatto e previsione numerica sperimentale a base radiale. Le trame numeriche sequenziali annidate apprendono ma eseguono ancora i propri membri. Restano da sviluppare il modello multidimensionale generale e la risposta autonoma dei tessuti. |
 | Fitness | Il fattoriale usa una prima politica di clonazione e riduzione delle repliche. Restano da sviluppare la valutazione congiunta di CPU, memoria e code, la mutazione automatica dei Kernel e la verifica isolata dei candidati. |
-| Genome | Il sorgente può inizializzare il Dream. Il contatore conserva la memoria nel backup locale della build. Restano da sviluppare il salvataggio e ripristino dell'intero organismo evoluto, la trascrizione inversa in Cell e la distribuzione persistente del Genome. |
+| Genome | Il sorgente può inizializzare il Dream. La Machine salva e ripristina lo stato tramite checkpoint. Monitor e blockchain opzionali supportano il [recupero](docs/recovery.md). La trascrizione automatica dello stato evoluto in sorgente Cell resta un obiettivo di ricerca. |
 | Studio e Machine | Esecuzione normale e debug, più Machine, osservazione e riconnessione allo stesso programma finché la Machine resta attiva. La chiusura dell'editor e l'arresto della Machine hanno effetti diversi. |
 | Audio | Riproduzione di voci distinte e sincronizzazione nell'esempio Brilla. Resta aperto il riuso dei campioni audio tramite Dream. |
 | Ordinatori composti | `(n-1=n)` funziona in parallelo e `1..n-1=n` in sequenza. Le liste combinate come `1,4,6=n=3,4,2` collegano le sorgenti all'ultimo posto e la sua uscita alle destinazioni. In `1..(2,3)..4` i rami paralleli convergono in ordine di arrivo. L'indice relativo `=1` richiede una regola completa. |

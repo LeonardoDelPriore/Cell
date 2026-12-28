@@ -1,0 +1,6 @@
+' Ogni stimolo aggiunge una cellula tra A e B e attiva la rete.
+[Generatore]({Kernel: OUTPUT = 10; OUTPUT = 20; OUTPUT = 30; SLEEP;})
+[A]({Kernel: INPUT; OUTPUT = 0; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[RETE](1..+..k..2) = (A),(B)
+[Generatore] =>+() [RETE] = [VIDEO-TEXT]

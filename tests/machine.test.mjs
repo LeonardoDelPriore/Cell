@@ -29,7 +29,7 @@ for (const slow of [2, 3]) {
     const wait = new Promise(resolve => { release = resolve; });
     const order = slow === 2 ? "1..(2,3)..4" : "1..(n-1, 2)..n";
     const {cells, events} = await run(`
-[A]({Kernel: OUTPUT = 1;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
 [B]({Kernel: DELAY 2; OUTPUT = 2; SLEEP;})
 [C]({Kernel: DELAY 3; OUTPUT = 3; SLEEP;})
 [D]({Kernel: DELAY 4; OUTPUT = INPUT; SLEEP;})
@@ -53,11 +53,11 @@ for (const slow of [2, 3]) {
 
 test("NULL sostituisce lo stimolo precedente, un Kernel senza OUTPUT ferma il ramo", async () => {
   const {emitted} = await run(`
-[A]({Kernel: OUTPUT = 7;})
-[B]({Kernel: INPUT; OUTPUT = NULL;})
-[C]({Kernel: OUTPUT = INPUT;})
-[D]({Kernel: DREAM[0] = INPUT;})
-[E]({Kernel: OUTPUT = 9;})
+[A]({Kernel: OUTPUT = 7; SLEEP;})
+[B]({Kernel: INPUT; OUTPUT = NULL; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[D]({Kernel: DREAM[0] = INPUT; SLEEP;})
+[E]({Kernel: OUTPUT = 9; SLEEP;})
 [R](1..n) = (A),(B),(C),(D),(E)
 = [R]`);
   assert.deepEqual(emitted("C"), [null]);
@@ -66,12 +66,12 @@ test("NULL sostituisce lo stimolo precedente, un Kernel senza OUTPUT ferma il ra
 
 test("sotto-ordinatore: un ramo silenzioso lascia passare il risultato dell'altro", async () => {
   const {emitted} = await run(`
-[Origine]({Kernel: OUTPUT = 7;})
-[Passo]({Kernel: OUTPUT = INPUT;})
-[Prima]({Kernel: OUTPUT = INPUT;})
-[Filtro]({Kernel: INPUT;})
-[Seconda]({Kernel: OUTPUT = INPUT;})
-[Fine]({Kernel: OUTPUT = INPUT;})
+[Origine]({Kernel: OUTPUT = 7; SLEEP;})
+[Passo]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Prima]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Filtro]({Kernel: INPUT; SLEEP;})
+[Seconda]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Fine]({Kernel: OUTPUT = INPUT; SLEEP;})
 [R](1..3..(4,5)..n) = (Origine),(Passo),(Prima),(Filtro),(Seconda),(Fine)
 = [R]`);
   assert.deepEqual(emitted("Passo"), ["7"]);
@@ -84,12 +84,12 @@ for (const parallel of [true, false]) {
     let release;
     const wait = new Promise(resolve => { release = resolve; });
     const {events, cells, emitted} = await run(`
-[A]({Kernel: OUTPUT = 1;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
 [B]({Kernel: DELAY 2; OUTPUT = 2; SLEEP;})
-[C]({Kernel: OUTPUT = INPUT;})
-[D]({Kernel: OUTPUT = 4;})
-[E]({Kernel: OUTPUT = INPUT;})
-[F]({Kernel: DELAY 6; IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT; SLEEP;}${parallel ? "{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];}" : ""})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[D]({Kernel: OUTPUT = 4; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT; SLEEP;})
+[F]({Kernel: DELAY 6; IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT; SLEEP;}${parallel ? "{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2]; SLEEP;}" : ""})
 [RETE](1..(2..3,4..5)${end}) = (A),(B),(C),(D),(E),(F)
 = [RETE]`, {
       instruction(step) {
@@ -110,13 +110,13 @@ for (const parallel of [true, false]) {
 
 test("sotto-ordinatore ricorsivo dentro un ramo", async () => {
   const {emitted} = await run(`
-[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: OUTPUT = 2;})
-[C]({Kernel: OUTPUT = 3;})
-[D]({Kernel: OUTPUT = 4;})
-[E]({Kernel: OUTPUT = INPUT;})
-[F]({Kernel: OUTPUT = 6;})
-[G]({Kernel: OUTPUT = INPUT;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = 2; SLEEP;})
+[C]({Kernel: OUTPUT = 3; SLEEP;})
+[D]({Kernel: OUTPUT = 4; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT; SLEEP;})
+[F]({Kernel: OUTPUT = 6; SLEEP;})
+[G]({Kernel: OUTPUT = INPUT; SLEEP;})
 [R](1..(2..(3,4)..5,6)..n) = (A),(B),(C),(D),(E),(F),(G)
 = [R]`);
   assert.deepEqual(emitted("E").sort(), ["3","4"]);
@@ -124,13 +124,13 @@ test("sotto-ordinatore ricorsivo dentro un ramo", async () => {
 });
 
 const editable = `
-[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: OUTPUT = 2;})
-[C]({Kernel: OUTPUT = INPUT;})
-[D]({Kernel: OUTPUT = 4;})
-[E]({Kernel: OUTPUT = INPUT;})
-[F]({Kernel: IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT;}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];}{Kernel: IF AVAILABLE(INPUT[3]) > 0 : OUTPUT = INPUT[3];})
-[G]({Kernel: OUTPUT = 7;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = 2; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[D]({Kernel: OUTPUT = 4; SLEEP;})
+[E]({Kernel: OUTPUT = INPUT; SLEEP;})
+[F]({Kernel: IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT; SLEEP;}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2]; SLEEP;}{Kernel: IF AVAILABLE(INPUT[3]) > 0 : OUTPUT = INPUT[3]; SLEEP;})
+[G]({Kernel: OUTPUT = 7; SLEEP;})
 [RETE](1..(2..3,4..5),6) = (A),(B),(C),(D),(E),(F)`;
 
 test("innesto e rimozione idempotenti in un gruppo di rami", async () => {
@@ -152,8 +152,8 @@ test("innesto e rimozione idempotenti in un gruppo di rami", async () => {
 test("testa e coda sono relative al segnaposto anche dopo rimozioni", async () => {
   for (const [operator, expected] of [["+>", ["I","G","H"]], [">+", ["G","H","I"]]]) {
     const source = `${editable.replace(",6)", ",n)")}
-[H]({Kernel: OUTPUT = 8;})
-[I]({Kernel: OUTPUT = 9;})
+[H]({Kernel: OUTPUT = 8; SLEEP;})
+[I]({Kernel: OUTPUT = 9; SLEEP;})
 [RETE](1..(2..3,4..5,+),n) =+> (G)
 [RETE](1..(2..3,4..5,+),n) =>+ (H)
 [RETE](1..(2..3,4..5,+),n) =+> (I)
@@ -180,9 +180,9 @@ test("l'innesto non può cambiare altri rami della rete", async () => {
 
 test("estensione e rimozione in coda con estremo fisso o relativo", async () => {
   for (const order of ["1..2", "1..n"]) {
-    const source = `[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: OUTPUT = INPUT;})
-[G]({Kernel: OUTPUT = INPUT;})
+    const source = `[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[G]({Kernel: OUTPUT = INPUT; SLEEP;})
 [R](${order}) = (A),(B)
 [R] =+> (G)`;
     const added = await run(source + "\n= [R]");
@@ -200,10 +200,10 @@ test("rami discendenti con indici relativi", async () => {
 });
 
 const shared = `
-[A]({Kernel: OUTPUT = 1;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
 [B]({Kernel: DELAY 2; OUTPUT = 2; SLEEP;})
 [C]({Kernel: DELAY 3; OUTPUT = 3; SLEEP;})
-[D]({Kernel: OUTPUT = INPUT;})
+[D]({Kernel: OUTPUT = INPUT; SLEEP;})
 [G]({Kernel: DELAY 5; OUTPUT = INPUT; SLEEP;})
 [RETE](1..(2,3)..4) = (A),(B),(C),(D)`;
 
@@ -243,14 +243,14 @@ test("rimozione dell'innesto condiviso ripristina i due percorsi", async () => {
 
 test("solo i rami con il segnaposto attraversano il ricevitore condiviso", async () => {
   const source = shared.replace("[RETE](1..(2,3)..4) = (A),(B),(C),(D)",
-    "[E]({Kernel: OUTPUT = 9;})\n[RETE](1..(2,3,4)..n) = (A),(B),(E),(C),(D)");
+    "[E]({Kernel: OUTPUT = 9; SLEEP;})\n[RETE](1..(2,3,4)..n) = (A),(B),(E),(C),(D)");
   const {emitted} = await run(source + "\n[RETE](1..(2..+,3,4..+)..n) =+> (G)\n= [RETE]");
   assert.deepEqual(emitted("G").sort(), ["2","3"]);
   assert.deepEqual(emitted("D").sort(), ["2","3","9"]);
 });
 
 test("la virgola collega i due rami a ingressi distinti di G", async () => {
-  const {machine,emitted} = await run(shared.replace("DELAY 5; OUTPUT = INPUT;", "IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT;}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];") + `
+  const {machine,emitted} = await run(shared.replace("DELAY 5; OUTPUT = INPUT;", "IF AVAILABLE(INPUT) > 0 : OUTPUT = INPUT; SLEEP;}{Kernel: IF AVAILABLE(INPUT[2]) > 0 : OUTPUT = INPUT[2];") + `
 [RETE](1..(2,3),+..4) =+> (G)
 = [RETE]`);
   assert.deepEqual(machine.names.get("G").entanglements.input.map(b => b.from.name), ["B","C"]);
@@ -258,13 +258,13 @@ test("la virgola collega i due rami a ingressi distinti di G", async () => {
 });
 
 const linearNetwork = order => `
-[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: OUTPUT = INPUT;})
-[C]({Kernel: OUTPUT = INPUT;})
-[D]({Kernel: OUTPUT = INPUT;})
-[G]({Kernel: OUTPUT = INPUT;})
-[H]({Kernel: OUTPUT = INPUT;})
-[I]({Kernel: OUTPUT = INPUT;})
+[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[D]({Kernel: OUTPUT = INPUT; SLEEP;})
+[G]({Kernel: OUTPUT = INPUT; SLEEP;})
+[H]({Kernel: OUTPUT = INPUT; SLEEP;})
+[I]({Kernel: OUTPUT = INPUT; SLEEP;})
 [RETE](${order}) = (A),(B),(C),(D)`;
 
 test("innesto sequenziale: la coda resta ancorata a n-1 e n", async () => {
@@ -319,8 +319,8 @@ test("in discesa la testa dell'innesto viene attraversata per prima", async () =
 });
 
 const chain = (body, first = "OUTPUT = 10;") => `
-[A]({Kernel: ${first}})
-[B]({Kernel: ${body}})
+[A]({Kernel: ${first} SLEEP;})
+[B]({Kernel: ${body.includes("SLEEP;") ? body : body+" SLEEP;"}})
 [T](1..n) = [A][B]`;
 
 test("KERNELID separa i rami, CELLID e PARENTID sono locali e di sola lettura",async ()=>{
@@ -548,7 +548,7 @@ test("la replica eredita le chiavi dei connettori e riceve nuove FIFO",async t=>
 });
 
 test("due Kernel competono sulla FIFO e una lettura a vuoto azzera SIGNAL", async () => {
-  const { emitted, cells } = await run(chain("OUTPUT = INPUT;}{Kernel: OUTPUT = INPUT;"));
+  const { emitted, cells } = await run(chain("OUTPUT = INPUT; SLEEP;}{Kernel: OUTPUT = INPUT; SLEEP;"));
   assert.deepEqual(emitted("B"), ["10",null]);
   assert.equal(cells[1].runtime.input[0].last, null);
   assert.equal(cells[1].runtime.output[0].last, null);
@@ -573,13 +573,13 @@ test("un indirizzo può essere copiato e scollegato senza consumare l'ingresso",
   assert.equal(cells[1].entanglements.output[0].to, null);
 });
 
-test("BIRTH, versione, stato sconosciuto e veto condizionato", async () => {
+test("BIRTH, versione, stato sconosciuto e CLONE esplicito", async () => {
   const { cells, emitted } = await run(chain("IF STATE == BIRTH : OUTPUT = VERSION; IF STATE == FUTURE : OUTPUT = 3; CLONE; IF NEXT STATE == CLONING : NOT CLONE;"), {machine:{version:"123456"}});
   assert.deepEqual(emitted("B"), ["123456"]);
-  assert.equal(cells.length, 3);
+  assert.equal(cells.length, 4);
   assert.equal(cells[1].runtime.state, "RUNNING");
   assert.throws(() => compileSource(chain("STATE = BIRTH;")));
-  assert.throws(() => compileSource(chain("NOT CLONE;")));
+  assert.deepEqual(cells[1].runtime.disabled,["CLONING"]);
 });
 
 test("il clone eredita un Dream indipendente, nasce con FIFO e SIGNAL vuoti", async () => {
@@ -597,8 +597,8 @@ test("il clone eredita un Dream indipendente, nasce con FIFO e SIGNAL vuoti", as
 });
 
 test("inserimenti, rimozioni e libreria (+)", async () => {
-  const source = `[A]({Kernel: OUTPUT = 4;})
-[B]({Kernel: OUTPUT = 6;})
+  const source = `[A]({Kernel: OUTPUT = 4; SLEEP;})
+[B]({Kernel: OUTPUT = 6; SLEEP;})
 [Somma] (1..n) = [A] >+ (+)
 [Somma] =>+ (+)
 [Somma] =+> (B)
@@ -614,12 +614,12 @@ test("una replica esegue il Kernel su una seconda Machine tramite bridge", { tim
   bridge.spawn("M2", "123456");
   try {
     const source = `[B]({Kernel: IF INPUT == 'a' : CLONE 'M2'; DREAM[KERNELID][1] = CELLID; DREAM[KERNELID][2] = PARENTID; OUTPUT = VERSION; SLEEP;})
-[C]({Kernel: OUTPUT = INPUT;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
 [T](1..n) = (KEYBOARD)[B][C]`;
     const result = await run(source, {machine:{bridge}, events:[{type:"KEYBOARD", value:"abcdef"}]});
     const outputs = result.emitted("C");
     assert.equal(outputs.length, 6);
-    assert.equal(outputs[0], "0.3-dev");
+    assert.equal(outputs[0], "0.3.0");
     assert.ok(outputs.includes("123456"));
     const remote = result.cells.find(c=>c.runtime.machine==="M2");
     assert.deepEqual(result.machine.read(remote,"DREAM[1]"),{"1":remote.cellIndex,"2":result.machine.names.get("B").cellIndex});
@@ -663,10 +663,39 @@ test("due Kernel collegati avanzano indipendentemente e il riposo non consuma la
   assert.equal(machine.read(b,"INPUT"),"10");
 });
 
-test("riscrivere un valore immutato ferma i cicli senza avanzamento", async () => {
-  const {emitted} = await run("[C]({Kernel: DREAM[1] = 4; OUTPUT = DREAM[1];})",
-    {signal:AbortSignal.timeout(3000)});
-  assert.deepEqual(emitted("C"),["4","4"]);
+test("il primo risultato raggiunge la cellula successiva mentre un altro Kernel è in DELAY", async () => {
+  let release;
+  const gate = new Promise(resolve=>{ release=resolve; });
+  const received = [];
+  await run(`
+[A]({Kernel: DELAY 500; OUTPUT = 2; SLEEP;}{Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..n) = (A),(B)
+= [Rete]`, {
+    signal:AbortSignal.timeout(3000),
+    instruction(step, line, stimulus, signal) {
+      if (step.function === "DELAY") {
+        signal.addEventListener("abort",release,{once:true});
+        return gate;
+      }
+    },
+    trace(event) {
+      if (event.kind !== "fifo" || event.cell.name !== "B") return;
+      received.push(event.stimulus);
+      if (event.stimulus === "1") release();
+    },
+  });
+  assert.deepEqual(received,["1","2"]);
+});
+
+test("riscrivere un valore immutato mantiene attivo il Kernel",async()=>{
+  const stop=new AbortController(), done=new Error("fine");
+  const values=[];
+  await assert.rejects(run("[C]({Kernel: DREAM[1] = 4; OUTPUT = DREAM[1];})",{
+    signal:AbortSignal.any([stop.signal,AbortSignal.timeout(3000)]),
+    trace(e){ if (e.kind==="fifo" && values.push(e.stimulus)===5) stop.abort(done); }
+  }),error=>error===done);
+  assert.deepEqual(values,["4","4","4","4","4"]);
 });
 
 test("un'uscita aperta accumula dati e solo la soglia rallenta il produttore",async ()=>{
@@ -739,10 +768,10 @@ test("un collegamento creato dal Kernel consegna sul nuovo canale", async () => 
 });
 
 test("la trama esterna raccoglie entrambe le uscite e attiva tutti gli ingressi della successiva", async () => {
-  const result = await run(`[A]({Kernel: OUTPUT = 1;})
-[B]({Kernel: OUTPUT = 2;})
-[C]({Kernel: OUTPUT = 3;})
-[D]({Kernel: OUTPUT = 4;})
+  const result = await run(`[A]({Kernel: OUTPUT = 1; SLEEP;})
+[B]({Kernel: OUTPUT = 2; SLEEP;})
+[C]({Kernel: OUTPUT = 3; SLEEP;})
+[D]({Kernel: OUTPUT = 4; SLEEP;})
 [Prima](n) = [A][B]
 [Dopo](n) = [C][D]
 [T](1..n) = [Prima][Dopo]`);
@@ -755,12 +784,12 @@ test("system.cell fornisce (+) come sequenza di tre istruzioni indipendenti", as
   assert.equal(result.emitted("+").at(-1), "3");
   assert.deepEqual(result.machine.names.get("+").genotype,
     ["READ INPUT valore","ADD DREAM[0], @valore","OUTPUT = DREAM[0]","SLEEP"]);
-  assert.ok(!compileSource("[A]({Kernel: OUTPUT = 1;})").some(c => c.name === "+"));
+  assert.ok(!compileSource("[A]({Kernel: OUTPUT = 1; SLEEP;})").some(c => c.name === "+"));
 });
 
 test("una definizione nota precede il file locale che può ridefinire system.cell", async t => {
   const source = "[R](1..n) = (1),(+)";
-  const local = "[+]({Kernel: OUTPUT = 9;})";
+  const local = "[+]({Kernel: OUTPUT = 9; SLEEP;})";
   assert.deepEqual((await run(local + "\n" + source)).emitted("+"),["9"]);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),"cell-library-"));
   t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
@@ -802,9 +831,9 @@ test("un sorgente modificato aggiorna il codice anche se i nomi restano identici
 });
 
 test("OUTPUT predefinito usa solo la prima uscita", async () => {
-  const result = await run(`[S]({Kernel: OUTPUT = 1; OUTPUT[2] = 2;})
-[A]({Kernel: OUTPUT = INPUT;})
-[B]({Kernel: OUTPUT = INPUT;})
+  const result = await run(`[S]({Kernel: OUTPUT = 1; OUTPUT[2] = 2; SLEEP;})
+[A]({Kernel: OUTPUT = INPUT; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
 [S] = [A]
 [S] = [B]`);
   assert.deepEqual(result.emitted("A"), ["1"]);
@@ -823,13 +852,37 @@ test("due processi Cell Machine distinti scambiano stimoli via TCP locale", { ti
     const [socket] = await Promise.race([connection, exit.then(() => {throw Error("Peer terminato prima della connessione");})]);
     server.close();
     bridge.connectStream("process-2", socket);
-    const result = await run(`[B]({Kernel: IF INPUT == '+' : CLONE 'process-2'; IF MACHINE == 'process-2' : OUTPUT = SIGNAL;})
-[C]({Kernel: OUTPUT = INPUT;})
+    const outputs = [], frames = [];
+    const session = bridge.session((cell,frame)=>frames.push(frame));
+    try {
+      await run(`
+[A]({Kernel: OUTPUT = NULL; SLEEP;})
+[B]({Kernel:
+  IF MACHINE == 'local' : CLONE 'process-2';
+  IF MACHINE == 'local' : SLEEP;
+  ADD DREAM[1], 1;
+  OUTPUT = DREAM[1];
+  DELAY 10;
+  IF DREAM[1] == 3 : SLEEP;
+})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..n) = (A),(B),(C)
+= [Rete] = [VIDEO-TEXT]`, {
+        machine:{bridge:session}, signal:AbortSignal.timeout(5000),
+        output:(_cell,_line,value)=>outputs.push(value.text),
+      });
+      assert.deepEqual(outputs,["1","2","3"]);
+      assert.deepEqual(frames.filter(frame=>frame.kind==="fifo").map(frame=>frame.stimulus),outputs);
+      assert.ok(frames.every(frame=>frame.machine==="process-2"));
+    } finally { await session.close(); }
+    assert.equal((await bridge.describe("process-2")).cells,0);
+    const result = await run(`[B]({Kernel: IF INPUT == '+' : CLONE 'process-2'; IF MACHINE == 'process-2' : OUTPUT = SIGNAL; SLEEP;})
+[C]({Kernel: OUTPUT = INPUT; SLEEP;})
 [T](1..n) = (KEYBOARD)[B][C]`, { machine:{bridge}, events:[{type:"KEYBOARD", value:"+àààààà"}] });
     assert.ok(result.emitted("C").includes("à"));
-    const typed = await run(`[S]({Kernel: IF INPUT == '+' : OUTPUT = '+'; IF SIGNAL != '+' : OUTPUT = BYTE(255);})
-[B]({Kernel: IF INPUT == '+' : CLONE 'process-2'; IF MACHINE == 'process-2' : OUTPUT = SIGNAL;})
-[C]({Kernel: ADD DREAM[0], INPUT, 1; OUTPUT = DREAM[0];})
+    const typed = await run(`[S]({Kernel: IF INPUT == '+' : OUTPUT = '+'; IF SIGNAL != '+' : OUTPUT = BYTE(255); SLEEP;})
+[B]({Kernel: IF INPUT == '+' : CLONE 'process-2'; IF MACHINE == 'process-2' : OUTPUT = SIGNAL; SLEEP;})
+[C]({Kernel: ADD DREAM[0], INPUT, 1; OUTPUT = DREAM[0]; SLEEP;})
 [T](1..n) = (KEYBOARD)[S][B][C]`, { machine:{bridge}, events:[{type:"KEYBOARD", value:"+abcdef"}] });
     assert.ok(typed.emitted("C").some(x => x.domain === "BYTE" && x.value === "0"));
   } finally {
@@ -858,9 +911,9 @@ test("FIFO preesistente, cache e Dream sono separati alla clonazione", async () 
 });
 
 test("l'indice sceglie la FIFO indipendentemente dal ramo che attiva il Kernel", async () => {
-  const result = await run(`[Uno]({Kernel: OUTPUT = 3;})
-[Due]({Kernel: OUTPUT = 7;})
-[Leggi]({Kernel: OUTPUT = INPUT[2];})
+  const result = await run(`[Uno]({Kernel: OUTPUT = 3; SLEEP;})
+[Due]({Kernel: OUTPUT = 7; SLEEP;})
+[Leggi]({Kernel: OUTPUT = INPUT[2]; SLEEP;})
 [T](1..n-1=n) = [Uno][Due][Leggi]`);
   const cell = result.machine.names.get("Leggi");
   assert.deepEqual(result.emitted("Leggi"), [null,"7"]);
@@ -869,8 +922,8 @@ test("l'indice sceglie la FIFO indipendentemente dal ramo che attiva il Kernel",
 });
 
 test("la somma usa il Dream su ingressi multipli", async () => {
-  const result = await run(`[A]({Kernel: OUTPUT = 4;})
-[B]({Kernel: OUTPUT = 6;})
+  const result = await run(`[A]({Kernel: OUTPUT = 4; SLEEP;})
+[B]({Kernel: OUTPUT = 6; SLEEP;})
 [Somma](n-1=n) = [A][B](+)`);
   assert.equal(result.emitted("+").at(-1), "10");
 });

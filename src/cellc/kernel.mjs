@@ -32,15 +32,22 @@ function resolveIndex(text, memory, identity) {
   });
 }
 
-export function* kernelSteps(code, memory, stimulus, trace, readInput = () => stimulus, identity) {
-  const loops = [];
-  let iterations = 0;
+function resolveGuard(guard,resolve) {
+  if (!guard) return guard;
+  if (guard.terms) return {...guard,terms:guard.terms.map(term=>resolveGuard(term,resolve))};
+  return {...guard,left:resolve(guard.left),right:resolve(guard.right)};
+}
+
+export function* kernelSteps(code, memory, stimulus, trace, readInput = () => stimulus, identity, frame = {}) {
+  const loops = frame.loops ??= [];
+  frame.iterations ??= 0;
   function integer(token) {
     const raw = /^\((-?\d+)\)$/.exec(token)?.[1] ?? (/^-?\d+$/.test(token) ? token : display(readRegister(memory, token)));
     if (!/^-?\d+$/.test(String(raw))) throw new CellError("intero atteso: " + token);
     return BigInt(raw);
   }
-  for (let pc = 0; pc < code.length; pc += 1) {
+  for (let pc = frame.pc ?? 0; pc < code.length; pc += 1) {
+    frame.pc = pc + 1;
     const step = code[pc];
     if (step.function === "READ INPUT") {
       memory.set(step.target, readInput());
@@ -59,7 +66,7 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
         if (pc < 0) throw new CellError("FOR senza NEXT");
       } else loops.push({ pc, limit: step.limit });
     } else if (step.op === "next") {
-      if (++iterations > 100000) throw new CellError("esecuzione troppo lunga");
+      if (++frame.iterations > 100000) throw new CellError("esecuzione troppo lunga");
       const loop = loops.at(-1);
       const next = integer(step.name) + 1n;
       memory.set(step.name, String(next));
@@ -68,26 +75,23 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
     } else if (step.arithmetic || (step.function === "ACTION" && (step.control || step.text.includes("[")))) {
       const resolve = text => resolveIndex(text, memory, identity);
       yield { ...step, target:resolve(step.target), operand:resolve(step.operand),
-        addend:resolve(step.addend), ...(step.filter && {filter:{...step.filter,left:resolve(step.filter.left),right:resolve(step.filter.right)}}), guard:step.guard && {
-          ...step.guard, left:resolve(step.guard.left), right:resolve(step.guard.right),
-        } };
+        addend:resolve(step.addend), ...(step.filter && {filter:{...step.filter,left:resolve(step.filter.left),right:resolve(step.filter.right)}}), guard:resolveGuard(step.guard,resolve) };
       continue;
     } else if (step.function === "ALLOC PIXELS") {
       memory.set(step.target, { type: "pixel-buffer", tiles: [] });
     } else if (step.function === "EACH") {
       const input = display(readRegister(memory, step.source));
       if (input != null && typeof input === "object") throw new CellError("EACH richiede un valore testuale o numerico");
-      const symbols = String(input ?? "")[Symbol.iterator]();
-      const first = symbols.next();
-      if (first.done) {
+      const symbols = Array.from(String(input ?? ""));
+      if (!symbols.length) {
         let depth = 1;
         while (depth && ++pc < code.length) {
           if (code[pc].function === "EACH") depth += 1;
           if (code[pc].function === "END EACH") depth -= 1;
         }
       } else {
-        memory.set(step.target, first.value);
-        loops.push({ pc, target: step.target, symbols });
+        memory.set(step.target, symbols[0]);
+        loops.push({ pc, target: step.target, symbols, index:0 });
       }
     } else if (step.function === "LOOKUP") {
       memory.set(step.target, lookupTable(step.table,readRegister(memory,step.source)));
@@ -98,10 +102,9 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
       buffer.tiles.push(glyph);
     } else if (step.function === "END EACH") {
       const loop = loops.at(-1);
-      const next = loop.symbols.next();
-      if (next.done) loops.pop();
+      if (++loop.index >= loop.symbols.length) loops.pop();
       else {
-        memory.set(loop.target, next.value);
+        memory.set(loop.target, loop.symbols[loop.index]);
         pc = loop.pc;
       }
     } else {

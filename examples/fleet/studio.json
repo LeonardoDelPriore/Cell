@@ -1,0 +1,4 @@
+[
+  {"id":"Nord","url":"http://127.0.0.1:5391","credentials":"build/fleet/nord.identity.admin"},
+  {"id":"Sud","url":"http://127.0.0.1:5392","credentials":"build/fleet/sud.identity.admin"}
+]

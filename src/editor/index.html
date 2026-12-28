@@ -6,6 +6,7 @@
   <title>Cell Studio</title>
   <link rel="icon" href="/cell-logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/editor.css">
+  <script type="module" src="/fleet.mjs"></script>
   <script type="module" src="/editor.mjs"></script>
 </head>
 <body>
@@ -32,6 +33,7 @@
           <input id="access-token" type="password" placeholder="Token, se richiesto" aria-label="Token Cell Machine" autocomplete="off">
         </form>
         <div id="machine-list"></div>
+        <button id="manage-fleet">Monitor e blockchain</button>
         <div id="running-programs"></div>
         <p id="machine-status" role="status">Connessione in corso…</p>
       </section>
@@ -88,5 +90,11 @@
     </aside>
   </main>
   <footer><span id="status" role="status">Caricamento…</span><div class="audio-controls"><output id="audio-status" aria-live="polite"></output><label><input type="checkbox" id="sound" checked> Audio</label></div></footer>
+  <dialog id="fleet" aria-labelledby="fleet-heading">
+    <div class="heading"><h2 id="fleet-heading">Monitor e blockchain</h2><button id="fleet-close">Chiudi</button></div>
+    <div class="fleet-row"><label>Computer <select id="fleet-host"></select></label><button id="fleet-refresh">Aggiorna</button></div>
+    <p id="fleet-message" role="status"></p>
+    <div id="fleet-content"></div>
+  </dialog>
 </body>
 </html>

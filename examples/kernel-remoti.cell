@@ -1,0 +1,20 @@
+' Il primo Kernel crea la replica. Su M2 due Kernel si sincronizzano nel Dream.
+[Coppia](
+  {Kernel:
+    IF MACHINE != 'M2' : CLONE 'M2';
+    IF MACHINE != 'M2' : SLEEP;
+    WAIT STATE(KERNEL[2]) == WAITING;
+    OUTPUT = 10;
+    DREAM[via] = 1;
+    IF MACHINE == 'M2' : SLEEP;
+  }
+  {Kernel:
+    IF MACHINE != 'M2' : SLEEP;
+    WAIT DREAM[via] == 1;
+    DELAY 50;
+    ADD DREAM[passo], 1;
+    OUTPUT = DREAM[passo];
+    IF DREAM[passo] == 3 : SLEEP;
+  }
+)
+[Coppia] = [VIDEO-TEXT]

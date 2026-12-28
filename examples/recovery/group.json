@@ -1,0 +1,5 @@
+{
+  "machines":["examples/recovery/a.json","examples/recovery/b.json"],
+  "manifest":"build/recovery/group.json",
+  "interval":1000
+}

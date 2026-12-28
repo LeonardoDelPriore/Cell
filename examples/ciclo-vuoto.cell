@@ -1,0 +1,11 @@
+' La sorgente tace. Il lettore continua a leggere la FIFO vuota.
+' Il contatore termina il terzo ciclo con SLEEP.
+[Silenzio]({Kernel: INPUT; SLEEP;})
+[Lettore]({Kernel:
+  INPUT;
+  IF SIGNAL == NULL : ADD DREAM[letture], 1;
+  OUTPUT = DREAM[letture];
+  IF DREAM[letture] == 3 : SLEEP;
+})
+[RETE](1..n) = (Silenzio),(Lettore)
+= [RETE] = [VIDEO-TEXT]

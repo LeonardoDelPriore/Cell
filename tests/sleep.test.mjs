@@ -153,5 +153,11 @@ test("la politica di Machine propone SLEEP e il prossimo stimolo riattiva la cel
   await veto.send("5");
   assert.equal(veto.cell.runtime.state,"RUNNING");
   assert.deepEqual(veto.states,["RUNNING","NEXT SLEEP"]);
-  assert.throws(()=>compileSource("[A]({Kernel: NOT SLEEP;})"), /non ammessa/);
+  await veto.send("6");
+  assert.deepEqual(veto.states,["RUNNING","NEXT SLEEP"]);
+  assert.deepEqual(veto.outputs,["5","6"]);
+  const direct=setup("NOT SLEEP; OUTPUT = INPUT;",policy);
+  await direct.send("7");
+  assert.deepEqual(direct.states,["RUNNING"]);
+  assert.deepEqual(direct.cell.runtime.disabled,["SLEEP"]);
 });

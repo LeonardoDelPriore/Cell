@@ -1,0 +1,13 @@
+' Un via libera e almeno una misura valida sbloccano la lettura.
+[Misura](
+  {Kernel: DELAY 10; DREAM[abilitato] = 1; SLEEP;}
+  {Kernel: DELAY 20; DREAM[riserva] = 18; SLEEP;}
+  {Kernel:
+    WAIT DREAM[abilitato] == 1 AND (DREAM[principale] != NULL OR DREAM[riserva] != NULL);
+    IF DREAM[principale] != NULL : OUTPUT = DREAM[principale];
+    IF DREAM[principale] == NULL : OUTPUT = DREAM[riserva];
+    SLEEP;
+  }
+)
+[Percorso](1..n) = (Misura)
+= [Percorso] = [VIDEO-TEXT]

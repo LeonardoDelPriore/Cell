@@ -36,7 +36,7 @@ export function bindings(lines, space, requested) {
       constants.set(name, canonical(digits));
       lines[i] = "";
     }
-    const declaration = /^\[([\w+-]+)\]\s*(?:\\?\([\w.,=()\s-]+\)\s*=|=\s*(?:\('|>\+|\+>|>-|->))/.exec(line)
+    const declaration = /^\[([\w+-]+)\]\s*(?:\\?\([\w.,=()\s+-]+\)\s*=|=\s*(?:\('|>\+|\+>|>-|->))/.exec(line)
       ?? /^\([\w+-]+\)\s*=>\+\s*\[([\w+-]+)\]$/.exec(line);
     if (declaration) declarations.add(declaration[1]);
   }
@@ -80,7 +80,7 @@ export function bindings(lines, space, requested) {
   function resolve(line) {
     // Keep a new definition's spelling for duplicate-definition diagnostics.
     // Edits, including those with an explicit ordering, use the existing tissue.
-    const definition = /^\[[\w+-]+\]\s*(?:\\?\([\w.,=()\s-]+\)\s*=\s*[\[(]|=\s*\(')/.test(line);
+    const definition = /^\[[\w+-]+\]\s*(?:\\?\([\w.,=()\s+-]+\)\s*=\s*[\[(]|=\s*\(')/.test(line);
     // Never substitute inside a symbol, a string tissue or a quoted device value.
     return line.replace(/'[^']*'|[^']+/g, (part, offset) => {
       if (part.startsWith("'")) return part;
@@ -94,8 +94,8 @@ export function bindings(lines, space, requested) {
           return "[" + (space.names.get(index) ?? key.replace(/^0+(?=\d+$)/, "")) + "]";
         })
         .replace(/(\][ \t]*\\?\()([\w.,=()\s+-]+?)(\)\s*=)/g, (_, head, order, end) =>
-          head + order.replace(/\s+/g, "").replace(/\w+/g, name => name === "n" ? name : value(name)) + end)
-        .replace(/((?:OUTPUT(?:\[\w+\])?|DREAM\[\w+\])\s*=\s*|==\s*|!=\s*|,\s*|\bDELAY\s+)(\w+)(?=\s*[,;}:])/g,
+          head + order.replace(/\s+/g, "").replace(/\w+/g, name => name === "n" || name === "k" ? name : value(name)) + end)
+        .replace(/((?:OUTPUT(?:\[\w+\])?|DREAM\[\w+\])\s*=\s*|(?:==|!=|>=|<=|>|<)\s*|,\s*|\bDELAY\s+)(\w+)(?=\s*(?:[,;}:)]|AND\b|OR\b|$))/g,
           (_, prefix, name) => prefix + (constants.get(name) ?? name));
     });
   }

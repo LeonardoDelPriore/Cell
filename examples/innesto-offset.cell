@@ -1,0 +1,15 @@
+' G resta in coda. H e I precedono G. Il distacco relativo toglie J.
+[A]({Kernel: OUTPUT = 1; SLEEP;})
+[H]({Kernel: IF INPUT == 1 : OUTPUT = 2; SLEEP;})
+[I]({Kernel: IF INPUT == 2 : OUTPUT = 3; SLEEP;})
+[G]({Kernel: IF INPUT == 3 : OUTPUT = 4; SLEEP;})
+[J]({Kernel: OUTPUT = 0; SLEEP;})
+[B]({Kernel: IF INPUT == 4 : OUTPUT = 5; SLEEP;})
+
+[RETE](1..+..k-1..2) = (A),(B)
+[RETE] =>+ (G)
+[RETE] =>+ (H)
+[RETE] =>+ (I)
+[RETE] =>+ (J)
+[RETE] =>-()
+= [RETE] = [VIDEO-TEXT]

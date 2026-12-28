@@ -1,6 +1,6 @@
 ' Il messaggio occupa una sola posizione nella FIFO.
-[Origine]({Kernel: OUTPUT = {"type":"RNA","version":1,"code":"OUTPUT = 42;"};})
-[Linfocita]({Kernel: INPUT; IF SIGNAL[1][version] == 1 : OUTPUT = SIGNAL;})
+[Origine]({Kernel: OUTPUT = {"type":"RNA","version":1,"code":"OUTPUT = 42; SLEEP;"}; SLEEP;})
+[Linfocita]({Kernel: INPUT; IF SIGNAL[1][version] == 1 : OUTPUT = SIGNAL; SLEEP;})
 
 ' Il primo Kernel decide se accettare il codice. Il secondo termina il suo ciclo.
 [Destinataria](

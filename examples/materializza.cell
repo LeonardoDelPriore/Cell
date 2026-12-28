@@ -1,0 +1,10 @@
+' Ogni numero diventa una cellula in una nuova trama anonima.
+' NULL viene consumato senza inserire un posto.
+[Generatore]({Kernel:
+  OUTPUT = 10;
+  OUTPUT = NULL;
+  OUTPUT = 20;
+  OUTPUT = 30;
+  SLEEP;
+})
+[Generatore] =>+() =>+[] [Organismo] = [VIDEO-TEXT]

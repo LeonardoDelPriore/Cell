@@ -1,0 +1,1 @@
+{"id":"A","state":"build/fleet/replica-a.bin","interval":2000,"chain":{"key":"build/fleet/chain.key","nodes":["http://127.0.0.1:5295"]}}

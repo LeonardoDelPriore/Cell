@@ -1,0 +1,14 @@
+' Tre arrivi avviano un lotto. Solo questo Kernel legge INPUT[1].
+[Origine]({Kernel: OUTPUT = 10; OUTPUT = 20; OUTPUT = 30; SLEEP;})
+[Inoltro]({Kernel:
+  NOT APOPTOSIS;
+  IF DREAM[restano] == NULL : ADD DREAM[arrivi], 1;
+  IF DREAM[arrivi] < 3 : SLEEP;
+  IF DREAM[restano] == NULL : DREAM[restano] = AVAILABLE(INPUT[1]);
+  IF DREAM[restano] == 0 : SLEEP;
+  OUTPUT[1] = INPUT[1];
+  SUB DREAM[restano], 1;
+  IF DREAM[restano] == 0 : SLEEP;
+})
+[Percorso](1..n) = (Origine),(Inoltro)
+= [Percorso] = [VIDEO-TEXT]

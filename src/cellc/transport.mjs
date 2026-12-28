@@ -72,6 +72,8 @@ export function streamPort(stream) {
   }
   const port = new EventEmitter();
   port.transport = secure ? "mTLS" : "TCP locale";
+  port.identity = secure ? stream.getPeerCertificate().fingerprint256 : "loopback";
+  stream.setKeepAlive?.(true, 10000);
   const pending = [];
   let queued = 0, serial = 0, blocked = false;
   function flush() {

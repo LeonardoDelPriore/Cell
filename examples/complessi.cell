@@ -1,5 +1,5 @@
 ' Il confronto diretto con 4 è indefinito. Il modulo di 3 + 4i vale 5.
-[Genera]({Kernel: OUTPUT = COMPLEX(3,4);})
+[Genera]({Kernel: OUTPUT = COMPLEX(3,4); SLEEP;})
 
 [Misura]({Kernel:
   GT DREAM[confronto], INPUT, 4;

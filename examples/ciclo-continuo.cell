@@ -1,0 +1,10 @@
+' Esecuzione continua. In Studio usa Pausa per ispezionare le FIFO e Stop per terminare.
+[A]({Kernel: OUTPUT = 42;})
+[B]({Kernel: OUTPUT = INPUT;})
+[C]({Kernel:
+  INPUT;
+  IF SIGNAL != NULL : OUTPUT = SIGNAL;
+  SLEEP;
+})
+[RETE](1..n) = (A),(B),(C)
+= [RETE] = [VIDEO-TEXT]

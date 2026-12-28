@@ -24,7 +24,7 @@ try {
   await page.click('[data-tab="bonds"]');
   const ports = await page.innerText("#inspection");
   assert.match(ports, /INPUT\[2\]/);
-  assert.match(ports, /OUTPUT\[1\]\s+RasterizeText\s+0\s+22/);
+  assert.match(ports, /OUTPUT\[1\]\s+RasterizeText\s+0\s+0 B\s+22/);
   console.log(ports.slice(0,200));
   await page.selectOption("#example","bridge.cell");
   await page.locator("#status").filter({hasText:"bridge.cell pronto"}).waitFor();
