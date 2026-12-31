@@ -171,3 +171,14 @@ test("=>-() usa l'offset massimo e scollega I da entrambi i rami",async()=>{
     assert.equal(live.get("I").entanglements.output.length,0);
   }
 });
+
+test("=+>() inserisce in testa anche dopo un checkpoint",async()=>{
+  const p=program(base("1..+..k-1..2").replace("[S] =>+()", "[S] =+>()"));
+  await p.send("S","10");
+  const restored=restoreExecution(JSON.parse(JSON.stringify(await p.execution.freeze())),{autonomous:false});
+  restored.thaw();
+  const t=restored.machine.names.get("T"), first=t.places[2];
+  await restored.deliver(restored.machine.names.get("S"),"S","20");
+  assert.equal(t.places[3],first);
+  assert.deepEqual(topology({get:()=>t}),["A>"+t.places[2],t.places[2]+">"+first,first+">B"].sort());
+});

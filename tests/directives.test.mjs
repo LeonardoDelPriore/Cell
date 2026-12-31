@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
+import {stream,numericConstant} from "../src/cellc/numbers.mjs";
 import {compileSource} from "../src/cellc/compile.mjs";
 import {createCell,openThreads} from "../src/cellc/cell.mjs";
 import {prepareExecution,restoreExecution} from "../src/cellc/run.mjs";
@@ -12,6 +13,30 @@ function setup(body,options={},autonomous=false) {
   const cell=cells[0];
   return {...ex,cells,cell,send:(value,owner=cell)=>ex.deliver(owner,"A",value,[],undefined,undefined,true)};
 }
+
+test("CLONE legge una sola volta e conserva il dominio dello stimolo",async()=>{
+  const p=setup("IF 0 == 1 : CLONE INPUT; CLONE INPUT; DREAM[1] = SIGNAL; DREAM[2] = INPUT; SLEEP;",{id:"2"});
+  const channel=p.machine.port(p.cell,"INPUT").channel;
+  p.machine.enqueue(channel,stream("2"),p.cell,"INPUT");
+  await p.send("42");
+  assert.deepEqual(p.machine.read(p.cell,"DREAM[1]"),stream("2"));
+  assert.equal(p.machine.read(p.cell,"DREAM[2]"),"42");
+  assert.equal(p.cells.length,2);
+  for(const value of ["2",numericConstant("BYTE(2)"),numericConstant("CHAR(50)"),null,{"1":"2"}]){
+    const q=setup("CLONE INPUT; SLEEP;",{id:"2"});
+    await q.send(value);
+    assert.deepEqual(q.machine.read(q.cell,"SIGNAL"),value);
+    assert.equal(q.cells.length,1);
+  }
+});
+
+test("CLONE risolve un blocco Unicode da letterale, Dream e SIGNAL",async()=>{
+  for(const cmd of ["CLONE '🌍2'","DREAM[1] = INPUT; CLONE DREAM[1]","INPUT; CLONE SIGNAL"]){
+    const p=setup(cmd+"; SLEEP;",{id:"🌍2"});
+    await p.send(stream("🌍2"));
+    assert.equal(p.cells.length,2,cmd);
+  }
+});
 
 test("NOT eseguito una volta sopravvive a SLEEP, risveglio e checkpoint",async()=>{
   const policy=({cell})=>cell.runtime.deliveries>1 && {transition:"CLONING"};

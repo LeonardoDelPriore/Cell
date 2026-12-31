@@ -107,7 +107,7 @@ export function capture(machine,cells) {
     if (!r.frozen || r.kernels.some(k=>k.cycle)) throw new CellError("Congelamento incompleto: "+cell.name);
     const ports = side=>r[side].map(p=>({key:p.key,last:p.last,fifo:machine.fifoData(p)}));
     return {
-      ...pick(cell,"name buildName cellIndex tissueIndex parentId kernelKeys originCell replicaOf device ordinatore places growth input output stream numericSequence exports transferInput dreamStats reconnect lastKey"),
+      ...pick(cell,"name buildName cellIndex tissueIndex parentId kernelKeys kernelImages originCell replicaOf device ordinatore places growth input output stream numericSequence exports transferInput dreamStats reconnect lastKey"),
       opcode:cell.genotype, dream:cell.areas.Dream, fitness:cell.areas.Fitness,
       emptyInputs:ref(cell.emptyInputs), members:cell.placeCells?.map(ref), links:ref(cell.entanglements),
       runtime:{...pick(r,"address origin placement machine state previous next retired ageMs pending disabled deliveries weight credit elapsed arrivals work standby diverged"),
@@ -123,7 +123,7 @@ export function unpackExecution(state) {
   const checkpoint = structuredClone(state);
   const cells = checkpoint.cells.map(record=>{
     const cell = createCell({...record,meta:[]});
-    Object.assign(cell,pick(record,"device originCell replicaOf input output stream numericSequence exports transferInput dreamStats reconnect lastKey"));
+    Object.assign(cell,pick(record,"device kernelImages originCell replicaOf input output stream numericSequence exports transferInput dreamStats reconnect lastKey"));
     cell.areas.Dream = record.dream;
     cell.portKeys = Object.fromEntries(sides.map(side=>[side,record.runtime[side].map(p=>p.key)]));
     return cell;

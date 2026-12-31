@@ -1,0 +1,6 @@
+[Base]({Dream: 0 = 71;}{Kernel: INPUT; OUTPUT = DREAM[0]; SLEEP;})
+[Incremento]({Kernel: DREAM[0] = INPUT; ADD DREAM[0], 2; OUTPUT = DREAM[0]; SLEEP;})
+[Modulo](1..n) = (Base),(Incremento)
+[Sistema](1..n) = [Modulo]
+[Invio]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Sistema] []=> [Invio]

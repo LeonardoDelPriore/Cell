@@ -1,0 +1,3 @@
+[Inattiva]({Kernel: SLEEP;})
+[Protetta]({Kernel: NOT APOPTOSIS; SLEEP;})
+[Attiva]({Kernel: DELAY 12; SLEEP;})

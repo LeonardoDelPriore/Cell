@@ -1,0 +1,3 @@
+' Il driver riceve la frequenza e la cellula Audio la propaga.
+[Natural] = [Audio]
+[Audio] = [Printer]

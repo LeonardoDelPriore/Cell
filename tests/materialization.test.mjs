@@ -65,7 +65,9 @@ test("OUTPUT = CELL conserva i Kernel e il Dream senza copiare SIGNAL o FIFO",as
   const p=program("[Madre]({Kernel: INPUT; DREAM[0] = SIGNAL; OUTPUT = CELL; SLEEP;}{Kernel: SLEEP;})\n[Madre] =>+() [Colonia]");
   await p.send("Madre","42");
   const child=p.get("Colonia").placeCells[0], parent=p.get("Madre");
-  assert.deepEqual(child.genotype,parent.genotype);
+  // INPUT and INPUT[1] have identical Dictionary operands.
+  for(const key of parent.kernelKeys)
+    assert.deepEqual(p.machine.read(child,"KERNEL["+key+"]"),p.machine.read(parent,"KERNEL["+key+"]"));
   assert.equal(child.kernels.length,2);
   assert.equal(child.parentId,parent.parentId);
   assert.equal(child.runtime.origin,parent.runtime.origin);
@@ -123,4 +125,26 @@ test("il distacco dinamico mantiene in vita la cellula e lascia gli altri posti"
   assert.equal(second.runtime.retired,false);
   await runStimulatedCell(p.get("T"),null,p.execution.deliver);
   assert.equal(p.machine.read(p.get("T").placeCells[0],"OUTPUT"),"1");
+});
+
+test("due sottotrame trasportate conservano una sola istanza condivisa",async()=>{
+  const p=program(`[A]({Kernel: SLEEP;})
+[B]({Kernel: SLEEP;})
+[G]({Kernel: SLEEP;})
+[Sinistra](1..+..k-1..2) = (A),(B)
+[Sinistra] =>+ (G)
+[Destra](1..n) = (A)
+[Radice](n) = [Sinistra],[Destra]
+[Canale]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Radice] []=> [Canale]
+[Canale] =>+[] [Ricezione]`);
+  p.machine.writeMemory(p.get("A"),"DREAM[0]","11");
+  await p.start();
+  const copy=p.get("Ricezione").placeCells[0];
+  const [left,right]=copy.placeCells;
+  assert.equal(left.placeCells[0],right.placeCells[0]);
+  assert.notEqual(left.placeCells[0],p.get("A"));
+  assert.deepEqual(left.growth,p.get("Sinistra").growth);
+  p.machine.writeMemory(p.get("A"),"DREAM[0]","88");
+  assert.equal(p.machine.read(right.placeCells[0],"DREAM[0]"),"11");
 });

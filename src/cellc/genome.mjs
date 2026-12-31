@@ -1,3 +1,4 @@
+import {executableCode} from "./cell1.mjs";
 import { createCell, connect } from "./cell.mjs";
 import { CellError, compileKernelCode, holderName } from "./compile.mjs";
 import { isCellCode } from "./numbers.mjs";
@@ -7,13 +8,18 @@ import { isCellCode } from "./numbers.mjs";
 export function genomeOf(root, collective) {
   const members=[], ids=new Map();
   function visit(cell) {
-    if (ids.has(cell)) return ids.get(cell);
+    if (ids.has(cell)) {
+      const known=ids.get(cell);
+      if (known===null) throw new CellError("Appartenenza circolare nel genoma");
+      return known;
+    }
+    ids.set(cell,null);
     const places=cell.placeCells?.map(visit);
     const id=members.length;
     ids.set(cell,id);
     const keep=!cell.ordinatore || collective;
-    members.push({name:cell.name,order:cell.ordinatore,places,growth:cell.growth,
-      opcode:cell.ordinatore ? undefined : cell.genotype,
+    members.push({name:cell.name,order:cell.ordinatore,places,numericSequence:cell.numericSequence,growth:cell.growth,
+      opcode:cell.ordinatore ? undefined : cell.genotype,kernelImages:cell.kernelImages,
       dream:keep ? cell.areas.Dream : [],stats:keep ? cell.dreamStats : undefined,
       fitness:cell.areas.Fitness,kernelKeys:cell.kernelKeys,
       parentId:cell.parentId,origin:cell.runtime?.origin,device:cell.device,
@@ -37,15 +43,32 @@ function buildGenome(value,name) {
   const {members,index,links}=structuredClone(value.genome);
   if (!Array.isArray(members) || !members.length || index!==members.length-1 || !Array.isArray(links))
     throw new CellError("Genoma non valido");
+  // Validate the entire packet before creating any live instance.
+  // The sender stores dependencies before their parent, including shared members.
+  const reachable=new Set([index]);
+  for (let i=index;i>=0;i--) {
+    const record=members[i];
+    if (!reachable.has(i) || !record || typeof record!=="object" ||
+        (record.order ? !Array.isArray(record.places) : record.places!=null))
+      throw new CellError("Membro del genoma non valido");
+    for (const id of record.places ?? []) {
+      if (!Number.isSafeInteger(id) || id<0 || id>=i) throw new CellError("Riferimento del genoma non valido");
+      reachable.add(id);
+    }
+  }
+  for (const link of links) {
+    if (!link || !reachable.has(link.id) || (link.target!=null && !reachable.has(link.target)))
+      throw new CellError("Legame del genoma non valido");
+  }
   const cells=[];
   for (const record of members) {
     const {order,opcode,places=[],kernelKeys,parentId}=record;
-    if (!Array.isArray(places) || !places.every(i=>Number.isSafeInteger(i) && i>=0 && i<cells.length) ||
-        !Array.isArray(record.dream) || (!order && (!Array.isArray(opcode) || !opcode.every(s=>typeof s==="string"))))
+    if (!Array.isArray(record.dream) || (!order && (!Array.isArray(opcode) || !opcode.every(s=>typeof s==="string"))))
       throw new CellError("Membro del genoma non valido");
     const program=order ? ["("+order+")",...places.map(i=>"=("+cells[i].name+")")] : opcode;
     const cell=createCell({name:name(Boolean(order)),opcode:program,growth:record.growth,kernelKeys,parentId,fitness:record.fitness});
     if (order && cell.ordinatore!==order) throw new CellError("Ordinatore del genoma non valido");
+    cell.kernelImages=record.kernelImages;
     cell.areas.Dream=record.dream;
     cell.device=record.device;
     cell.dreamStats=record.stats;
@@ -56,8 +79,9 @@ function buildGenome(value,name) {
   return {cells,root:cells[index],members,links};
 }
 
-export function materialize(value,conversion,name,symbolic=false) {
+export function materialize(value,conversion,name,symbolic=false,bindings) {
   if (value==null) return;
+  value=executableCode(value,bindings);
   const tissue=conversion.endsWith("[]");
   let batch;
   if (hasGenome(value)) {

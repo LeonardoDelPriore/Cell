@@ -1,0 +1,5 @@
+[Madre]({Kernel:
+  NOT CLONE;
+  IF INPUT == 5 : CLONE;
+  SLEEP;
+})

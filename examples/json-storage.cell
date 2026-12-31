@@ -1,0 +1,4 @@
+' Lettura, conversione in Dream, nuova serializzazione e scrittura.
+[StorageRead] = [JsonDecode]
+[JsonDecode] = [JsonEncode]
+[JsonEncode] = [StorageWrite]

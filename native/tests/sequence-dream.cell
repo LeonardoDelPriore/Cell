@@ -1,0 +1,7 @@
+[A]({Kernel: ADD DREAM; READ INPUT x; * x, x; OUTPUT = @x;})
+[B]({Kernel: ADD DREAM; READ INPUT x; * x, x; OUTPUT = @x;})
+[Inner](1..n) = [A]
+[Outer](1..n) = [Inner], [B]
+(Natural)
+[Natural] = [Outer]
+[B] = [VIDEO-TEXT]

@@ -1,0 +1,21 @@
+' La sorgente pubblica il proprio CELLID dopo aver aperto due uscite sparse.
+[Source]({Kernel:
+  OUTPUT[BYTE(1)] = 20;
+  OUTPUT[1000] = 30;
+  OUTPUT = CELLID;
+  SLEEP;
+})
+[Inspect]({Kernel:
+  DREAM[0] = INPUT;
+  FOR OUTPUT(Source) FILTER KEY;
+  OUTPUT = FOR COUNT;
+  FOR OUTPUT(DREAM[0]) FILTER KEY (ADDRESS(OUTPUT(DREAM[0])[FOR KEY]) == NULL);
+  OUTPUT = FOR COUNT;
+  OUTPUT = OUTPUT(Source)[FOR KEY];
+  FOR NEXT;
+  OUTPUT = OUTPUT(DREAM[0])[FOR KEY];
+  SLEEP;
+})
+= [Source]
+[Source] = [Inspect]
+[Inspect] = [Printer]

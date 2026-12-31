@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { executableCode } from "./cell1.mjs";
 import { Machine } from "./machine.mjs";
 import { setTimeout } from "node:timers/promises";
 import { createCell, debugDream, openThreads } from "./cell.mjs";
@@ -26,14 +27,19 @@ export function hostMachine(parentPort, workerData, saved = []) {
   parentPort.once("error", close);
 
   function install(request, snapshot) {
-    const { address, origin, ports, name, opcode, dream, fitness } = request;
+    const { address, origin, ports, name } = request;
+    const packet=request.genome && executableCode(request.genome,new Map(request.names)).genome;
+    if (request.genome && (packet?.members?.length!==1 || !packet.members[0].opcode))
+      throw Error("Genome replica non valido");
+    const {opcode,dream,fitness,kernelImages}=packet?.members[0]??request;
     const loaded = snapshot && unpackExecution(snapshot);
     const cell = loaded?.cells[0] ?? createCell({name, opcode, dream, fitness, cellIndex:request.cellIndex,
       parentId:request.parentId, kernelKeys:request.kernelKeys});
     if (!loaded) {
+      cell.kernelImages=kernelImages;
       cell.areas.Dream = dream;
       cell.portKeys = request.portKeys;
-      cell.dreamStats = request.dreamStats;
+      cell.dreamStats = request.dreamStats ?? packet?.members[0]?.stats;
       openThreads([cell]);
       for (const side of ["input", "output"]) {
         cell.entanglements[side] = ports[side].map(peer => {
@@ -48,6 +54,7 @@ export function hostMachine(parentPort, workerData, saved = []) {
       if (!signal.aborted) parentPort.postMessage({seq:request.seq, replica:address, event});
     };
     const remote = request.streaming ? {
+      initialTurn:workerData.initialTurn,
       capacity: (limit,signal) => parentPort.waitForCapacity?.(limit,signal),
       waiting() {
         const job = delivery.getStore();

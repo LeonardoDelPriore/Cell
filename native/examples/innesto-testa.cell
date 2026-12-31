@@ -1,0 +1,6 @@
+' Ogni nuovo stimolo precede il precedente. L'ultimo posto resta 10.
+[Generatore]({Kernel: OUTPUT = 10; OUTPUT = NULL; OUTPUT = 20; OUTPUT = 30; SLEEP;})
+[A]({Kernel: INPUT; OUTPUT = 0; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..+..k..2) = (A),(B)
+[Generatore] =+>() [Rete] = [VIDEO-TEXT]

@@ -1,2 +1,2 @@
 ' Un intero naturale per stimolo, incluso zero.
-[Natural]({Device: NATURAL;})
+[Natural]({Device: NATURAL;}{Kernel: OUTPUT = INPUT; SLEEP;})

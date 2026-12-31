@@ -1,0 +1,4 @@
+' Tre valori inviati dalla FIFO della prima cellula.
+[Sorgente]({Kernel: OUTPUT = 10; OUTPUT = 12; OUTPUT = 20; SLEEP;})
+[Ritorno]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Ritorno] = [VIDEO-TEXT]

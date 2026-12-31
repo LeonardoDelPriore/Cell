@@ -1,0 +1,19 @@
+[Controllo](
+  {Kernel:
+    WAIT STATE(KERNEL[2]) == WAITING;
+    SLEEP KERNEL[2];
+    DREAM[2] = STATE(KERNEL[2]);
+    DREAM[3] = PREVIOUS STATE(KERNEL[2]);
+    DREAM[4] = 1;
+    WAKE KERNEL[2];
+    WAKE KERNEL[2];
+    SLEEP;
+  }
+  {Kernel:
+    ADD DREAM[1], 1;
+    IF DREAM[1] == 2 : SLEEP KERNEL[KERNELID];
+    WAIT DREAM[4] == 1;
+    DREAM[5] = 99;
+    SLEEP;
+  }
+)

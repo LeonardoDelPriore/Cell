@@ -1,0 +1,8 @@
+A = ({Dream: 0 = 11;}{Kernel: SLEEP;}{Kernel: SLEEP;})
+B = ({Kernel: SLEEP;})
+G = ({Kernel: SLEEP;})
+[Sinistra](1..+..k-1..2) = (A),(B)
+[Sinistra] =>+ (G)
+[Destra](1..n) = (A)
+[Radice](n) = [Sinistra],[Destra]
+[Destinazione](1..n) = (B)

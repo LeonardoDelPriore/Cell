@@ -1,0 +1,18 @@
+' Confronto tra la FIFO reale, la sua fotografia e un ramo vivo.
+[Prova]({Kernel:
+  OUTPUT[9] = 10;
+  OUTPUT[9] = 20;
+  FOR OUTPUT[9];
+  OUTPUT[9] = 30;
+  OUTPUT = FOR COUNT;
+  DREAM[Dati] = FOR;
+  FOR DREAM[Dati];
+  FOR VALUE = 50;
+  OUTPUT = DREAM[Dati][1];
+  FOR DREAM[Dati] FILTER KEY (FOR KEY > 1);
+  OUTPUT = FOR KEY;
+  OUTPUT = AVAILABLE(OUTPUT[9]);
+  SLEEP;
+})
+= [Prova]
+[Prova] = [Printer]

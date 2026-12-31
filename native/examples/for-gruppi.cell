@@ -1,0 +1,27 @@
+' In ogni gruppo visita il centro e poi alterna i lati.
+[Gruppi]({Kernel:
+  DREAM[1][1] = -4;
+  DREAM[1][2] = 4;
+  DREAM[1][3] = 4;
+  DREAM[1][4] = -4;
+  DREAM[1][5] = 2;
+  DREAM[1][6] = -2;
+  DREAM[1][7] = 2;
+  FOR DREAM[1] ORDER (ABS(FOR VALUE) ASC, FOR VALUE MIDDLE, FOR KEY DESC);
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  SLEEP;
+})
+= [Gruppi]
+[Gruppi] = [Printer]

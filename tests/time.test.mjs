@@ -1,3 +1,5 @@
+import {deviceText} from "../src/cellc/device-text.mjs";
+import {stream} from "../src/cellc/numbers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -39,7 +41,7 @@ test("CIVIL legge le transizioni già presenti nel Dream prima del primo stimolo
   assert.match(debugDream(cell.areas.Dream)[0].output,/tzdata\.json/);
   machine.writeMemory(cell,["0","rows","Test/Cell"],[["0",900,0,"TEST"]]);
   await deliver(cell,"Time",{TIME:timeAt(ticks(0)),ZONE:"Test/Cell"});
-  assert.equal(machine.dequeue(cell.runtime.output[0]).TEXT,"00:15:00 TEST");
+  assert.deepEqual(machine.dequeue(cell.runtime.output[0]).TEXT,stream("00:15:00 TEST"));
   assert.equal(machine.readMemory(cell,["0","rows","Test/Cell","0","1"]),900);
   assert.equal(data.rows["Test/Cell"],undefined);
 });
@@ -78,8 +80,8 @@ test("CIVIL calcola il calendario gregoriano, i cambi di data e gli scarti frazi
     ["2100-03-01T00:00:00Z","UTC","2100-03-01","00:00:00"]
   ]) {
     const result = await convert(iso,zone);
-    assert.equal([result.YEAR,result.MONTH,result.DAY].join("-"),date,iso);
-    assert.equal(result.CLOCK,clock,iso);
+    assert.equal([result.YEAR,result.MONTH,result.DAY].map(deviceText).join("-"),date,iso);
+    assert.deepEqual(result.CLOCK,stream(clock),iso);
   }
   assert.equal(await convert("2026-01-01T00:00:00Z","Unknown"),null);
   assert.equal(await send(null),null);
@@ -106,7 +108,7 @@ test("orologio.cell attraversa i due cambi italiani del 2026 senza cambiare l'or
   ]) {
     ms = Date.parse(iso);
     await sample();
-    assert.equal(requests.at(-1).ZONE,"Europe/Rome");
+    assert.deepEqual(requests.at(-1).ZONE,stream("Europe/Rome"));
     assert.deepEqual(requests.at(-1).TIME,timeAt(ticks(ms)));
     assert.equal(frames.at(-1),expected);
     const count = frames.length;

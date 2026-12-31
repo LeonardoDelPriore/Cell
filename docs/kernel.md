@@ -154,7 +154,8 @@ Il trasferimento con sostituzione dei connettori esterni è un caso distinto. Pr
 
 | Forma | Effetto |
 | --- | --- |
-| `CLONE;`, `CLONE 'M2';` | Richiede una copia locale o distribuita. Senza destinazione decide la Machine. La figlia parte in `BIRTH` con Dream indipendente, FIFO e cache vuote. |
+| `CLONE;`, `CLONE 'M2';` | Richiede una copia locale o distribuita. Senza operando decide la Machine. La figlia parte in `BIRTH` con Dream indipendente, FIFO e cache vuote. |
+| `CLONE DREAM[1];`, `CLONE INPUT;`, `CLONE SIGNAL;` | Valuta una sola volta la destinazione conservandone il dominio. INPUT consuma un solo stimolo. DREAM e SIGNAL permettono di riutilizzare il valore. Gli apici in `'M2'` costruiscono il blocco STREAM. |
 | `FITNESS;` | Chiede una valutazione secondo la strategia della Machine. |
 | `APOPTOSIS;` | Chiede il ritiro. Predisponi gli inoltri prima dell'isolamento. Le uscite in attesa devono essere smaltite. |
 | `NOT CLONE;`, `NOT FITNESS;`, `NOT APOPTOSIS;`, `NOT SLEEP;` | Disabilitano la decisione automatica corrispondente dalla prima esecuzione per la vita della cellula. Le richieste esplicite restano disponibili. |

@@ -1,0 +1,5 @@
+[Ricevente]({Kernel:
+  INPUT;
+  IF DOMAIN(SIGNAL) == CELL_CODE : KERNEL[2] = SIGNAL;
+  SLEEP;
+})

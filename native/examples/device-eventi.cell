@@ -1,0 +1,3 @@
+' Ogni pressione attraversa la cellula KEYBOARD e il rasterizzatore.
+[KEYBOARD] = [VIDEO-TEXT]
+[Mouse] = [Printer]

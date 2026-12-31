@@ -128,16 +128,18 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
   t.after(machine.close);
   const url = machine.url;
   const expectations = {
-    "hello-cell": ["Hello","Helloa","Hello"],
+    "json-storage": [], // No file is bound to the server session.
     "keyboard-video": ["a","b"],
     "dispositivi": ["a","a","b","b","10,20"],
     "fattoriale": ["120"],
-    "somma": ["10","22"],
     ...JSON.parse(await readFile(path.join(root,"tests/fixtures/core-0.3.json"),"utf8")),
+    "hello-cell": ["Hello","Helloa","Hello"],
     "ciclo-continuo": ["42","42","42","42","42"],
     "orologio": 2,
     "contatore": ["0"],
     "contatore-autonomo": ["1","2","3","4","5"],
+    "clone-dream": ["M2","77"],
+    "clone-input": ["M2"],
     "cicli-remoti": ["1","2","3","4"],
     "kernel-remoti": ["10","1","2","3"],
     "indirizzi": 1, "repliche": 6, "bridge": 6, "brilla": 30, "continuita": 2,

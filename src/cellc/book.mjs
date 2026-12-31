@@ -1,7 +1,10 @@
-import { arithmetic, compare, display, domains, numericConstant, typed, treeData } from "./numbers.mjs";
+import { stream, arithmetic, compare, display, domains, numericConstant, typed, treeData } from "./numbers.mjs";
+import { lookup } from "./structure.mjs";
 import { CellError } from "./error.mjs";
 
 function keyValue(key) {
+  if (typeof key==="string" && /^STREAM\("(?:[^"\\]|\\.)*"\)$/.test(key))
+    return stream(JSON.parse(key.slice(7,-1)));
   if (key === "NULL") return null;
   if (domains.includes(key.split("(")[0]) && key.endsWith(")")) {
     try { return numericConstant(key); }
@@ -54,7 +57,11 @@ export class Book {
   get level() { return this.levels.at(-1); }
   get key() { return this.level?.keys[this.level.index]; }
   path(field,read) {
-    if (this.key === undefined) return null;
+    if (this.level?.snapshot) return null;
+    return this.indexPath(field,read);
+  }
+  indexPath(field,read) {
+    if (this.key === undefined || this.level.keysOnly) return null;
     const suffix = field.slice("FOR VALUE".length);
     return [...this.level.path,this.key,...(suffix ? this.machine.memoryTarget("DREAM"+suffix,read) : [])];
   }
@@ -63,20 +70,40 @@ export class Book {
     if (field === "FOR COUNT") return String(level?.keys.length ?? 0);
     if (field === "FOR POSITION") return this.key === undefined ? null : String(level.index+1);
     if (field === "FOR KEY") return this.key === undefined ? null : keyValue(this.key);
+    if (level?.keysOnly) {
+      if (field==="FOR") return Object.fromEntries(level.keys.map(k=>[k,keyValue(k)]));
+      return field==="FOR VALUE" && this.key!==undefined ? keyValue(this.key) : null;
+    }
     if (field === "FOR") {
       if (!level) return null;
       return structuredClone(Object.fromEntries(level.keys.map(key =>
-        [key,this.machine.readMemory(this.cell,[...level.path,key])])));
+        [key,this.get([...level.path,key])])));
     }
-    const path = this.path(field,read);
-    return path && this.machine.readMemory(this.cell,path);
+    const path = this.indexPath(field,read);
+    return path && this.get(path);
+  }
+  get(path) {
+    return this.level?.snapshot ? (lookup(this.level.snapshot,path) ?? null) : this.machine.readMemory(this.cell,path);
   }
   open(step,read) {
-    const path = step.operand === "FOR VALUE" ? this.path(step.operand,read)
-      : this.machine.memoryTarget(step.operand,read);
-    this.levels = [];
-    if (!path) return;
-    this.descend(path);
+    const source=step.operand;
+    if (/^(INPUT|OUTPUT)/.test(source)) {
+      const {keys,snapshot}=this.machine.connectorBook(this.cell,source,read,step.keysOnly);
+      this.levels=[{keysOnly:step.keysOnly,keys,snapshot,path:[],index:0}];
+    } else {
+      const nested=source==="FOR VALUE";
+      const snapshot=nested && this.level?.snapshot;
+      const path=nested ? this.indexPath(source,read) : source==="DREAM" ? [] : this.machine.memoryTarget(source,read);
+      this.levels=[];
+      if (!path) return;
+      const bank=snapshot ? lookup(snapshot,path) : this.machine.readMemory(this.cell,path);
+      if (bank?.type==="cell-fifo") {
+        const keys=bank.channels.map(c=>c.key);
+        this.levels=[{keys,index:0,path:[],snapshot:step.keysOnly ? undefined :
+          Object.fromEntries(bank.channels.map(c=>[c.key,Object.fromEntries(c.items.map((v,i)=>[i+1,structuredClone(v)]))]))}];
+      } else this.descend(path,snapshot);
+      this.level.keysOnly=step.keysOnly;
+    }
     const level = this.level;
     if (!step.filter && !step.sort.length) return;
     const selected = [];
@@ -94,10 +121,10 @@ export class Book {
     level.keys = ordered(selected,step.sort).map(row => row.key);
     level.index = 0;
   }
-  descend(path) {
-    const data = treeData(this.machine.readMemory(this.cell,path));
+  descend(path,snapshot=this.level?.snapshot) {
+    const data = treeData(snapshot ? lookup(snapshot,path) : this.machine.readMemory(this.cell,path));
     const keys = data && typeof data === "object" && !typed(data) ? Object.keys(data) : [];
-    this.levels.push({path,keys,index:0});
+    this.levels.push({path,keys,snapshot,index:0});
   }
   move(action) {
     const level = this.level;
@@ -107,7 +134,7 @@ export class Book {
       case "LAST": level.index = level.keys.length-1; break;
       case "NEXT": level.index = Math.min(level.keys.length,level.index+1); break;
       case "PREVIOUS": level.index = Math.max(-1,level.index-1); break;
-      case "DOWN": if (this.key !== undefined) this.descend([...level.path,this.key]); break;
+      case "DOWN": if (!level.keysOnly && this.key !== undefined) this.descend([...level.path,this.key]); break;
       case "UP": if (this.levels.length > 1) this.levels.pop(); break;
     }
   }

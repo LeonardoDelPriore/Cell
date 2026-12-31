@@ -1,0 +1,13 @@
+[Owner]({Kernel: SLEEP;})
+[Reader]({Kernel:
+  FOR INPUT(Owner);
+  FOR DOWN;
+  DREAM[1] = INPUT(Owner)[1];
+  DREAM[2] = FOR;
+  FOR NEXT;
+  DREAM[3] = FOR VALUE;
+  FOR UP;
+  DREAM[4] = FOR KEY;
+  DREAM[5] = AVAILABLE(INPUT(Owner)[1]);
+  SLEEP;
+})

@@ -1,0 +1,15 @@
+' Due trame, una sola istanza di B. Entrambe le sorgenti partono in autonomia.
+A = ({Kernel: OUTPUT = 17; SLEEP;})
+C = ({Kernel: OUTPUT = 25; SLEEP;})
+B = (
+  {Dream: 0 = 0;}
+  {Kernel:
+    WAIT AVAILABLE(INPUT[1]) > 0 AND AVAILABLE(INPUT[2]) > 0;
+    ADD DREAM[0], INPUT[1], INPUT[2];
+    OUTPUT = DREAM[0];
+    SLEEP;
+  }
+)
+[Sinistra](1..n) = (A),(B)
+[Destra](1..n) = (C),(B)
+[Sinistra] = [VIDEO-TEXT]

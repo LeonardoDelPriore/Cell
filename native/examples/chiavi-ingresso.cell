@@ -1,0 +1,15 @@
+' ADDRESS lascia il dato nella FIFO. Il secondo filtro lo estrae.
+[Producer]({Kernel: OUTPUT = 42; SLEEP;})
+[Reader]({Kernel:
+  FOR INPUT FILTER KEY (ADDRESS(INPUT[FOR KEY]) != NULL);
+  OUTPUT = FOR COUNT;
+  OUTPUT = AVAILABLE(INPUT[1]);
+  FOR INPUT(CELLID) FILTER KEY (INPUT(Reader)[FOR KEY] > 10);
+  OUTPUT = FOR COUNT;
+  OUTPUT = SIGNAL[1];
+  OUTPUT = AVAILABLE(INPUT[1]);
+  SLEEP;
+})
+= [Producer]
+[Producer] = [Reader]
+[Reader] = [Printer]

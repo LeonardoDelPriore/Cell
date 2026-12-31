@@ -1,8 +1,30 @@
 import { MACHINE_VERSION } from "./version.mjs";
 import { Worker } from "node:worker_threads";
 import { streamPort } from "./transport.mjs";
+import { codeValue } from "./cell1.mjs";
+import { readDictionary, ordinal } from "./dictionary.mjs";
+import { genomeOf } from "./genome.mjs";
+import { nativePort } from "./native-link.mjs";
 import { BridgeLink } from "./link.mjs";
 import { once, EventEmitter } from "node:events";
+
+// Link only the external references in this replica, including restored images.
+// Project names travel outside the genetic dictionary.
+function replicaNames(genome, bindings) {
+  if (!bindings?.size) return [];
+  const ids = new Set();
+  function visit(node) {
+    if (node.domain === 13) {
+      const [op, args] = node.pairs[0];
+      const ref = args.pairs?.[0]?.[1];
+      if ([81,82,115].includes(ordinal(op)) && ref?.domain === 8)
+        ids.add(ordinal(ref));
+    }
+    for (const [k,v] of node.pairs ?? []) { visit(k); visit(v); }
+  }
+  visit(readDictionary(Buffer.from(genome.bytes,"base64")));
+  return Array.from(bindings, ([name,id])=>[id,name]).filter(([id])=>ids.has(id));
+}
 
 // A transport owns a MessagePort-compatible endpoint per machine. No code
 // from the Cell source is evaluated as JavaScript.
@@ -17,6 +39,18 @@ export class Bridge extends EventEmitter {
     const worker = new Worker(new URL("./worker.mjs", import.meta.url), { workerData: { id, version } });
     this.connect(id, worker);
     return worker;
+  }
+
+  async connectNative(id,options,signal) {
+    const peer=nativePort({host:"127.0.0.1",...options});
+    this.connect(id,peer);
+    try { return await this.describe(id,signal); }
+    catch (error) { peer.close(); throw error; }
+  }
+
+  async exchange(id,stimulus,signal) {
+    const result=await this.send(id,{type:"deliver",index:0,stimulus},signal);
+    return result.outputs;
   }
 
   connectStream(id, stream, reconnect) {
@@ -87,11 +121,11 @@ export class Bridge extends EventEmitter {
     const replicas = new Map();
     return {
       has: id => this.has(id),
-      install: (id, cell, signal, receive) => {
+      install: (id, cell, signal, receive, _trace, bindings) => {
         replicas.set(cell.runtime.address, id);
         return this.install(id, cell, signal, receive, trace && observing(id) && (event => {
           if (observing(id)) trace(cell,event);
-        }));
+        }), bindings);
       },
       deliver: (cell, index, stimulus, signal, _trace, suspend) => this.deliver(cell, index, stimulus, signal,
         trace && observing(cell.runtime.machine) && (event => trace(cell, event)), suspend),
@@ -122,7 +156,9 @@ export class Bridge extends EventEmitter {
     }
   }
 
-  async install(id, cell, signal, receive, trace) {
+  async install(id, cell, signal, receive, trace, bindings) {
+    const genome = codeValue(genomeOf(cell,true), bindings);
+    const names = replicaNames(genome, bindings);
     const address = cell.runtime.address;
     if (receive) {
       while (!this.peers.has(id)) await once(this,"connected",{signal});
@@ -144,12 +180,13 @@ export class Bridge extends EventEmitter {
       }});
     }
     return this.send(id, {
+      genome, names,
       streaming:Boolean(receive), debug:Boolean(trace),
       type: "install", address: cell.runtime.address, origin: cell.runtime.origin,
       cellIndex:cell.cellIndex, parentId:cell.parentId, kernelKeys:cell.kernelKeys,
       portKeys:Object.fromEntries(["input","output"].map(side =>
         [side,cell.runtime[side].map(port=>port.key)])),
-      name: cell.name, opcode: cell.genotype, dream: cell.areas.Dream, dreamStats:cell.dreamStats, fitness: cell.areas.Fitness,
+      name: cell.name, dreamStats:cell.dreamStats,
       ports: Object.fromEntries(["input", "output"].map(side => [side,
         cell.entanglements[side].map(b => b[side === "input" ? "from" : "to"]?.runtime.address)])),
     }, signal).catch(error=>{this.streams.get(address)?.detach(); throw error;});

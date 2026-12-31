@@ -1,6 +1,7 @@
 import { CellError } from "./compile.mjs";
 import { lookupTable } from "../../library/tables.mjs";
-import { arithmetic, display, spelling } from "./numbers.mjs";
+import {deviceSymbols} from "./device-text.mjs";
+import { arithmetic, isStream, display, spelling } from "./numbers.mjs";
 
 export const addValues = (a,b) => arithmetic("ADD",a,b);
 
@@ -81,8 +82,8 @@ export function* kernelSteps(code, memory, stimulus, trace, readInput = () => st
       memory.set(step.target, { type: "pixel-buffer", tiles: [] });
     } else if (step.function === "EACH") {
       const input = display(readRegister(memory, step.source));
-      if (input != null && typeof input === "object") throw new CellError("EACH richiede un valore testuale o numerico");
-      const symbols = Array.from(String(input ?? ""));
+      if (!isStream(input) && input != null && typeof input === "object") throw new CellError("EACH richiede un valore testuale o numerico");
+      const symbols = isStream(input) ? deviceSymbols(input) : Array.from(String(input ?? ""));
       if (!symbols.length) {
         let depth = 1;
         while (depth && ++pc < code.length) {

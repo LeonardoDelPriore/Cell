@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { runProgram } from "../src/cellc/run.mjs";
+import {genomeOf} from "../src/cellc/genome.mjs";
+import {codeValue,executableCode} from "../src/cellc/cell1.mjs";
 import { dreamPolicy, predict } from "../src/cellc/dream.mjs";
 
 test("anni di inattività lasciano invariato il Dream anche su una copia", t => {
@@ -108,6 +110,11 @@ test("le trame numeriche annidate apprendono separatamente dalle cellule", async
   assert.equal(rows("Outer")[0].input, "3");
   assert.equal(rows("Outer")[0].output, "81");
   assert.notEqual(rows("A"), rows("Inner"));
+  const outer=cells.find(c=>c.name==="Outer");
+  const packet=executableCode(codeValue(genomeOf(outer,true))).genome.members.at(-1);
+  assert.equal(packet.stats.computed,1);
+  assert.equal(packet.dream[0].output,"81");
+  assert.equal(packet.dream[0].memoria,false);
 });
 
 test("Fitness clona con Dream indipendente e mantiene un esecutore dopo il calo", async t => {
@@ -118,6 +125,31 @@ test("Fitness clona con Dream indipendente e mantiene un esecutore dopo il calo"
   assert.equal(group.filter(c => !c.runtime.retired).length, 1);
   assert.notEqual(group[0].areas.Dream, group[1].areas.Dream);
   assert.ok(responses.at(-1)[0]);
+});
+
+test("Fitness verifica il campione completo e cambia solo la figlia",async t=>{
+  for (const bad of [false,true]) {
+    const {cells}=await run(t,[10,10],bad ? source.replace("3 = 6","3 = 99") : source);
+    const [mother,child]=cells.filter(cell=>cell.memoizable);
+    assert.ok(child);
+    assert.equal(mother.dreamStats.evolution.accepted,!bad);
+    assert.match(mother.genotype[5],/\(1\)/);
+    if (bad) assert.deepEqual(child.genotype,mother.genotype);
+    else {
+      assert.match(child.genotype[5],/\(2\)/);
+      assert.deepEqual(child.dreamStats.evolution,{tested:2,before:34,after:30,accepted:true});
+      assert.notEqual(child.dreamStats,mother.dreamStats);
+    }
+  }
+});
+
+test("CELL/1 conserva statistiche e dati verificati senza fissare i pesi pendenti",async t=>{
+  const {cells}=await run(t,[5],source,1);
+  const packet=executableCode(codeValue(genomeOf(cells[0],true))).genome.members[0];
+  assert.deepEqual(packet.stats,cells[0].dreamStats);
+  assert.equal(packet.dream.find(r=>r.input==="5").output,"120");
+  assert.equal(packet.dream.find(r=>r.input==="4").fissato,false);
+  assert.equal(packet.dream.find(r=>r.input==="3").memoria,false);
 });
 
 test("Natural rifiuta input fuori dominio", async t => {

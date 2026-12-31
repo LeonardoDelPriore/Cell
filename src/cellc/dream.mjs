@@ -1,4 +1,4 @@
-import { spelling } from "./numbers.mjs";
+import { spelling,anomalous } from "./numbers.mjs";
 import { noteDream } from "./cell.mjs";
 
 // A radial basis network. Each verified numeric input is a centre.
@@ -11,22 +11,26 @@ export function dreamPolicy(tolerance = 0) {
 }
 
 export function predict(cell, input, policy) {
+  if (input==null || typeof input==="object") return null;
   const x = Number(input);
   if (!Number.isSafeInteger(x)) return null;
   const scores = new Map();
   let total = 0, peak = 0;
   for (const row of cell.areas.Dream) {
-    if (!row.fissato || row.memoria || row.output == null || !Number.isSafeInteger(Number(row.input))) continue;
+    if (!row.fissato || row.memoria || row.output == null || anomalous(row.output) || !Number.isSafeInteger(Number(row.input))) continue;
     const distance = x - Number(row.input);
     const activation = Math.exp(-0.5 * distance ** 2);
     if (!(activation > 0)) continue;
-    scores.set(row.output, (scores.get(row.output) ?? 0) + activation);
+    const key=spelling(row.output);
+    const entry=scores.get(key) ?? {output:row.output,score:0};
+    entry.score+=activation;
+    scores.set(key,entry);
     peak = Math.max(peak, activation);
     total += activation;
   }
   if (!total) return null;
   let output, best = 0;
-  for (const [label, score] of scores) {
+  for (const {output:label,score} of scores.values()) {
     if (score > best) { best = score; output = label; }
   }
   const { correct, checks } = cell.dreamStats;

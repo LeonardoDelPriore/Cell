@@ -17,6 +17,20 @@ function setup(body, policy) {
   return {cell,outputs,states,machine,send:value => deliver(cell,"A",value)};
 }
 
+test("KERNELID nei controlli identifica il Kernel chiamante", async ()=>{
+  const {send,outputs,cell}=setup(`
+    SLEEP;
+  }{Kernel:
+    WAIT STATE(KERNEL[1]) == SLEEP;
+    IF STATE(KERNEL[KERNELID]) == RUNNING : OUTPUT = KERNELID;
+    SLEEP KERNEL[KERNELID];
+    OUTPUT = 99;
+  `);
+  await send(null);
+  assert.deepEqual(outputs,["2"]);
+  assert.equal(cell.runtime.kernels[1].state,"SLEEP");
+});
+
 test("NULL occupa un posto, senza dominio o anomalie, anche in uscita", async () => {
   const {cell,outputs,send} = setup(`
     WAIT AVAILABLE(INPUT) > 0;

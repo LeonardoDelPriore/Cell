@@ -1,0 +1,25 @@
+' La fotografia resta leggibile dopo il consumo e una nuova scrittura.
+[Prova]({Kernel:
+  DREAM[Coda][1][1] = 10;
+  DREAM[Coda][1][2] = 20;
+  DREAM[Coda] = FIFO(DREAM[Coda]);
+  OUTPUT Coda[BYTE(1)] = 40;
+  FOR INPUT Coda;
+  OUTPUT = FOR COUNT;
+  FOR DOWN;
+  OUTPUT = INPUT Coda[1];
+  OUTPUT Coda[1] = 30;
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  FOR UP;
+  OUTPUT = SIGNAL Coda[1];
+  FOR OUTPUT Coda[1] FILTER (FOR VALUE > 10) ORDER (FOR VALUE DESC);
+  OUTPUT = FOR VALUE;
+  DREAM[Copia] = DREAM(DREAM[Coda]);
+  OUTPUT = DREAM[Copia][1][1];
+  OUTPUT = INPUT Coda[BYTE(1)];
+  SLEEP;
+})
+= [Prova]
+[Prova] = [Printer]

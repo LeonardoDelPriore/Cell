@@ -1,0 +1,6 @@
+[A]({Kernel: READ INPUT v; OUTPUT = 1; DELAY 12; SLEEP;})
+[B]({Kernel: READ INPUT v; OUTPUT = 2; SLEEP;})
+[R](1..n)=(A),(A),(B)
+[C]({Kernel: READ INPUT v; OUTPUT = @v; SLEEP;})
+[R] = [C] = .
+[C] = [Printer]

@@ -158,7 +158,7 @@ test("('Hello') è la stringa e ogni simbolo è una cellula", async () => {
   }, { trace: (event) => { if (event.kind === "kernel") steps.push(event.step.function); } });
   assert.deepEqual(written, ["Hello"]);
   assert.equal(steps.filter((step) => step === "APPEND").length, 5);
-  assert.deepEqual(filesFor(cells.find((item) => item.name === "Video"))["Video.CEX"], "");
+  assert.deepEqual(filesFor(cells.find((item) => item.name === "Video"))["Video.CEX"], "INPUT\nSLEEP\n");
   assert.equal(cells.filter((item) => item.name === "cellulaCaratterel").length, 1);
   assert.throws(
     () => compileSource("[STRINGAHELLO] = ('h') = ('e') ="),
@@ -848,4 +848,15 @@ test("una trama sequenziale attraversa i connettori delle trame annidate", async
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("custom Device forwards only the output of its Cell Kernel",async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"sensor-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const values=[];
+  await runProgram("[Sensore]({Device: SENSOR;}{Kernel: DREAM[0] = INPUT; ADD DREAM[0], 1; OUTPUT = DREAM[0]; SLEEP;})\n[Sensore] = [Printer]",dir,undefined,{
+    events:[{type:"SENSOR",value:"41"}],
+    output:(cell,line,value)=>values.push([cell.device,value])
+  });
+  assert.deepEqual(values,[["PRINTER","42"]]);
 });

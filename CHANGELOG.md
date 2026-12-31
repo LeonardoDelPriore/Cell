@@ -1,5 +1,25 @@
 # Cell release notes
 
+## Unreleased · Cell 0.4
+
+- Compiled symbol sequences with shared cell references, keyboard-driven insertion and removal, and parallel n-1=n collectors in C. Added cross-engine tests for repeated positions and custom receivers.
+- Added multi-criterion Kernel ORDER in C and portable CELL/1, including nested fields, projections and per-group MIDDLE traversal. Recompile development Genomes that used the earlier scalar ORDER encoding.
+- Added non-consuming FIFO snapshots, live Dream traversal, local FIFO and DREAM conversions, and key-only selection on both domains in C and Node.js.
+- Added typed `FILTER KEY` iteration over input and output connectors by cell name or local ID in C and Node.js. Address inspection preserves queued stimuli. Explicit input reads consume them.
+- Added named output synchronization, independent Audio instances, bounded device traces and a two-cycle C/Node.js comparison of Brilla.
+- Added Cell device Kernels, a C17 driver interface, CLI event delivery and destination-local device binding over CEL/3. See [device examples](docs/device-0.4.md).
+- Enabled execution of portable CELL/1 Kernels and nested Genomes on the receiving C or Node.js Machine. See the [two-way examples](docs/bridge-0.4.md#eseguire-il-genome-sulla-destinazione).
+- Added the [CEL/3 Bridge](docs/bridge-0.4.md) for native and Node.js FIFO exchanges, retry handling and authenticated TLS gateways.
+- Added recursive cell and tissue transport in C17. Both runtimes preserve shared members across nested paths and distinguish cellular Dream from collective Dream.
+- Added nested and dynamic ordering plans to the C compiler and runtime, including shared paths, relative offsets, live edits and FIFO restoration. Both development runtimes support front insertion from a stimulus with `=+>()`.
+- The development Node and C runtimes retain the first operand and record OUT_OF_RANGE for non-finite floating results, invalid Unicode scalars and non-terminating DECIMAL results.
+- Added multiprecision arithmetic, casts, logical and bitwise operators, comparisons and complex numbers to the C17 runtime. Two shared programs exercise rounding, domain identity, anomaly propagation and exact fractions.
+
+- Added a local CLI package, a version selector in both guides and a direct Node/C output comparison. The Node development compiler accepts named Kernel definitions and `ANOMALY(KERNEL[i])`.
+
+- Added a standalone [C17 compiler and interpreter](native/README.md) for a subset of Cell and an experimental [binary Genome specification](docs/genome-0.4.md).
+- Added conformance tests for ordering, unknown operations, anomaly stacks, domain versions, shared cells, cloning and checkpoint recovery. CTest compares native output with the 0.3 fixtures.
+
 ## 0.3.0
 
 Experimental source release for Node.js 20.20.1 or a compatible newer version. Start with the [English](README.md) or [Italian](README.it.md) quick start. The [syntax reference](docs!syntax.md), [Kernel manual](docs/kernel.md) and [programming guide](docs/guida.md) describe this version in Italian.

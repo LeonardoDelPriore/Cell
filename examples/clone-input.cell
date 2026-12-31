@@ -1,0 +1,13 @@
+' Un solo stimolo contiene il blocco di simboli M2.
+' CLONE consuma lo stimolo. SIGNAL permette di conservarlo nel Dream.
+[Destinazione]({Kernel: OUTPUT = 'M2'; SLEEP;})
+[Sonda]({Kernel:
+  IF MACHINE == 'M2' : OUTPUT = DREAM[1];
+  IF MACHINE == 'M2' : SLEEP;
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  CLONE INPUT;
+  DREAM[1] = SIGNAL;
+  IF MACHINE != 'M2' : SLEEP;
+})
+[Destinazione] = [Sonda]
+[Sonda] = [VIDEO-TEXT]

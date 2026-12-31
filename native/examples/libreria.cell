@@ -1,0 +1,5 @@
+' La trama e la cellula omonima sono distinte. (+) proviene da system.cell.
+Dato = ({Kernel: OUTPUT = 17; OUTPUT = 25; SLEEP;})
+[Dato] = ({Kernel: SLEEP;})
+[Totali](1..n) = (Dato),(+)
+= [Totali] = [VIDEO-TEXT]

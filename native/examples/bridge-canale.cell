@@ -1,0 +1,1 @@
+[Canale]({Kernel: INPUT; IF DOMAIN(SIGNAL) == CELL_CODE : OUTPUT = SIGNAL; SLEEP;})

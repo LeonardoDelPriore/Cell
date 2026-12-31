@@ -1,0 +1,2 @@
+' Il driver riceve il blocco completo. Il percorso appartiene alla Machine.
+[StorageWrite]({Device: STORAGE_WRITE;}{Kernel: INPUT; SLEEP;})

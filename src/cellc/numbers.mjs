@@ -13,10 +13,13 @@ export function typed(x) {
   return x?.type === "cell-number" && typeof x.value === "string" &&
     (x.domain === null || domains.includes(x.domain));
 }
+export const stream = text => ({type:"cell-stream",data:Object.fromEntries(
+  Array.from(text,(value,i)=>[i+1,{type:"cell-number",domain:"CHAR",value}]))});
+export const isStream = x => x?.type==="cell-stream" && x.data != null && typeof x.data==="object";
 export const display = x => typed(x) ? x.value : x;
 export const wrappedTree = x => x?.type === "cell-tree" && x.data != null && typeof x.data === "object" && x.anomaly != null;
-export const treeData = x => wrappedTree(x) ? x.data : x;
-export const anomalous = x => (typed(x) || wrappedTree(x)) && x.anomaly != null;
+export const treeData = x => wrappedTree(x) || isStream(x) ? x.data : x;
+export const anomalous = x => (typed(x) || wrappedTree(x) || isStream(x)) && x.anomaly != null;
 
 // Top first. At a join, visit shared history once, even after a FIFO or
 // bridge has copied the frames. Identical operations are separate events.
@@ -35,27 +38,48 @@ export function withAnomalies(value,...collections) {
     }
     anomaly = Object.freeze(Object.fromEntries(frames.reverse().map((frame,i)=>[i+1,frame])));
   }
+  if (isStream(value)) return {...value,anomaly};
   if (typeof value === "object" && !typed(value)) return {type:"cell-tree",data:treeData(value),anomaly};
   return typed(value) ? {...value,anomaly} :
     {type:"cell-number",domain:null,value:String(value),anomaly};
 }
 
 export const anomaliesOf = x => anomalous(x) ? x.anomaly : null;
-function zeroDivisor(op,left,right,origin) {
-  const code = op === "MOD" ? "MODULO_BY_ZERO" : "DIVISION_BY_ZERO";
+function numericFault(op,left,right,origin,code) {
   const frame = Object.freeze({event:randomUUID(),code,operation:op,...origin,
     left:clearAnomaly(left),right:clearAnomaly(right)});
   return withAnomalies(frame.left,Object.freeze({1:frame}),anomaliesOf(left),anomaliesOf(right));
+}
+
+function zeroDivisor(op,left,right,origin) {
+  return numericFault(op,left,right,origin,op === "MOD" ? "MODULO_BY_ZERO" : "DIVISION_BY_ZERO");
+}
+
+// A value outside its requested range keeps the first operand and its history.
+// Grammar errors and operations without a defined width remain diagnostics.
+function checkedResult(op,left,right,origin,compute) {
+  try {
+    return withAnomalies(compute(),anomaliesOf(left),anomaliesOf(right));
+  } catch (error) {
+    if (!(error instanceof NumericRangeError)) throw error;
+    return numericFault(op,left,right,origin,"OUT_OF_RANGE");
+  }
 }
 
 export function clearAnomaly(value) {
   if (!anomalous(value)) return value;
   if (wrappedTree(value)) return value.data;
   const {anomaly,...clean} = value;
+  if (isStream(clean)) return clean;
   return clean.domain == null && !isComplex(clean) && !clean.value.includes("/") ? clean.value : clean;
 }
 
 export function spelling(x) {
+  // Resolve textual JSON property names without changing the Dream value.
+  if (isStream(x)) {
+    const key=Object.values(x.data).map(ch=>ch.value).join("");
+    return /^(?:[-+]?\d|NULL$|[A-Z0-9]+\()/.test(key) ? "STREAM("+JSON.stringify(key)+")" : key;
+  }
   if (!typed(x) || !x.domain) return display(x);
   if (x.domain === "COMPLEX") return "COMPLEX(" + x.real + "," + x.imag + ")";
   if (x.domain === "IMAGINARY") return "IMAGINARY(" + x.imag + ")";
@@ -98,9 +122,11 @@ function exact(n,d) {
   return (n < 0n ? "-" : "") + digits.slice(0,-places) + "." + digits.slice(-places);
 }
 
+class NumericRangeError extends CellError {}
+
 function floating(number,domain) {
   const rounded = domain === "FLOAT" ? Math.fround(number) : number;
-  if (!Number.isFinite(rounded)) throw new CellError(domain + " fuori intervallo");
+  if (!Number.isFinite(rounded)) throw new NumericRangeError(domain + " fuori intervallo");
   return {type:"cell-number",domain,value:String(rounded)};
 }
 
@@ -121,14 +147,14 @@ function result(n,d,domain) {
   else if (domain === "CHAR") {
     const point = Number(n/d);
     if (point < 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff))
-      throw new CellError("CHAR fuori intervallo Unicode");
+      throw new NumericRangeError("CHAR fuori intervallo Unicode");
     value = String.fromCodePoint(point);
   } else if (domain === "FLOAT" || domain === "DOUBLE") {
     return floating(quotient(n,d),domain);
   } else {
     value = exact(n,d);
     if (value.length > limit) throw new CellError("risultato troppo grande");
-    if (domain === "DECIMAL" && value.includes("/")) throw new CellError("DECIMAL richiede un decimale finito");
+    if (domain === "DECIMAL" && value.includes("/")) throw new NumericRangeError("DECIMAL richiede un decimale finito");
     if (!domain && !value.includes("/")) return value;
   }
   return {type:"cell-number",domain:domain ?? null,value};
@@ -136,7 +162,7 @@ function result(n,d,domain) {
 
 const isComplex = x => typed(x) && typeof x.imag === "string";
 export const isCellCode = x => x?.type === "cell-code" && typeof x.code === "string";
-const domainOf = x => (isCellCode(x) || (x?.type==="cell-code" && x.genome?.version===1)) ? "CELL_CODE" : typed(x) ? x.domain : isTime(x) ? "TIME" : null;
+const domainOf = x => (isCellCode(x) || (x?.type==="cell1-wire" && x.domain===6) || (x?.type==="cell-code" && x.genome?.version===1)) ? "CELL_CODE" : typed(x) ? x.domain : isTime(x) ? "TIME" : null;
 const boolean = value => result(value ? 1n : 0n,1n,"BOOL");
 const scalarText = value => exact(...fraction(value,"COMPLEX"));
 const components = x => isComplex(x) ? [x.real,x.imag] : [scalarText(x),"0"];
@@ -195,6 +221,17 @@ export const comparisons = {EQ:"==",NE:"!=",GT:">",LT:"<",GE:">=",LE:"<="};
 export function compare(operator,left,right) {
   if (isTime(left) && isTime(right)) return compare(operator,String(instantOf(left)),String(instantOf(right)));
   const equality = operator === "==" || operator === "!=";
+  if (isStream(left) && typed(right) && right.domain==="CHAR") right=stream(right.value);
+  if (isStream(right) && typed(left) && left.domain==="CHAR") left=stream(left.value);
+  if (isStream(left) && typeof right==="string") right=stream(right);
+  if (isStream(right) && typeof left==="string") left=stream(left);
+  if (isStream(left) && isStream(right)) {
+    if (!equality) return null;
+    const keys=Object.keys(left.data), other=Object.keys(right.data);
+    const same=keys.length===other.length && keys.every((k,i)=>
+      k===other[i] && compare("==",left.data[k],right.data[k]));
+    return same === (operator==="==");
+  }
   if (isComplex(left) || isComplex(right)) {
     if (!equality) return null;
     let equal = false;
@@ -242,12 +279,15 @@ function shift(op,left,right) {
 
 export function arithmetic(op,left,right,origin) {
   if ((op === "DIV" || op === "MOD") && compare("==",right,"0")) return zeroDivisor(op,left,right,origin);
-  const value = calculate(op,left,right,origin);
-  return withAnomalies(value,anomaliesOf(left),anomaliesOf(right));
+  return checkedResult(op,left,right,origin,()=>calculate(op,left,right,origin));
 }
 
 function calculate(op,left,right,origin) {
-  if (op === "CONCAT") return String(display(left)) + String(display(right));
+  if (op === "CONCAT") {
+    const symbols=x=>Object.values(isStream(x) ? x.data : stream(String(display(x))).data);
+    const data=Object.fromEntries([...symbols(left),...symbols(right)].map((ch,i)=>[i+1,ch]));
+    return {type:"cell-stream",data};
+  }
   if (Object.hasOwn(comparisons,op)) {
     const flag = compare(comparisons[op],left,right);
     return flag == null ? null : boolean(flag);
@@ -311,7 +351,13 @@ export function numericExpression(text,read,origin) {
     }
     return ref;
   }
-  if (text.startsWith("DOMAIN(")) return domainOf(read(text.slice(7,-1)));
+  if (text.startsWith("DOMAIN(")) {
+    const value=read(text.slice(7,-1));
+    if (isStream(value)) return "STREAM";
+    if (typed(value)) return value.domain;
+    if (Array.isArray(value)) return "LIST";
+    return domainOf(value) ?? (value?.type==="cell-fifo" ? "FIFO" : value && typeof value==="object" ? "DREAM" : null);
+  }
   if (text === "TRUE" || text === "FALSE") return result(text === "TRUE" ? 1n : 0n,1n,"BOOL");
   if (/^0(?:[xX][\da-fA-F]+|[bB][01]+)$/.test(text)) return String(BigInt(text));
   const cast = castPattern.exec(text);
@@ -327,8 +373,7 @@ export function numericExpression(text,read,origin) {
   }
   const arg = read((split < 0 ? body : body.slice(0,split)).trim());
   const other = split < 0 ? undefined : read(body.slice(split+1).trim());
-  const value = castValue(domain,body,split,arg,other,origin);
-  return withAnomalies(value,anomaliesOf(arg),anomaliesOf(other));
+  return checkedResult("CAST",arg,other,origin,()=>castValue(domain,body,split,arg,other,origin));
 }
 
 function castValue(domain,body,split,arg,other,origin) {
@@ -336,8 +381,13 @@ function castValue(domain,body,split,arg,other,origin) {
     throw new CellError("numero di componenti errato per " + domain);
   if (domain === "IMAGINARY") return complex("0",arg,domain);
   if (domain === "COMPLEX") return complex(arg,other,domain);
-  if (domain === "CHAR" && body.startsWith("'") && [...arg].length === 1)
-    return result(BigInt(arg.codePointAt(0)),1n,domain);
+  if (domain === "CHAR" && body.startsWith("'")) {
+    const chars=isStream(arg) ? Object.values(arg.data) : [];
+    if (chars.length===1) return chars[0];
+    throw new CellError("CHAR richiede un solo simbolo Unicode");
+  }
+  if (isStream(arg) && domain==="DECIMAL")
+    arg=Object.values(arg.data).map(c=>c.value).join("");
   const [a,b] = fraction(arg,domain);
   if (split < 0) return result(a,b,domain);
   const [c,d] = fraction(other,domain);

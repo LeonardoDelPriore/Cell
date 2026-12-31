@@ -1,0 +1,21 @@
+[Paralleli](
+  {Kernel:
+    ADD DREAM[1], 1;
+    IF DREAM[1] == 2 : DREAM[2] = FOR POSITION;
+    IF DREAM[1] == 2 : SLEEP;
+    DREAM[3][1] = 77;
+    FOR DREAM[3];
+    WAIT DREAM[4] == 1;
+    DREAM[5] = 99;
+    SLEEP;
+  }
+  {Kernel:
+    WAIT STATE(KERNEL[1]) == WAITING;
+    DREAM[6] = PREVIOUS STATE(KERNEL[1]);
+    DREAM[7] = NEXT STATE(KERNEL[1]);
+    DREAM[8] = STATE(KERNEL[BYTE(1)]);
+    WAKE KERNEL[1];
+    DREAM[4] = 1;
+    SLEEP;
+  }
+)

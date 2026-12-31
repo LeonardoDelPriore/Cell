@@ -1,0 +1,7 @@
+' Il primo 2 arriva prima del 7 e viene scartato dal primo ascoltatore.
+[Clock]({Kernel: OUTPUT = 2; OUTPUT = 7; OUTPUT = 2; SLEEP;})
+[Primo]({Kernel: READ INPUT dato; IF OUTPUT(Clock) == 7 : OUTPUT = 40; SLEEP;})
+[Secondo]({Kernel: READ INPUT dato; IF OUTPUT(Clock) == 2 : OUTPUT = 42; SLEEP;})
+[Sequenza](1..n) = (Primo),(Secondo)
+= [Clock],[Sequenza]
+[Secondo] = [Printer]

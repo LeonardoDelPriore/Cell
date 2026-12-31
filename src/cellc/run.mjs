@@ -1,17 +1,20 @@
 import { lookupTable } from "../../library/tables.mjs";
 import { Book } from "./book.mjs";
-import { anomalous, clearAnomaly, arithmetic, comparisons, display, spelling, isCellCode } from "./numbers.mjs";
+import { isStream, anomalous, clearAnomaly, arithmetic, compare, comparisons, display, spelling, isCellCode } from "./numbers.mjs";
 import { compileCycle } from "./opcode.mjs";
 import { Machine, kernelRuntime } from "./machine.mjs";
+import { evolveProduct } from "./evolution.mjs";
 import { learn, predict } from "./dream.mjs";
 import { EventEmitter, once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
+import {executableCode,codeValue} from "./cell1.mjs";
 import { genomeOf, materialize } from "./genome.mjs";
 import { changeGrowth, appendMember, detachMember, appendSymbol, begin, connect, createCell, noteDream, openDream, openThreads, releaseFixed, releaseFixedRow, releaseOutput, removeLastSymbol, runInputDevice, runLiving, runStimulatedCell, stimulate, SUPPRESS_OUTPUT, writeDream } from "./cell.mjs";
 import { bindDreamLabels, CellError, compileKernelCode, compileSource, dreamFromBackup, filesFor, fitnessFromBackup, holderName, isFitnessRule } from "./compile.mjs";
+import {deviceText} from "./device-text.mjs";
 import { addValues, kernelSteps, readRegister } from "./kernel.mjs";
 import { encodePixels } from "./video.mjs";
 import { INPUT_DEVICES, OUTPUT_DEVICES, parseOpcode } from "./opcode.mjs";
@@ -382,7 +385,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       bond.stimulus=value;
       bond.waiting=false;
       traceBond?.(bond,value);
-      if (value === step.value || Number(value) === Number(step.value)) return;
+      if (compare("==",value,step.value)) return;
     }
   }
 
@@ -444,13 +447,21 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     },machine.idleApoptosisMs).unref());
   };
 
-  async function clone(parent, destination, opcode=parent.genotype) {
+  async function clone(parent, destination, opcode=parent.genotype, automatic=false) {
     if (destination !== machine.id && !machine.bridge?.has(destination)) {
       trace?.({ kind: "unreachable", cell: parent, stimulus: destination });
       return;
     }
     const group = machine.groups.get(parent.runtime.origin);
+    const trial=automatic && destination===machine.id && evolveProduct(parent);
+    if (trial) {
+      parent.dreamStats.evolution=trial.report;
+      if (trial.opcode) opcode=trial.opcode;
+      trace?.({kind:"fitness",cell:parent,stimulus:structuredClone(trial.report),
+        detail:"Fitness · "+trial.report.tested+" campioni · "+trial.report.before+" → "+trial.report.after+" passi"});
+    }
     const copy = createCell({ name: parent.name + "#" + group.length, opcode });
+    if(opcode===parent.genotype) copy.kernelImages=structuredClone(parent.kernelImages);
     copy.areas.Dream = structuredClone(parent.areas.Dream);
     copy.dreamStats = structuredClone(parent.dreamStats);
     copy.areas.Fitness = structuredClone(parent.areas.Fitness);
@@ -479,7 +490,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     trace?.({ kind: "clone", cell: copy, tissue: parent.name, stimulus: destination });
     if (destination !== machine.id) {
       try {
-        r.version = await machine.bridge.install(destination, copy, active, replicaReceiver(copy));
+        r.version = await machine.bridge.install(destination, copy, active, replicaReceiver(copy), undefined, machine.bindings);
       } catch (error) {
         active.throwIfAborted();
         r.retired = true;
@@ -527,10 +538,11 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
 
   deliver.learnSequence = (name, sample, output, emittedAt = performance.now()) => {
     const cell = byName.get(name);
-    if (!cell?.numericSequence || output == null || anomalous(sample.input)) return;
+    if (!cell?.numericSequence || output == null || anomalous(output) || anomalous(sample.input)) return;
     const prediction = predict(cell, sample.input, machine.dream);
     if (prediction) prediction.anticipate = false;
     learn(cell, sample.input, output, emittedAt - sample.start, prediction);
+    cell.dreamStats.computed=(cell.dreamStats.computed??0)+1;
     trace?.({kind:"learning", cell, tissue:name, stimulus:output, detail:"Dream della trama"});
   };
 
@@ -614,9 +626,8 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
       trace?.({ kind: 'cell', cell, tissue: line, stimulus });
       await execute?.(cell, line, stimulus);
-      const soundKernel = cell.device === "AUDIO" && cell.areas.Kernel.some((step) => step.function === "SOUND" && step.hz === undefined);
-      if (OUTPUT_DEVICES.has(cell.device) && !soundKernel) {
-        await output?.(cell, line, machine.read(cell, "INPUT[" + input.key + "]"));
+      if (OUTPUT_DEVICES.has(cell.device) && !cell.areas.Kernel.length) {
+        await output?.(cell, line, deviceText(machine.read(cell, "INPUT[" + input.key + "]")));
       }
       // A kernel never re-enters itself. Other kernels of this cell have
       // independent cycles, registers and waits.
@@ -719,10 +730,12 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       });
       jobs.add(job);
     }
-    function install(target, code) {
-      const key = machine.kernelKey(cell,target);
-      const existing = machine.kernelIndex(cell,target);
+    function install(target, code, read) {
+      const key = machine.kernelKey(cell,target,read);
+      const existing = cell.kernelKeys.findIndex(item=>spelling(item)===spelling(key));
       const k = existing < 0 ? cell.kernels.length : existing;
+      const image=code?.type==="cell1-wire" && code.domain===6 ? structuredClone(code) : undefined;
+      code=executableCode(code,machine.bindingNames);
       const body = isCellCode(code) ? code.code : code;
       const opcode = bindDreamLabels(compileKernelCode(body), new Map(), cell.areas.Dream.map(row => row.input));
       const replacement = createCell({name:cell.name, opcode}).kernels[0];
@@ -737,6 +750,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       r.kernels[k] = kernelRuntime();
       r.cycles[k] = null;
       cell.kernels[k] = replacement;
+      (cell.kernelImages??=[])[k]=image;
       cell.cycleModes[k]=compileCycle(replacement);
       cell.kernelKeys[k] ??= key;
       cell.genotype = parts.flatMap((part,i) => i ? ["BEGIN KERNEL", ...part] : part);
@@ -804,10 +818,15 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     const pathOf = target => target.startsWith("FOR VALUE") ? book?.path(target,read) : machine.memoryTarget(target,read);
     const inlet = "INPUT[" + machine.portAt(cell,"input",Math.max(0,cell.entanglements.input.indexOf(incoming))).key + "]";
     async function emit(target, value, onEnqueued) {
+      if (target.startsWith("OUTPUT ")) return machine.localAccess(cell,target,read,value,context?.changes);
       const { channel, bond, index } = machine.port(cell, target, read);
       if (value === undefined) return;
       channel.last = value;
       machine.notify(channel, "OUTPUT");
+      if (index===0) for (const subscription of subscriptions.get(cell)?.values() ?? []) {
+        subscription.values.push(structuredClone(value));
+        subscription.signal.emit("output");
+      }
       machine.enqueue(channel, value,cell,"OUTPUT[" + channel.key + "]");
       onEnqueued?.(performance.now());
       trace?.({ kind: "fifo", cell, tissue: line, stimulus: value });
@@ -898,7 +917,9 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
       if (result == null) return SUPPRESS_OUTPUT;
       const elapsed = performance.now() - computeStart;
-      const row = anomalous(input) ? {} : fixed ?? learn(cell, input, result, elapsed, prediction);
+      const row = anomalous(input) || anomalous(result) ? {} : fixed ?? learn(cell, input, result, elapsed, prediction);
+      if (fixed) cell.dreamStats.hits=(cell.dreamStats.hits??0)+1;
+      else cell.dreamStats.computed=(cell.dreamStats.computed??0)+1;
       if (cell.cache) {
         row.tempoDream = elapsed;
         row.riusi = (row.riusi ?? 0) + 1;
@@ -982,7 +1003,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
           (book ??= new Book(machine,cell)).open(step,read);
         } else if (step.move) book?.move(step.move);
         else if (step.control) {
-          const target = step.target ? machine.kernelIndex(cell,step.target) : context.k;
+          const target = step.target ? machine.kernelIndex(cell,step.target,read) : context.k;
           context.control(target, step.control);
           if (slot.suspended) {
             return emissions.length ? {branches:emissions} : SUPPRESS_OUTPUT;
@@ -997,13 +1018,22 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
             if (anomalous(value)) machine.writeMemory(cell,target,clearAnomaly(value),context?.changes);
           }
         }
-        else if (step.consume) read(step.operand);
+        else if (step.consume) {
+          const value=read(step.operand);
+          if (cell.device==="STORAGE_WRITE" && !isStream(value))
+            throw new CellError("Storage richiede uno STREAM");
+          if (cell.device && !INPUT_DEVICES.has(cell.device) && step.operand.startsWith("INPUT"))
+            await output?.(cell,line,deviceText(value));
+        }
         else if (step.install) {
           if (!context) throw new CellError("Innesto RNA fuori ciclo");
-          context.install(step.target, read(step.operand));
+          context.install(step.target, read(step.operand), read);
           if (signal.aborted) return SUPPRESS_OUTPUT;
         }
-        else if (step.transition) machine.request(cell, step);
+        else if (step.transition) {
+          // Capture the value at this instruction, before settling transitions.
+          machine.request(cell,step.operand ? {...step,destination:read(step.operand)} : step);
+        }
         else if (step.target.startsWith("DREAM[") || step.target.startsWith("FOR VALUE")) {
           const path = pathOf(step.target);
           if (path) machine.writeMemory(cell,path,read(step.operand),context?.changes);
@@ -1035,13 +1065,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         const note = read(inlet);
         await output?.(cell, line, display(note));
         if (step.emit) {
-          const outputPort = machine.port(cell, "OUTPUT").channel;
-          outputPort.last = note;
-          machine.notify(outputPort, "OUTPUT");
-          for (const subscription of subscriptions.get(cell)?.values() ?? []) {
-            subscription.values.push(note);
-            subscription.signal.emit("output");
-          }
+          await emit("OUTPUT",note);
         }
         continue;
       }
@@ -1054,8 +1078,12 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
           frame.registers = [...memory];
           frame.levels = book?.levels;
           if (!expired) {
-            if (instruction) await instruction({...step,time:String(ms)}, line, stimulus, signal);
-            else await sleep(ms,undefined,{signal});
+            if (instruction) {
+              await instruction({...step,time:String(ms)}, line, stimulus, signal);
+              // A virtual clock may complete synchronously. Feedback and
+              // observers still need a turn before the next timed emission.
+              if (subscriptions.size) await setImmediate();
+            } else await sleep(ms,undefined,{signal});
           }
           delete frame.deadline;
         } else await instruction?.(step, line, stimulus, signal);
@@ -1086,9 +1114,8 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     return SUPPRESS_OUTPUT;
   }
 
-  const inputs = loaded.cells.filter((cell) => INPUT_DEVICES.has(cell.device));
   function devicesFor(type) {
-    const devices = inputs.filter((cell) => cell.device === type);
+    const devices = [...new Set(machine.names.values())].filter(cell=>cell.device && cell.device===type && !OUTPUT_DEVICES.has(type));
     if (!devices.length) throw new CellError("dispositivo di ingresso sconosciuto: " + type);
     return devices;
   }
@@ -1112,7 +1139,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
   deliver.pack=async source=>{
     for (const {to,collective} of source.exports) {
       const channel=machine.port(source,"OUTPUT").channel;
-      channel.last=genomeOf(source,collective);
+      channel.last=codeValue(genomeOf(source,collective),machine.bindings);
       machine.enqueue(channel,channel.last,source,"OUTPUT[1]");
       const packet=machine.dequeue(channel);
       trace?.({kind:"fifo",cell:source,tissue:source.name,stimulus:packet});
@@ -1141,14 +1168,14 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
 
   async function mutateTissue(bond,stimulus) {
     const tissue=bond.to, conversion=bond.conversion;
-    const front=conversion==="=->()";
-    const operation=front ? "-" : conversion[2];
+    const front=conversion==="=->()" || conversion==="=+>()";
+    const operation=conversion[front ? 1 : 2];
     let changes, symbolCreated, created=[];
     if (operation==="-") {
       changes=tissue.growth ? changeGrowth(tissue,null,bond.selected,machine,front) : detachMember(tissue);
       if (!changes) return;
     } else {
-      const batch=materialize(stimulus,conversion,fresh,bond.symbolic);
+      const batch=materialize(stimulus,conversion,fresh,bond.symbolic,machine.bindingNames);
       if (!batch) return;
       if (batch.symbol!==undefined && byName.has(batch.root.name)) {
         batch.root=byName.get(batch.root.name);
@@ -1159,7 +1186,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       symbolCreated=batch.cells.length ? batch.root : undefined;
       if (batch.symbol!==undefined && !batch.root.areas.Dream.length)
         batch.root.areas.Dream.push({input:"0",output:stimulus,memoria:true});
-      if (tissue.growth) changes=changeGrowth(tissue,batch.root,null,machine);
+      if (tissue.growth) changes=changeGrowth(tissue,batch.root,null,machine,front);
       else if (batch.symbol!==undefined && (tissue.places.length || tissue.emptyInputs) && !tissue.entanglements.edits)
         changes=appendSymbol(tissue,batch.root,stimulus);
       else changes=appendMember(tissue,batch.root,byName.get(bond.downstream));
@@ -1183,8 +1210,10 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         for (const cell of devices) {
           if (type === "KEYBOARD") cell.lastKey = stimulus;
           const outputPort = machine.port(cell, "OUTPUT").channel;
-          outputPort.last = stimulus;
-          machine.notify(outputPort, "OUTPUT");
+          if (!cell.areas.Kernel.length) {
+            outputPort.last = stimulus;
+            machine.notify(outputPort, "OUTPUT");
+          }
           trace?.({ kind: "input", cell, stimulus });
           let suspend;
           const waiting = new Promise(resolve => { suspend = resolve; });
@@ -1262,7 +1291,11 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
   function startKernels(cells) {
     for (const cell of cells) {
       for (const [k,kernel] of cell.kernels.entries()) {
-        if (!machine.cyclic(cell,k)) continue;
+        // A portable replica starts at BIRTH even with a final SLEEP.
+        // Match the native deferred READ INPUT handler without enqueuing NULL.
+        const initial=remote?.initialTurn && cell.cycleModes[k]==="reactive" &&
+          !(cell.kernels.length===1 && cell.portKeys?.input?.length && /^READ INPUT /.test(cell.genotype[0]));
+        if (!initial && !machine.cyclic(cell,k)) continue;
         const inlet = cell.entanglements.input[0];
         const scope = inlet?.tissue ?? cell.name;
         cell.runtime.kernels[k].repeat = {line:scope,scope,inlet:inlet ? 0 : -1};

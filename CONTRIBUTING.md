@@ -8,6 +8,12 @@ For Cell 0.3.0, update [syntax](docs!syntax.md), the [Kernel manual](docs/kernel
 
 Use the smallest program that shows the behavior. Include the revision, operating system, Node.js version, inputs, execution mode and expected output. If the problem concerns a timing difference, report the number of stimuli, queue depth and whether the answer came from the Kernel or Dream. Remove private data from traces.
 
+## Native 0.4 changes
+
+Follow the [CMake build and CTest instructions](native/README.md). Keep [CELL/1](docs/genome-0.4.md), the wire identifiers and binary test vectors aligned. Extend the portable tests for each migrated feature.
+
+Use `node scripts/compare-native.mjs PATH_TO_CELL04` to compare both runtimes. Add shared 0.3 examples to `native/examples.txt` and new examples to `native/examples/` with their outputs in `native/expected.json`.
+
 ## Verify a change
 
 From the repository root, use Node.js 20.20.1 or a compatible newer release.

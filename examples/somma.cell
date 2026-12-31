@@ -1,4 +1,4 @@
-' Due sorgenti in parallelo. La cellula (+) arriva dalla libreria +.cell.
+' Due sorgenti in parallelo. La cellula (+) arriva dalla libreria system.cell.
 [Prima]({Kernel: OUTPUT = 10; SLEEP;})
 [Seconda]({Kernel: OUTPUT = 12; SLEEP;})
 [Somma](n-1=n) = [Prima], [Seconda], (+)

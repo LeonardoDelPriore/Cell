@@ -1,10 +1,14 @@
 # CELL Roadmap
 
+## Cell 0.4 development
+
+The [C17 profile](native/README.md) implements the first [CELL/1 interchange format](docs/genome-0.4.md), a source compiler and a cooperative interpreter. Compare emitted frames against the existing fixtures before moving more features. Next steps include the rest of the language, CPU specialization through Fitness, hardware and distributed services.
+
 ## Cell 0.3.0 source baseline
 
 The [0.3.0 release](CHANGELOG.md) includes the [Kernel instruction set](docs!syntax.md#kernel-03), a [manual](docs/kernel.md) and a [programming guide](docs/guida.md) with executable examples. Node.js hosts the reference compiler, Machine and Studio during this phase. Track semantic gaps against the syntax reference and compare output with the [portable example results](tests/fixtures/core-0.3.json).
 
-The next execution target is a native Cell Machine running directly on the CPU without Node.js. Keep Cell programs and their observable semantics portable across implementations. Installation and distribution packages belong to that native stage.
+The migration target is full language coverage on the native Cell Machine without Node.js. Keep Cell programs and their observable semantics portable across implementations. Installation and distribution packages belong to that native stage.
 
 This planning record preserves earlier milestones. For working features, see the [current introduction](README.md) and [language reference](docs!syntax.md).
 

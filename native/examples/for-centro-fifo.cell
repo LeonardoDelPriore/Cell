@@ -1,0 +1,22 @@
+' Le coppie con lo stesso valore assoluto danno precedenza al positivo.
+[Centro]({Kernel:
+  OUTPUT[7] = -2;
+  OUTPUT[7] = 2;
+  OUTPUT[7] = -1;
+  OUTPUT[7] = 1;
+  OUTPUT[7] = 3;
+  FOR OUTPUT[7] ORDER (ABS(FOR VALUE) MIDDLE, FOR VALUE DESC);
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  OUTPUT = AVAILABLE(OUTPUT[7]);
+  SLEEP;
+})
+= [Centro]
+[Centro] = [Printer]

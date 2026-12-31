@@ -1,0 +1,18 @@
+[Origine]({Kernel:
+  OUTPUT = 1;
+  DELAY 30;
+  OUTPUT = 2;
+  DELAY 30;
+  OUTPUT = 3;
+  SLEEP;
+})
+[Elabora]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  DREAM[1] = INPUT;
+  IF DREAM[1] == 1 : CLONE;
+  OUTPUT = DREAM[1];
+  SLEEP;
+})
+[Fine]({Kernel: SLEEP;})
+[Origine] = [Elabora]
+[Elabora] = [Fine]

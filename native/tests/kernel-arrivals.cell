@@ -1,0 +1,8 @@
+[Lotto]({Kernel:
+  ADD DREAM[1], 1;
+  IF DREAM[1] < 3 : SLEEP;
+  DREAM[2] = INPUT;
+  DREAM[3] = INPUT;
+  DREAM[4] = INPUT;
+  SLEEP;
+})

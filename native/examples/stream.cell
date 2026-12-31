@@ -1,0 +1,24 @@
+' Un solo stimolo contiene cinque posizioni. Il mittente modifica la sua copia.
+[Scrivi]({Kernel:
+  DREAM[nome] = 'Pippo';
+  DREAM[1] = DREAM[nome];
+  OUTPUT = DREAM[1];
+  DREAM[1][1] = CHAR('T');
+  OUTPUT = DREAM[1];
+  OUTPUT = 'è🌍';
+  SLEEP;
+})
+[Leggi]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  DREAM[2] = INPUT;
+  FOR DREAM[2];
+  OUTPUT = DOMAIN(DREAM[2]);
+  OUTPUT = FOR COUNT;
+  OUTPUT = DREAM[2][1];
+  OUTPUT = DREAM[2][2];
+  OUTPUT = DREAM[2];
+  SLEEP;
+})
+= [Scrivi]
+[Scrivi] = [Leggi]
+[Leggi] = [Printer]

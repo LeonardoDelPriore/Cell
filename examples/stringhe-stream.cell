@@ -1,0 +1,43 @@
+' Un blocco STREAM occupa una posizione nella FIFO.
+' Il mittente modifica solo la terza lettera dopo aver inviato la prima copia.
+[Scrittura]({Kernel:
+  DREAM[nome] = 'Pippo';
+  OUTPUT = DREAM[nome];
+  DREAM[nome][3] = CHAR('l');
+  OUTPUT = DREAM[nome];
+  SLEEP;
+})
+
+' Il destinatario visita le posizioni del primo blocco e poi legge il secondo.
+[Lettura]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  DREAM[1] = INPUT;
+  IF DREAM[2] != NULL : OUTPUT = DREAM[1];
+  IF DREAM[2] != NULL : SLEEP;
+  DREAM[2] = DREAM[1];
+  OUTPUT = DOMAIN(DREAM[1]);
+  OUTPUT = DREAM[1];
+  FOR DREAM[1];
+  OUTPUT = FOR COUNT;
+  OUTPUT = FOR VALUE;
+  FOR NEXT;
+  OUTPUT = FOR VALUE;
+  OUTPUT = DOMAIN(DREAM[1][3]);
+  FOR DREAM[1] FILTER (FOR VALUE == CHAR('p'));
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+
+  ' Due punti di codice Unicode, poi un blocco vuoto distinto da NULL.
+  DREAM[3] = 'è🌍';
+  FOR DREAM[3];
+  OUTPUT = FOR COUNT;
+  DREAM[4] = '';
+  FOR DREAM[4];
+  OUTPUT = FOR COUNT;
+  SLEEP;
+})
+
+= [Scrittura]
+[Scrittura] = [Lettura]
+[Lettura] = [VIDEO-TEXT]

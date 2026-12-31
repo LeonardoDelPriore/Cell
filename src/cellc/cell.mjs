@@ -1,3 +1,4 @@
+import {anomalous} from "./numbers.mjs";
 import { growthLayout, insertPlace, removePlace, planGrowth } from "./growth.mjs";
 import { spelling, typed } from "./numbers.mjs";
 import { setImmediate } from "node:timers/promises";
@@ -360,12 +361,14 @@ export function connect(cells, entry = null, routes = []) {
       }
     }
   }
+  const placed=new Set(cells.flatMap(t=>t.placeCells??[]));
   for (const tissue of cells) {
-    for (const listener of new Set(tissue.placeCells)) {
+    const listeners=tissue.ordinatore ? tissue.placeCells : placed.has(tissue) ? [] : [tissue];
+    for (const listener of new Set(listeners)) {
       for (const name of new Set(listener.areas.Kernel.filter((step) => step.function === "WAIT OUTPUT").map((step) => step.source))) {
         const endpoint = byName.get(name);
         const sender = endpoint?.placeCells?.length === 1 ? endpoint.placeCells[0] : endpoint;
-        if (!sender?.areas.Kernel.some((step) => step.emit)) throw new CellError("uscita osservabile assente: " + name);
+        if (!sender || sender.ordinatore || !sender.areas.Kernel.length) throw new CellError("uscita osservabile assente: " + name);
         const bond = looseBond(tissue, sender, "output", { synapse: "OUTPUT", observed: name });
         sender.entanglements.output.push(bond);
         attachOutput(bond, listener);
@@ -570,10 +573,10 @@ function wireGrowth(tissue,machine) {
 
 export function changeGrowth(tissue,member,selected,machine,front=false) {
   if (member) {
-    insertPlace(tissue.growth);
-    tissue.places.push(member.name);
-    tissue.placeCells.push(member);
-    tissue.genotype.push("=("+member.name+")");
+    const index=insertPlace(tissue.growth,front);
+    tissue.places.splice(index,0,member.name);
+    tissue.placeCells.splice(index,0,member);
+    tissue.genotype.splice(index+1,0,"=("+member.name+")");
   } else {
     const position=selected ? tissue.places.lastIndexOf(selected) : undefined;
     const index=removePlace(tissue.growth,position,front);
@@ -674,7 +677,17 @@ function settleEntry(cells, entry) {
   if (!entry || entry.length < 2) return;
   const byName = new Map(cells.map((cell) => [cell.name, cell]));
   for (let index = 0; index < entry.length - 1; index += 1) {
-    const outputs = entry[index].flatMap(name => openSide(byName.get(name), "output"));
+    const outputs = entry[index].flatMap(name => {
+      const sender=byName.get(name);
+      const ports=openSide(sender,"output");
+      // A standalone Kernel has no ordering to allocate its boundary port.
+      // Route its emissions before the next group can be seeded with NULL.
+      if (ports.length || !sender || sender.ordinatore || !sender.areas.Kernel.length ||
+          sender.entanglements.output.length) return ports;
+      const bond=looseBond(sender,sender,"output",{synapse:"=",outputRoute:true});
+      sender.entanglements.output.push(bond);
+      return [bond];
+    });
     const targets = entry[index + 1].map(name => byName.get(name));
     const inputs = targets.flatMap(right => openSide(right, "input"));
     if (!inputs.length) {
@@ -898,7 +911,7 @@ function cacheRow(cell, key) {
 
 export function releaseFixedRow(cell, stimulus) {
   const row = cacheRow(cell, dreamKey(stimulus));
-  if (!row?.fissato || row.output === null) return null;
+  if (!row?.fissato || row.output === null || anomalous(row.output)) return null;
   row.frequenza += 1;
   return row;
 }
@@ -1206,7 +1219,12 @@ async function wakeLiving(first, stimulus, released, order, execute, trace, chan
 
 export async function runInputDevice(cell, stimulus, execute, trace) {
   begin(cell, stimulus, false);
-  await execute(cell, cell.name, stimulus);
+  const result=await execute(cell, cell.name, stimulus);
+  const values=cell.areas.Kernel.length ? (result?.branches ?? [result])
+    .filter(part=>part?.output!==undefined).map(part=>part.output) : [stimulus];
+  for (const value of values) await propagateDevice(cell,value,execute,trace);
+}
+async function propagateDevice(cell,stimulus,execute,trace) {
   for (const bond of cell.entanglements.output) {
     if (bond.deviceRoute) await wakeLiving(bond, stimulus, [], [], execute, trace);
   }
@@ -1260,7 +1278,7 @@ export async function runLiving(cells, stimulus, execute, entry = null, trace) {
     const parts = await Promise.all(group.map(async (name) => {
       const cell = namedCell(cells, name);
       if (INPUT_DEVICES.has(cell.device)) return [];
-      if (!openInputs(cell).length && reachedFromOutside(cell)) return [];
+      if (!cell.exports && !openInputs(cell).length && reachedFromOutside(cell)) return [];
       return runStimulatedCell(cell, stimulus, execute, trace);
     }));
     released.push(...parts.flat());

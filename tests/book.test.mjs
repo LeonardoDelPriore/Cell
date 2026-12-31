@@ -76,3 +76,44 @@ test("il compilatore rifiuta navigazione e ordinatori non definiti",()=>{
   for (const instruction of ["FOR COUNT = 5","FOR MIDDLE","FOR DREAM[1] ORDER (FOR VALUE RANDOM)","FOR DREAM[1] FILTER (FOR VALUE)"])
     assert.throws(()=>compileSource("[A]({Kernel: "+instruction+";})"),/non ammessa/);
 });
+
+test("FOR INPUT conserva NULL e domini senza consumare o modificare SIGNAL", async ()=>{
+  const {outputs}=await run(`
+    FOR INPUT;
+    FOR DOWN;
+    OUTPUT = FOR COUNT;
+    OUTPUT = AVAILABLE(INPUT);
+    OUTPUT = SIGNAL;
+    DREAM[0] = INPUT;
+    OUTPUT = AVAILABLE(INPUT);
+    OUTPUT = FOR VALUE;
+    FOR UP;
+    OUTPUT = FOR COUNT;
+    SLEEP;
+  `,{x:42});
+  assert.deepEqual(outputs,["1","1",null,"0",{x:42},"1"]);
+});
+
+test("la conversione conserva i canali, la copia DREAM e le cache sono indipendenti",async ()=>{
+  const {outputs}=await run(`
+    DREAM[7][1] = 15;
+    DREAM[7][2] = NULL;
+    DREAM[7] = FIFO(DREAM[7]);
+    IF DOMAIN(DREAM[7]) == FIFO : OUTPUT = 1;
+    FOR INPUT 7[1] FILTER KEY;
+    OUTPUT = FOR COUNT;
+    FOR DREAM[7];
+    IF DOMAIN(FOR) == DREAM : OUTPUT = 2;
+    FOR DOWN;
+    DREAM[8] = FOR;
+    OUTPUT = INPUT 7[1];
+    DREAM[8][1] = 99;
+    OUTPUT = SIGNAL 7[1];
+    OUTPUT = AVAILABLE(INPUT 7[1]);
+    OUTPUT = INPUT 7[1];
+    OUTPUT = SIGNAL 7[1];
+    OUTPUT = AVAILABLE(INPUT 7[1]);
+    SLEEP;
+  `);
+  assert.deepEqual(outputs,["1","2","2","15","15","1",null,null,"0"]);
+});

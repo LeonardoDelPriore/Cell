@@ -1,0 +1,9 @@
+' Il test sostituisce ADD nel binario con una primitiva futura.
+Controllo = ({Kernel:
+  DREAM[1] = 17;
+  ADD DREAM[1], INPUT;
+  IF ANOMALY(KERNEL[1]) != NULL : OUTPUT = DREAM[1];
+  SLEEP;
+})
+[Prova](1..n) = (Controllo)
+= [Prova] = [VIDEO-TEXT]

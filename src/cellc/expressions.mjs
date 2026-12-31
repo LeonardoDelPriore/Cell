@@ -8,7 +8,9 @@ const keyCast = "(?:" + domains.join("|") + ")\\([-+.\\w, ]+\\)";
 const channelKey = "(?:" + INDEX + "|" + keyPart + "|" + keyCast + "|(?:INPUT|OUTPUT|SIGNAL|DREAM)\\[(?:" + INDEX + "|" + keyCast + ")\\])";
 const channelIndex = "\\[" + channelKey + "\\]";
 const channel = "(?:" + channelIndex + ")?";
-const port = "(?:INPUT|OUTPUT)(?:\\(" + CELL_NAME + "\\))?" + channel;
+const selector = "(?:" + CELL_NAME + "|\\d+|@\\w+|DREAM\\[\\w+\\])";
+const local = "(?: (?!FILTER\\b|ORDER\\b|AND\\b|OR\\b)\\w+)";
+const port = "(?:INPUT|OUTPUT)(?:\\(" + selector + "\\)|" + local + ")?" + channel;
 const subscript = "(?:\\[(?:" + cursor + "|\\w+|-?\\d+\\.\\d+|-\\d+|@\\w+|" + keyCast + "|(?:INPUT|OUTPUT|SIGNAL|DREAM)\\[\\w+\\])\\])";
 const dream = "DREAM" + channelIndex + subscript + "*";
 const address = "ADDRESS\\(" + port + "\\)";
@@ -18,16 +20,16 @@ const bookValue = "FOR VALUE" + subscript + "*";
 const bookField = "(?:FOR (?:KEY|COUNT|POSITION)|" + bookValue + ")";
 const location = "(?:" + dream + "|" + bookValue + ")";
 const temporal = "(?:AGE|TIME(?:\\[(?:ERA|YEAR|ELAPSED)\\])?|MACHINE\\[TIME\\]\\[(?:RESOLUTION|ACCURACY|SOURCE)\\])";
-const field = "(?:CELL|" + temporal + "|" + bookField + "|AVAILABLE\\(" + port + "\\)|" + identity + "|(?:(?:INPUT|OUTPUT)(?:\\(" + CELL_NAME + "\\))?|SIGNAL)(?:" + channelIndex + subscript + "*)?|" + dream + ")";
+const field = "(?:CELL|" + temporal + "|" + bookField + "|AVAILABLE\\(" + port + "\\)|" + identity + "|(?:(?:INPUT|OUTPUT)(?:\\(" + selector + "\\)|" + local + ")?|SIGNAL" + local + "?)(?:" + channelIndex + subscript + "*)?|" + dream + ")";
 const atom = "(?:" + field + "|@" + NAME + "|" + literal + "|'[^']*')";
 const rational = "RATIONAL\\(" + atom + "(?:\\s*,\\s*" + atom + ")?\\)";
 const part = "(?:" + rational + "|" + atom + ")";
 const cast = "(?:(?:" + domains.filter(name => !["RATIONAL","COMPLEX","IMAGINARY"].includes(name)).join("|") +
   ")\\(" + atom + "\\)|" + rational + "|IMAGINARY\\(" + part + "\\)|COMPLEX\\(" + part + "\\s*,\\s*" + part + "\\))";
-const domain = "(?:DOMAIN\\((?:" + atom + "|" + cast + "|" + kernel + ")\\)|ANOMALY\\(" + atom + "\\)(?:\\[\\w+\\])*)";
+const domain = "(?:DOMAIN\\((?:FOR|" + atom + "|" + cast + "|" + kernel + ")\\)|ANOMALY\\((?:" + atom + "|" + kernel + ")\\)(?:\\[\\w+\\])*)";
 const inspection = "(?:EXISTS\\(" + location + "\\)|SIZE\\((?:" + atom + "|" + cast + "|NULL|FOR)\\))";
 const domainName = "(?:" + domains.join("|") + ")";
-const values = ["FOR",literal,field,address,state,kernel, "RNA\\(" + kernel + "\\)", "JSON@[A-Za-z0-9_-]+", "CELL_CODE", "CELLCODE", "RNA", "ADDRESS", "MACHINE", "VERSION", "OFF", "NULL",
+const values = ["(?:FIFO|DREAM)\\((?:"+dream+"|FOR|FOR VALUE|INPUT|SIGNAL)\\)","STREAM","FIFO","DREAM","FOR",literal,field,address,state,kernel, "RNA\\(" + kernel + "\\)", "JSON@[A-Za-z0-9_-]+", "CELL_CODE", "CELLCODE", "RNA", "ADDRESS", "MACHINE", "VERSION", "OFF", "NULL",
   "BACKSPACE", "'[^']*'", "-?\\d+(?:\\.\\d+)?",inspection,domain,cast];
 const value = "(?:" + values.join("|") + ")";
 // Validate each operand independently. Repeating the entire grammar in
@@ -76,7 +78,7 @@ function parseWait(text, depth=0) {
   }
   return alternatives.length===1 ? alternatives[0] : {logic:"OR",terms:alternatives};
 }
-const assignment = new RegExp("^(" + address + "|OUTPUT" + channel + "|" + bookValue + "|" + dream + ")\\s*=\\s*(.+)$");
+const assignment = new RegExp("^(" + address + "|OUTPUT" + local + "?" + channel + "|" + bookValue + "|" + dream + ")\\s*=\\s*(.+)$");
 const addition = new RegExp("^(" + dream + ")\\s*=\\s*(" + dream + ")\\s*\\+\\s*(" + value + ")$");
 const numeric = "(?:" + inspection + "|" + field + "|@" + NAME + "|" + literal + "|" + cast + ")";
 const destination = "(" + bookValue + "|" + dream + "|@" + NAME + ")";
@@ -86,24 +88,27 @@ const binary = new RegExp("^(ADD|SUB|MUL|DIV|MOD|AND|OR|XOR|SHL|SHR|ROL|ROR)\\s+
 const comparable = "(?:" + value + "|@" + NAME + "|" + domainName + ")";
 const comparison = new RegExp("^(" + Object.keys(comparisons).join("|") + ")\\s+" + destination + "\\s*,\\s*(" + comparable + ")(?:\\s*,\\s*(" + comparable + "))?$");
 const unary = new RegExp("^(NEG|NOT|ABS|REAL|IMAG|CONJ)\\s+" + destination + "(?:\\s*,\\s*(" + numeric + "))?$");
-const commands = /^(NOT )?(CLONE|APOPTOSIS|FITNESS|SLEEP|MIGRATION|CLONING|RUNNING|WAITING|BIRTH)(?:\s+'([^']+)')?$/;
+const commands = /^(NOT )?(CLONE|APOPTOSIS|FITNESS|SLEEP|MIGRATION|CLONING|RUNNING|WAITING|BIRTH)(?:\s+(.+))?$/;
 const control = new RegExp("^(SLEEP|WAKE)(?:\\s+(" + kernel + "))?$");
 const clear = new RegExp("^CLEAR\\s+ANOMALY\\((" + destination + ")\\)$");
 const modify = new RegExp("^(DELETE|CLEAR)\\s+(" + location + ")$");
 const combine = new RegExp("^(SWAP|MERGE)\\s+(" + location + ")\\s*,\\s*(" + location + ")$");
-const consume = new RegExp("^INPUT(?:\\(" + CELL_NAME + "\\))?" + channel + "$");
+const consume = new RegExp("^INPUT(?:\\(" + selector + "\\)|" + local + ")?" + channel + "$");
 const install = new RegExp("^(" + kernel + ")\\s*=\\s*(" + field + ")$");
 
-const bookSource = new RegExp("^FOR (" + dream + "|FOR VALUE)(?:\\s+FILTER\\s*\\((.+?)\\))?(?:\\s+ORDER\\s*\\((.+)\\))?$");
+const collection = "(?:" + port + "|" + dream + "|DREAM|FOR VALUE)";
+const keySource = new RegExp("^FOR (" + collection + ")\\s+FILTER\\s+KEY(?:\\s*\\((.+?)\\))?(?:\\s+ORDER\\s*\\((.+)\\))?$");
+const bookSource = new RegExp("^FOR (" + collection + ")(?:\\s+FILTER\\s*\\((.+?)\\))?(?:\\s+ORDER\\s*\\((.+)\\))?$");
 const orderField = new RegExp("^(" + bookField + "|(?:DOMAIN|ABS|REAL|IMAG)\\(" + bookField + "\\))\\s+(ASC|DESC|MIDDLE)$");
 function parseBook(statement,guard,line) {
   const base = {op:"kernel-step",function:"ACTION",text:line,guard};
   const move = /^FOR (FIRST|LAST|NEXT|PREVIOUS|UP|DOWN)$/.exec(statement);
   if (move) return {...base,move:move[1]};
-  const match = bookSource.exec(statement);
+  const keysOnly=keySource.exec(statement);
+  const match = keysOnly ?? bookSource.exec(statement);
   if (!match) return null;
   const [,source,query,order] = match;
-  const filter = query && parsePredicate(query.trim());
+  const filter = query && (keysOnly ? parseWait(query.trim()) : parsePredicate(query.trim()));
   if (query && !filter) return null;
   const sort = [];
   for (const term of order?.split(/,\s*(?=[A-Z])/g) ?? []) {
@@ -111,7 +116,7 @@ function parseBook(statement,guard,line) {
     if (!item) return null;
     sort.push({field:item[1],direction:item[2]});
   }
-  return {...base,book:true,operand:source,sort,
+  return {...base,book:true,operand:source,sort,...(keysOnly?{keysOnly:true}:{}),
     filter};
 }
 
@@ -124,7 +129,7 @@ export function parseAction(line) {
   if (/^(IF|\?)\s/.test(line)) {
     const match = /^(?:IF|\?)\s+((?:'[^']*'|[^':])+):\s*(.+)$/.exec(line);
     if (!match) return null;
-    guard = parsePredicate(match[1]);
+    guard = parseWait(match[1].trim());
     if (!guard) return null;
     statement = match[2];
   }
@@ -165,11 +170,11 @@ export function parseAction(line) {
   if (!write && !command) return null;
   const step = { op: "kernel-step", function: "ACTION", guard, text: line };
   if (write) return isValue(write[2]) ? { ...step, target:write[1], operand:write[2] } : null;
-  const [, veto, action, destination] = command;
-  if (destination && (veto || action !== "CLONE")) return null;
+  const [, veto, action, operand] = command;
+  if (operand && (veto || action !== "CLONE" || operand==="''" || !isValue(operand))) return null;
   const transition = action === "CLONE" ? "CLONING" : action;
   if (!veto && !["CLONE","APOPTOSIS","FITNESS","SLEEP"].includes(action)) return null;
-  return { ...step, transition, veto: Boolean(veto), destination };
+  return { ...step, transition, veto: Boolean(veto), operand };
 }
 
 export function portOf(text) {

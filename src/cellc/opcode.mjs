@@ -77,8 +77,8 @@ const NEXT = new RegExp(`^NEXT (${NAME})$`);
 const ASSIGN = new RegExp(`^= (${NAME}), (${VALUE})$`);
 const MUL = new RegExp(`^\\* (${NAME}), (${NAME})$`);
 
-export const OUTPUT_DEVICES = new Set(["VIDEO", "AUDIO", "PRINTER"]);
-export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE", "NATURAL"]);
+export const OUTPUT_DEVICES = new Set(["VIDEO", "AUDIO", "PRINTER", "STORAGE_WRITE"]);
+export const INPUT_DEVICES = new Set(["KEYBOARD", "MOUSE", "NATURAL", "STORAGE_READ"]);
 
 const DEVICE = /^DEVICE (VIDEO|AUDIO|PRINTER|KEYBOARD|MOUSE|NATURAL)$/;
 const FILTER_SIGNAL = /^(IF|\?) (INPUT|OUTPUT|SIGNAL) (==|!=) (BACKSPACE|\('[^']'\))\s*:\s*OUTPUT = (NULL|INPUT|SIGNAL)$/u;

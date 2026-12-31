@@ -1,0 +1,17 @@
+' Scollega solo il legame, poi riprende dalla testa della FIFO.
+[Invio]({Kernel:
+  DREAM[1] = ADDRESS(OUTPUT);
+  ADDRESS(OUTPUT) = NULL;
+  OUTPUT = 17;
+  OUTPUT = 23;
+  ADDRESS(OUTPUT) = DREAM[1];
+  SLEEP;
+})
+[Ricevo]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  OUTPUT = INPUT;
+  SLEEP;
+})
+= [Invio]
+[Invio] = [Ricevo]
+[Ricevo] = [Printer]

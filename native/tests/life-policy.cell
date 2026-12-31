@@ -1,0 +1,7 @@
+[Origine]({Kernel:
+  IF STATE == BIRTH : NOT FITNESS;
+  IF NEXT STATE == CLONING : NOT CLONE;
+  IF INPUT == 1 : FITNESS;
+  IF STATE == FITNESS : DREAM[1] = 77;
+  SLEEP;
+})

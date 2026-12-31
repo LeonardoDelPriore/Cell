@@ -1,0 +1,4 @@
+A = ({Kernel: SLEEP;})
+B = ({Kernel: SLEEP;})
+G = ({Kernel: SLEEP;})
+[T](1..(+..k.)..2) = (A),(B)

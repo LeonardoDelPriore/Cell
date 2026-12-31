@@ -1,0 +1,3 @@
+[Ingresso]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Risultato]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Ingresso] =>+[] [Rete] = [Risultato]

@@ -1,0 +1,12 @@
+' Avviare con una Machine di destinazione M2.
+' La destinazione viene letta prima della modifica del Dream.
+[Sonda]({Kernel:
+  IF MACHINE != 'M2' : DREAM[1] = 'M2';
+  IF MACHINE != 'M2' : CLONE DREAM[1];
+  IF MACHINE != 'M2' : DREAM[1] = 77;
+  IF MACHINE != 'M2' : SLEEP;
+  OUTPUT = MACHINE;
+  OUTPUT = DREAM[1];
+  IF MACHINE == 'M2' : SLEEP;
+})
+[Sonda] = [VIDEO-TEXT]

@@ -1,0 +1,9 @@
+[Origine]({Kernel:
+  IF KERNELID == 1 : OUTPUT = KERNEL[1];
+  DREAM[1][1] = -87;
+  DREAM[1][2] = 87;
+  DREAM[1][3] = 99;
+  FOR DREAM[1] ORDER (ABS(FOR VALUE) ASC, FOR VALUE DESC);
+  IF KERNELID == 2 : OUTPUT = FOR VALUE;
+  SLEEP;
+})

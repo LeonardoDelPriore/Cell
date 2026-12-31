@@ -1,3 +1,4 @@
+import { stream } from "./numbers.mjs";
 import { Bridge } from "./bridge.mjs";
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -277,6 +278,24 @@ try {
       }
       process.stdout.write(`${cell.name}\n`);
     }
+  } else if (command === "storage") {
+    const [input,destination]=rest;
+    if (!file || rest.length!==2) throw new CellError("storage FILE.cell INPUT.txt OUTPUT.txt");
+    const events=[];
+    if (input!=="-") {
+      const bytes=fs.readFileSync(input);
+      if (bytes.length>16*1024*1024 || bytes.includes(0)) throw new CellError("Blocco UTF-8 non valido");
+      events.push({type:"STORAGE_READ",value:stream(new TextDecoder("utf8",{fatal:true,ignoreBOM:true}).decode(bytes))});
+    }
+    const writes=[];
+    await runProgram(fs.readFileSync(file,"utf8"),"build",undefined,{
+      sourcePath:file,events,instruction:executeInstruction,
+      output:(cell,line,value)=>cell.device==="STORAGE_WRITE" ? writes.push(value) : outputDevice(cell,line,value)
+    });
+    if (destination!=="-") {
+      if (writes.length!==1 || typeof writes[0]!=="string" || writes[0].includes("\0")) throw new CellError("Storage richiede un solo STREAM");
+      fs.writeFileSync(destination,writes[0],{flag:"wx",encoding:"utf8"});
+    }
   } else if (command === "run") {
     if (!file) fail(new CellError("manca la cellula"));
     if (file.endsWith(".cell")) {
@@ -292,6 +311,13 @@ try {
           output: outputDevice,
           events: deviceEvents(rest),
         });
+        if (process.env.CELL_DREAM_REPORT) for (const cell of result.cells) {
+          const m=cell.dreamStats;
+          if (!cell.memoizable || !m) continue;
+          console.error(`Dream cell=${cell.cellIndex} checks=${m.checks} correct=${m.correct} anticipated=${m.anticipated} hits=${m.hits??0} computed=${m.computed??0}`);
+          const e=m.evolution;
+          if (e) console.error(`Fitness cell=${cell.cellIndex} tested=${e.tested} before=${e.before} after=${e.after} accepted=${Number(e.accepted)}`);
+        }
         process.stdout.write(`${formatLiving(result)}\n`);
       } finally {
         voice?.close();

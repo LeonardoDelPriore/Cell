@@ -26,7 +26,7 @@ test("the English and Italian introductions run the same Hello program", async t
 });
 
 test("local links in the public guides resolve with exact spelling", () => {
-  for (const file of [...guides, "CHANGELOG.md", "docs/guida.md", "docs/kernel.md", "docs/monitor.md", "docs/recovery.md", "public-monitor/README.md", "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
+  for (const file of [...guides, "CHANGELOG.md", "docs/guida.md", "docs/kernel.md", "docs/genome-0.4.md", "docs/bridge-0.4.md", "native/README.md", "docs/monitor.md", "docs/recovery.md", "public-monitor/README.md", "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
     const markdown = read(file).replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
     for (const [, href] of markdown.matchAll(/(?:\]\(|src=")([^)"\s]+)/g)) {
       if (/^(https?:|#)/.test(href)) continue;

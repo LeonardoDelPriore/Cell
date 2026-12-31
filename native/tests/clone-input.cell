@@ -1,0 +1,8 @@
+[A]({Kernel:
+  IF AVAILABLE(INPUT[2]) == 0 : SLEEP;
+  IF 0 == 1 : CLONE INPUT[2];
+  CLONE INPUT[2];
+  DREAM[1] = SIGNAL[2];
+  DREAM[2] = INPUT[2];
+  SLEEP;
+})

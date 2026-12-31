@@ -1,8 +1,9 @@
+import { codeValue } from "./cell1.mjs";
 import { genomeOf } from "./genome.mjs";
 import { MACHINE_VERSION } from "./version.mjs";
 import { ticks, timeAt } from "./time.mjs";
 import { lookup, mergeTrees, replaceBranch, sizeOf } from "./structure.mjs";
-import { spelling, numericExpression, compare, display, domains } from "./numbers.mjs";
+import { stream, isStream, treeData, typed, spelling, numericExpression, compare, display, domains } from "./numbers.mjs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { dreamPolicy } from "./dream.mjs";
@@ -32,6 +33,23 @@ function memoryKey(key,read) {
     return key;
   const value = read(key);
   return value == null ? "NULL" : String(spelling(value));
+}
+
+function convertCollection(domain,value) {
+  if (domain==="DREAM") {
+    if (value?.type!=="cell-fifo") return structuredClone(value ?? {});
+    return Object.fromEntries(value.channels.map(({key,items})=>
+      [key,Object.fromEntries(items.map((item,i)=>[i+1,structuredClone(item)]))]));
+  }
+  if (value?.type==="cell-fifo") return structuredClone(value);
+  const entries=Object.entries(treeData(value) ?? {});
+  const nested=entries.some(([,row])=>row && typeof row==="object" && !typed(row));
+  const channels=(entries.length && !nested ? [["1",value]] : entries).map(([key,row])=>{
+    const data=treeData(row);
+    const items=data && typeof data==="object" && !typed(data) ? Object.values(data) : [row];
+    return {key,items:structuredClone(items),signal:null,last:structuredClone(items.at(-1) ?? null)};
+  });
+  return {type:"cell-fifo",channels};
 }
 
 function waitOperands(guard) {
@@ -126,6 +144,10 @@ export class Machine {
     this.chooseDestination = chooseDestination;
     this.policy = policy;
     this.names = new Map(cells.map(cell => [cell.name, cell]));
+    // Source labels are only used by the local linker. Only relative references
+    // are written into the instruction dictionary.
+    this.bindings = new Map(cells.map((cell,i)=>[cell.name,i+1]));
+    this.bindingNames = new Map(cells.map((cell,i)=>[i+1,cell.name]));
     this.addresses = new Map();
     this.groups = new Map();
     this.listeners = new WeakMap();
@@ -141,10 +163,15 @@ export class Machine {
   }
 
   open(cell, origin = randomUUID()) {
-    cell.dreamStats ??= { correct: 0, checks: 0, anticipated: 0, accuracy: null };
+    cell.dreamStats ??= { correct: 0, checks: 0, anticipated: 0, accuracy: null, hits:0, computed:0 };
     const address = randomUUID();
     this.addresses.set(address, cell);
     this.names.set(cell.name, cell);
+    if (!this.bindings.has(cell.name)) {
+      const id=this.bindings.size+1;
+      this.bindings.set(cell.name,id);
+      this.bindingNames.set(id,cell.name);
+    }
     const group = this.groups.get(origin) ?? [];
     if (cell.cellIndex == null) {
       while (this.cellKeys.has(String(this.nextCellKey))) this.nextCellKey++;
@@ -200,6 +227,7 @@ export class Machine {
 
   // Physical slots are dense. Only the logical key travels with a channel.
   slot(owner,side,key) {
+    key=key==null?"NULL":String(spelling(key));
     const channels = owner.runtime[side], slots = owner.runtime.portSlots[side];
     if (slots.has(key)) return slots.get(key);
     const index = channels.length;
@@ -218,13 +246,87 @@ export class Machine {
     return channels[index];
   }
 
-  port(cell, text, read = arg => this.read(cell,arg)) {
+  connectorOwner(cell,name,read) {
+    if (!name) return cell;
+    if (/^(?:\d+|CELLID|PARENTID|@\w+|DREAM\[\w+\])$/.test(name)) {
+      const id=/^\d+$/.test(name) ? name.replace(/^0+(?=\d)/,"") : read(name);
+      if (id==null) return;
+      for (const candidate of this.names.values()) {
+        if (!candidate.ordinatore && spelling(candidate.cellIndex)===spelling(id)) return candidate;
+      }
+      return;
+    }
+    let owner=this.names.get(name);
+    for (let depth=0;owner?.ordinatore && depth<32;depth++) {
+      if (owner.placeCells.length!==1) return;
+      owner=owner.placeCells[0];
+    }
+    return owner?.ordinatore ? undefined : owner;
+  }
+
+  localPort(cell,text,read) {
+    const [,side,name,key="1"]=/^(INPUT|OUTPUT|SIGNAL) (\w+)(?:\[(.+)\])?$/.exec(text);
+    return {side,name,key:memoryKey(key,read),bank:this.readMemory(cell,[name])};
+  }
+
+  localAccess(cell,text,read,value,changes) {
+    const {side,name,key,bank}=this.localPort(cell,text,read);
+    if (bank?.type!=="cell-fifo" || !Array.isArray(bank.channels)) return null;
+    const index=bank.channels.findIndex(c=>c.key===key);
+    const channel=bank.channels[index] ?? {key,items:[],signal:null,last:null};
+    if (side==="SIGNAL") return structuredClone(channel.signal);
+    if (side==="OUTPUT" && value===undefined) return structuredClone(channel.last);
+    const next={...channel,items:channel.items.slice()};
+    if (side==="INPUT") next.signal=next.items.length ? next.items.shift() : null;
+    else next.items.push(next.last=structuredClone(value));
+    const channels=bank.channels.slice();
+    channels[index<0 ? channels.length : index]=next;
+    this.writeMemory(cell,[name],{type:"cell-fifo",channels},changes);
+    return structuredClone(next.signal);
+  }
+
+  connectorBook(cell,text,read,keysOnly) {
+    const local=text.includes(" ") && /^(INPUT|OUTPUT) /.test(text);
+    const single=text.endsWith("]");
+    let channels, decode, key;
+    if (local) {
+      const port=this.localPort(cell,text,read);
+      key=port.key;
+      channels=port.bank?.type==="cell-fifo" ? port.bank.channels : [];
+      decode=value=>structuredClone(value);
+    } else {
+      const port=portOf(text);
+      if (single) key=memoryKey(port.key,read);
+      const owner=this.connectorOwner(cell,port.name,read);
+      channels=[];
+      if (owner && !owner.runtime.retired) {
+        const count=owner.entanglements[port.side].length;
+        if (count) this.portAt(owner,port.side,count-1);
+        channels=owner.runtime[port.side];
+      }
+      decode=packet=>structuredClone(this.#packets.open(packet));
+    }
+    const label=c=>local ? c.key : String(spelling(c.key));
+    const items=c=>c?.fifo ?? c?.items ?? [];
+    const rows=c=>Object.fromEntries(items(c).map((v,i)=>[i+1,decode(v)]));
+    if (single) {
+      const channel=channels.find(c=>label(c)===key);
+      const keys=Array.from({length:items(channel).length},(_,i)=>String(i+1));
+      return {keys,snapshot:keysOnly ? undefined : rows(channel)};
+    }
+    return {keys:channels.map(label),snapshot:keysOnly ? undefined :
+      Object.fromEntries(channels.map(c=>[label(c),rows(c)]))};
+  }
+
+  port(cell, text, read = arg => this.read(cell,arg), mode="open") {
     const { side, name, key } = portOf(text);
-    const owner = name ? this.names.get(name) : cell;
+    const owner = this.connectorOwner(cell,name,read);
+    if (mode!=="open" && (!owner || owner.runtime.retired)) return {};
     if (!owner) throw new CellError("Connettore non disponibile: " + text);
     const logical = memoryKey(key,read);
-    this.portAt(owner,side,Math.max(0,owner.entanglements[side].length-1));
-    const index = this.slot(owner,side,logical);
+    const count=owner.entanglements[side].length;
+    if (count || mode==="open") this.portAt(owner,side,Math.max(0,count-1));
+    const index=mode==="inspect" ? owner.runtime.portSlots[side].get(logical) : this.slot(owner,side,logical);
     const channel = owner.runtime[side][index];
     return { owner, side, index, channel, bond: owner.entanglements[side][index] };
   }
@@ -234,13 +336,13 @@ export class Machine {
     if (listeners) for (const resume of [...listeners]) resume();
   }
 
-  kernelKey(cell,text) {
+  kernelKey(cell,text,read = arg => this.read(cell,arg)) {
     const key = text.slice(7,-1);
-    return /^\d+$/.test(key) ? key.replace(/^0+(?=\d)/,"") : this.read(cell,key);
+    return /^\d+$/.test(key) ? key.replace(/^0+(?=\d)/,"") : read(key);
   }
 
-  kernelIndex(cell, text) {
-    const key = spelling(this.kernelKey(cell,text));
+  kernelIndex(cell, text, read) {
+    const key = spelling(this.kernelKey(cell,text,read));
     return cell.kernelKeys.findIndex(item => spelling(item) === key);
   }
 
@@ -284,14 +386,15 @@ export class Machine {
         let owner = cell, key;
         const depth = expr.startsWith("AVAILABLE(");
         const port = /^(INPUT|OUTPUT|SIGNAL)(?:\([^)]+\))?(?:\[(?:[^\[\]]|\[[^\]]+\])+\])?/.exec(depth ? expr.slice(10,-1) : expr);
-        if (port) {
+        if (/^(INPUT|OUTPUT|SIGNAL) /.test(depth ? expr.slice(10,-1) : expr)) key="DREAM";
+        else if (port) {
           owner = this.port(cell, port[0],read).channel;
           key = depth ? "DEPTH" : port[1];
         } else if (expr.startsWith("FOR VALUE")) key = "DREAM";
         else if (expr.startsWith("DREAM[")) key = /^DREAM\[\d+\]/.exec(expr)?.[0] ?? "DREAM";
         else if (expr.includes("STATE")) {
           const target = expr.match(/KERNEL\[[^\]]+\]/)?.[0];
-          key = target ? "KERNEL[" + spelling(this.kernelKey(cell,target)) + "]" : "STATE";
+          key = target ? "KERNEL[" + spelling(this.kernelKey(cell,target,read)) + "]" : "STATE";
         }
         else continue;
         if (!this.listeners.has(owner)) this.listeners.set(owner, new Map());
@@ -342,7 +445,13 @@ export class Machine {
     if (text === "MACHINE[TIME][RESOLUTION]") return String(ticks(1));
     if (text === "MACHINE[TIME][ACCURACY]") return null;
     if (text === "MACHINE[TIME][SOURCE]") return "Date.now";
-    if (text.startsWith("AVAILABLE(")) return String(this.port(cell,text.slice(10,-1),read).channel.fifo.length);
+    if (/^(FIFO|DREAM)\(/.test(text)) return convertCollection(text.split("(")[0],read(text.slice(text.indexOf("(")+1,-1)));
+    if (text==="STREAM" || text==="DREAM" || text==="FIFO") return text;
+    if (/^AVAILABLE\((INPUT|OUTPUT) /.test(text)) {
+      const {bank,key}=this.localPort(cell,text.slice(10,-1),read);
+      return String(bank?.channels?.find?.(c=>c.key===key)?.items.length ?? 0);
+    }
+    if (text.startsWith("AVAILABLE(")) return String(this.port(cell,text.slice(10,-1),read,"inspect").channel?.fifo.length ?? 0);
     if (text.startsWith("EXISTS(") || text.startsWith("SIZE(")) {
       const arg = text.slice(text.indexOf("(")+1,-1);
       const location = arg.startsWith("DREAM[") || arg.startsWith("FOR VALUE");
@@ -361,32 +470,38 @@ export class Machine {
       case "CELLID": return cell.cellIndex;
       case "PARENTID": return cell.parentId;
       case "RNA": return "RNA";
-      case "CELL": return genomeOf(cell,true);
+      case "CELL": return codeValue(genomeOf(cell,true),this.bindings);
       case "CELLCODE":
       case "CELL_CODE": return "CELL_CODE";
       case "BACKSPACE": return "\b";
       case "VERSION": return r.version;
-      case "MACHINE": return r.machine;
+      case "MACHINE": return stream(r.machine);
       case "ADDRESS": return r.address;
       case "STATE": return this.states[r.state] ?? null;
       case "NEXT STATE": return this.states[r.next] ?? null;
       case "PREVIOUS STATE": return this.states[r.previous] ?? null;
     }
-    if (text.startsWith("JSON@")) return JSON.parse(Buffer.from(text.slice(5),"base64url").toString());
+    if (text.startsWith("JSON@")) {
+      const item=JSON.parse(Buffer.from(text.slice(5),"base64url").toString());
+      if (item?.type==="RNA" && typeof item.code==="string")
+        item.code=codeValue({type:"cell-code",code:item.code},this.bindings);
+      return item;
+    }
     const status = /^(?:(NEXT|PREVIOUS) )?STATE\((KERNEL\[[^\]]+\])\)$/.exec(text);
     if (status) {
-      const slot = r.kernels[this.kernelIndex(cell,status[2])];
+      const slot = r.kernels[this.kernelIndex(cell,status[2],read)];
       return this.states[slot?.[status[1]?.toLowerCase() ?? "state"]] ?? null;
     }
     if (text.startsWith("RNA(")) {
       const code = this.read(cell, text.slice(4,-1));
-      return code == null ? null : {type:"RNA",code:code.code};
+      return code == null ? null : {type:"RNA",code};
     }
     if (text.startsWith("KERNEL[")) {
-      const index = this.kernelIndex(cell,text);
+      const index = this.kernelIndex(cell,text,read);
       if (!cell.kernels[index]) return null;
+      if(cell.kernelImages?.[index]) return structuredClone(cell.kernelImages[index]);
       const code = cell.genotype.join("\n").split(/(?:^|\n)BEGIN KERNEL\n/)[index].split("\n").join("; ") + ";";
-      return {type:"cell-code",code};
+      return codeValue({type:"cell-code",code},this.bindings);
     }
     if (text.startsWith("DREAM[")) return this.readMemory(cell,this.memoryTarget(text,read));
     if (text.includes("][") && !text.startsWith("'")) {
@@ -395,14 +510,17 @@ export class Machine {
       const data = read(base + "]");
       return lookup(data,keys.map(key => memoryKey(key,read))) ?? null;
     }
+    if (/^(INPUT|OUTPUT|SIGNAL) /.test(text)) return this.localAccess(cell,text,read);
+    if (/^ADDRESS\((INPUT|OUTPUT) /.test(text)) return null;
     if (text.startsWith("ADDRESS(")) {
-      const { side, bond } = this.port(cell, text.slice(8, -1),read);
+      const { side, bond } = this.port(cell,text.slice(8,-1),read,"inspect");
       const peer=(side === "input" ? bond?.from : bond?.to)?.runtime;
       if (r.state==="APOPTOSIS" || peer?.state==="APOPTOSIS") return null;
       return peer?.address ?? null;
     }
     if (/^(INPUT|OUTPUT|SIGNAL)(?:$|[[(])/.test(text)) {
-      const { channel } = this.port(cell, text,read);
+      const { channel } = this.port(cell,text,read,text.startsWith("INPUT") ? "consume" : "inspect");
+      if (!channel) return null;
       if (text.startsWith("INPUT")) {
         channel.last = this.dequeue(channel);
         if (channel.arrivals) channel.lastArrival = channel.arrivals.shift();
@@ -410,7 +528,7 @@ export class Machine {
       }
       return channel.last;
     }
-    if (text.startsWith("'")) return text.slice(1, -1);
+    if (text.startsWith("'")) return stream(text.slice(1, -1));
     if (/^-?\d/.test(text) || text === "OFF") return text;
     return Object.hasOwn(this.states, text) ? this.states[text] : null;
   }
@@ -425,6 +543,7 @@ export class Machine {
   }
 
   readMemory(cell,path) {
+    if (!path.length) return Object.fromEntries(cell.areas.Dream.map(row=>[row.input,row.output]));
     return this.lookupMemory(cell,path) ?? null;
   }
 
@@ -460,6 +579,7 @@ export class Machine {
     const pending = new Map();
     for (const [[input,...keys],value] of edits) {
       const root = pending.has(input) ? pending.get(input) : this.lookupMemory(cell,[input]);
+      if (keys.some((_,i)=>lookup(root,keys.slice(0,i))?.type==="cell-fifo")) continue;
       pending.set(input,replaceBranch(root,keys,value));
     }
     for (const [input,output] of pending) {
@@ -577,7 +697,19 @@ export class Machine {
   }
 
   request(cell, step, automatic=false) {
-    const {transition,destination}=step;
+    const {transition}=step;
+    let {destination}=step;
+    if (transition==="CLONING" && step.operand) {
+      // Configured host names are blocks of Unicode symbols. Do not stringify
+      // numbers, individual CHARs, NULL or arbitrary dictionaries as names.
+      const symbols=isStream(destination) ? Object.entries(destination.data) : [];
+      if (!symbols.length || !symbols.every(([key,ch],i)=>key===String(i+1) &&
+          typed(ch) && ch.domain==="CHAR" && Array.from(ch.value).length===1)) {
+        this.trace?.({kind:"unreachable",cell,stimulus:destination});
+        return;
+      }
+      destination=symbols.map(([,ch])=>ch.value).join("");
+    }
     const {pending,disabled}=cell.runtime;
     if (!Object.hasOwn(this.states,transition)) return;
     if (step.veto) {
@@ -678,7 +810,7 @@ export class Machine {
           break;
         }
         if (step.transition === "CLONING") {
-          await onClone(cell, destination);
+          await onClone(cell, destination, undefined, step.automatic);
           r.next = null;
         }
         if (step.transition === "FITNESS") await onFitness(cell);

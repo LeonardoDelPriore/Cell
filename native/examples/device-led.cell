@@ -1,0 +1,3 @@
+' Driver locale registrato con il nome LED.
+[Spia]({Device: LED;}{Kernel: INPUT; SLEEP;})
+[Natural] = [Spia]

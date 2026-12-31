@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { serialize } from "node:v8";
-import { anomaliesOf, treeData, typed, withAnomalies, wrappedTree } from "./numbers.mjs";
+import { isStream, anomaliesOf, treeData, typed, withAnomalies, wrappedTree } from "./numbers.mjs";
 
 // The bootstrap measures a complete, self-contained machine representation.
 // undefined is internal absence. A stored NULL has its own representation.
@@ -8,7 +8,7 @@ export const sizeOf = value => String(value === undefined ? 0 : serialize(value)
 
 function branch(value) {
   const data = treeData(value);
-  return data !== null && typeof data === "object" && !typed(data) ? data : null;
+  return data !== null && typeof data === "object" && data.type!=="cell-fifo" && !typed(data) ? data : null;
 }
 
 export function lookup(root,keys) {
@@ -21,7 +21,7 @@ export function lookup(root,keys) {
 }
 
 function rewrap(original,data) {
-  return wrappedTree(original) ? {...original,data} : data;
+  return wrappedTree(original) || isStream(original) ? {...original,data} : data;
 }
 
 // Copy only the edited path. Deleting an array entry turns the remaining

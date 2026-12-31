@@ -1,0 +1,6 @@
+' Il nome viaggia nel Genome. Il driver viene fornito dal ricevente.
+[Valore]({Kernel: WAIT AVAILABLE(INPUT) > 0; INPUT; OUTPUT = 17; SLEEP;})
+[Spia]({Device: LED;}{Kernel: INPUT; OUTPUT = SIGNAL; SLEEP;})
+[Sistema](1..n)=(Valore),(Spia)
+[Invio]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Sistema] []=> [Invio]

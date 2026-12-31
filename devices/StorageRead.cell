@@ -1,0 +1,2 @@
+' Un blocco STREAM per file, fornito dalla Machine.
+[StorageRead]({Device: STORAGE_READ;}{Kernel: OUTPUT = INPUT; SLEEP;})

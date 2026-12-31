@@ -1,4 +1,4 @@
-import { anomalous, withAnomalies, numericConstant, spelling, domains } from "./numbers.mjs";
+import { stream, isStream, anomalous, withAnomalies, numericConstant, spelling, domains } from "./numbers.mjs";
 import { hasTable } from "../../library/tables.mjs";
 import { growthLayout, insertPlace, removePlace } from "./growth.mjs";
 import { CellError } from "./error.mjs";
@@ -15,7 +15,7 @@ const TISSUE_FORM = new RegExp("^\\[(" + LABEL_NAME + ")\\]$");
 const RETURN_LINK = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\.$");
 const CLONE_LINK = new RegExp("^" + NAMED_FORM.source.slice(1, -1) + "\\s*=>\\+\\s*\\[(" + LABEL_NAME + ")\\]$");
 // Structural edits and explicit conversions have different operand types.
-const BUILD_LINK = /^(?:\[([\w+-]+)\]|\(([\w+-]+)\))(?:\s*=\s*\[([\w+-]+)\])?\s*(=->\(\)|=>[+-]\(\)(?:\s*=>\+\[\])?|=>[+-]\[\]|\(\)=>|\[\]=>)\s*\[([\w+-]+)\](?:\s*=\s*\[([\w+-]+)\])?$/;
+const BUILD_LINK = /^(?:\[([\w+-]+)\]|\(([\w+-]+)\))(?:\s*=\s*\[([\w+-]+)\])?\s*(=[+-]>\(\)|=>[+-]\(\)(?:\s*=>\+\[\])?|=>[+-]\[\]|\(\)=>|\[\]=>)\s*\[([\w+-]+)\](?:\s*=\s*\[([\w+-]+)\])?$/;
 const DIRECT_LINK = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\[(" + LABEL_NAME + ")\\](\\s*=\\s*\\.)?$");
 const STANDARD_ENDPOINT_FILES = new Map([["KEYBOARD", "Keyboard"], ["VIDEO-TEXT", "VIDEO-TEXT"]]);
 const PROJECT_LIBRARIES = ["../../devices/", "../../library/"]
@@ -42,7 +42,7 @@ export function parseDreamLine(line, lineNo, seen) {
     const input = match[1] !== undefined ? match[1] : match[2];
     if (seen.has(input)) throw new CellError(`riga ${lineNo}: input dream già presente: ${input}`);
     seen.add(input);
-    let output = numericConstant(match[3],lineNo);
+    let output = /^'[^']*'$/.test(match[3]) ? stream(match[3].slice(1,-1)) : numericConstant(match[3],lineNo);
     if (match[4]) {
       const causes = JSON.parse(Buffer.from(match[4],"base64url").toString("utf8"));
       output = withAnomalies(output,causes);
@@ -167,7 +167,9 @@ export function bindDreamLabels(lines, labels = new Map(), reserved = []) {
       labels.set(name, String(next++));
     }
   }
-  return lines.map(line => line.replace(/'[^']*'|\bDREAM\[(\w+)\]/g,
+  return lines.map(line => line.replace(/'[^']*'|\b(INPUT|OUTPUT|SIGNAL) (?!FILTER\b|ORDER\b|AND\b|OR\b)(\w+)/g,
+    (text,side,key) => side && labels.has(key) && !registers.has(key) ? side+" "+labels.get(key) : text)
+    .replace(/'[^']*'|\bDREAM\[(\w+)\]/g,
     (text,key) => labels.has(key) && !registers.has(key) ? "DREAM[" + labels.get(key) + "]" : text));
 }
 
@@ -185,7 +187,8 @@ function kernelFromSchema(body, lineNo) {
   const streams = new Set();
   const fors = [];
   const state = { dream: false };
-  for (const part of body.split(";")) {
+  // A separator inside a STREAM belongs to the data.
+  for (const part of body.match(/(?:'[^']*'|[^';])+/g) ?? []) {
     const item = part.trim();
     if (item === "") continue;
     pushOpcode(item, lineNo, opcode, streams, fors, state);
@@ -211,7 +214,7 @@ function validateKernelLoops(opcode, lineNo) {
 function dreamFromSchema(body, lineNo, readData) {
   const dream = [];
   const seen = new Set();
-  for (const part of body.split(";")) {
+  for (const part of body.match(/(?:'[^']*'|[^';])+/g) ?? []) {
     let item = part.trim();
     if (item === "") continue;
     const file = /^(\d+)\s*=\s*JSON\s+'([\w+-]+\.json)'$/.exec(item);
@@ -258,7 +261,7 @@ export function parseCellInit(line, lineNo, readData) {
   if (!rest.endsWith(")")) throw new CellError(`riga ${lineNo}: schema non chiuso`);
   const body = rest.slice(0, -1).trim();
   const areas = {};
-  const area = /\{(Dream|Fitness|Kernel|Device):\s*([^}]*)\}/g;
+  const area = /\{(Dream|Fitness|Kernel|Device):\s*((?:'[^']*'|[^}'])*)\}/g;
   let match;
   let cursor = 0;
   while ((match = area.exec(body))) {
@@ -274,7 +277,7 @@ export function parseCellInit(line, lineNo, readData) {
   }
   if (body.slice(cursor).trim() !== "") throw new CellError(`riga ${lineNo}: area non ammessa`);
   const device = areas.Device?.trim().replace(/;$/, "").trim();
-  if (areas.Device !== undefined && !INPUT_DEVICES.has(device) && !OUTPUT_DEVICES.has(device)) {
+  if (areas.Device !== undefined && !/^[A-Z][A-Z0-9_]{0,62}$/.test(device)) {
     throw new CellError("riga " + lineNo + ": tipo Device non ammesso");
   }
   if (!areas.Kernel && !device) throw new CellError(`riga ${lineNo}: kernel vuoto`);
@@ -559,7 +562,6 @@ export function parseLabel(line, lineNo) {
   const literal = new RegExp("^\\[(" + LABEL_NAME + ")\\]\\s*=\\s*\\('([^']*)'\\)\\s*$").exec(line);
   if (literal) {
     const symbols = [...literal[2]];
-    if (symbols.length < 2) throw new CellError("riga " + lineNo + ": attesa una stringa");
     return stringTissue(literal[1], symbols);
   }
   const sequence = new RegExp(
@@ -722,8 +724,34 @@ function readCellModule(name, directories) {
   return null;
 }
 
-export function compileSource(source, { sourcePath, localFiles, modules = new Map(), loading = new Set(), space = indices(), requested } = {}) {
+// The historical IR has a single namespace. Give a named cell a private
+// internal key only when a tissue in this source uses the same spelling.
+function schemaLines(source) {
   const lines = source.split(/\r?\n/);
+  const named = new RegExp("^(" + CELL_NAME + ")\\s*=\\s*\\(\\s*(?=\\{|$)");
+  const names = new Set(lines.map(line => named.exec(line.trim())?.[1]).filter(Boolean));
+  if (!names.size) return lines;
+  const aliases = new Map();
+  let next = 0;
+  for (const line of lines) {
+    const name = /^\[([\w+-]+)\]\s*(?:\(|=)/.exec(line.trim())?.[1];
+    if (!names.has(name) || aliases.has(name)) continue;
+    let key;
+    do { key = "_member" + ++next; } while (source.includes(key));
+    aliases.set(name, key);
+  }
+  return lines.map(line => {
+    const text = line.trim();
+    const init = named.exec(text);
+    if (init) return "[" + (aliases.get(init[1]) ?? init[1]) + "](" + text.slice(init[0].length);
+    if (!aliases.size || !/^[=(\[]/.test(text) || text.includes("{")) return line;
+    return line.replace(/'[^']*'|\(([\w+-]+)\)/g, (original, name) =>
+      aliases.has(name) ? "(" + aliases.get(name) + ")" : original);
+  });
+}
+
+export function compileSource(source, { sourcePath, localFiles, modules = new Map(), loading = new Set(), space = indices(), requested } = {}) {
+  const lines = schemaLines(source);
   const cells = [];
   const seen = new Set();
   const { constants, register, anonymousName, resolve } = bindings(lines, space, requested);
@@ -1052,7 +1080,7 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
           ? cells.find((member) => member.name === parseOpcode(cell.opcode[1])?.name) : cell;
         return endpoint?.meta.find((line) => line.startsWith("device "))?.slice(7);
       };
-      if (OUTPUT_DEVICES.has(deviceOf(from)) || INPUT_DEVICES.has(deviceOf(to))) {
+      if (INPUT_DEVICES.has(deviceOf(to))) {
         throw new CellError("riga " + lineNo + ": sorgente o destinazione del collegamento non valida");
       }
       const onBoundary = name => cells.some(cell => cell.name === name && cell.tissueIndex != null);
@@ -1249,7 +1277,7 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
     } else stems.set(key, cell);
   }
   for (const route of routes) {
-    if (route.conversion!=="=->()") continue;
+    if (!["=->()","=+>()"].includes(route.conversion)) continue;
     const tissue=cells.find(c=>c.name===route.to);
     if (tissue.growth) continue;
     const order={"(1..n)":"+..k","(n)":"+"}[tissue.opcode[0]];
@@ -1269,7 +1297,8 @@ function dreamLine(item) {
   }
   if (item.output === null) return `peso ${item.input} = opcode`;
   const input = /^-?\d+$/.test(String(item.input)) ? item.input : `'${item.input}'`;
-  let line = `${input} = ${spelling(item.output)}`;
+  const literal=isStream(item.output) ? "'"+Object.values(item.output.data).map(c=>c.value).join("")+"'" : spelling(item.output);
+  let line = `${input} = ${literal}`;
   if (anomalous(item.output)) line += " anomaly " + Buffer.from(JSON.stringify(item.output.anomaly)).toString("base64url");
   if (item.tempo != null) {
     line += ` tempo ${item.tempo} frequenza ${item.frequenza ?? 0}`;

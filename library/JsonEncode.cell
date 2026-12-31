@@ -1,0 +1,105 @@
+' Dream -> STREAM. Una visita in profondita, con un livello per ramo.
+[JsonEncode]({Kernel:
+  IF DREAM[active] == NULL AND AVAILABLE(INPUT) == 0 : SLEEP;
+  IF DREAM[active] == NULL : DREAM[value] = INPUT;
+  IF DREAM[active] == NULL : DREAM[depth] = 0;
+  IF DREAM[active] == NULL : DREAM[mode] = 0;
+  IF DREAM[active] == NULL : DREAM[text] = '';
+  IF DREAM[active] == NULL : DREAM[emptyList] = JSON [];
+  IF DREAM[active] == NULL : DELETE DREAM[tree];
+  DREAM[active] = 1;
+  DREAM[step] = DREAM[mode];
+
+  ' Stato 0 visita un valore. Stato 1 seleziona il prossimo figlio.
+  ' Stato 2 emette una stringa. Stato 3 risale al contenitore.
+  IF DREAM[step] == 0 : DREAM[kind] = 0;
+  IF DREAM[step] == 0 AND DOMAIN(DREAM[value]) == STREAM : DREAM[kind] = 1;
+  IF DREAM[step] == 0 AND DOMAIN(DREAM[value]) == CHAR : DREAM[kind] = 1;
+  IF DREAM[step] == 0 AND DOMAIN(DREAM[value]) == BOOL : DREAM[kind] = 2;
+  IF DREAM[step] == 0 AND DOMAIN(DREAM[value]) == DREAM : DREAM[kind] = 3;
+  IF DREAM[step] == 0 AND DOMAIN(DREAM[value]) == DOMAIN(DREAM[emptyList]) : DREAM[kind] = 4;
+  IF DREAM[step] == 0 AND DREAM[value] == NULL : DREAM[kind] = 5;
+  IF DREAM[step] == 0 : DREAM[mode] = 3;
+  IF DREAM[step] == 0 AND DREAM[kind] == 0 : CONCAT DREAM[text], DREAM[text], DREAM[value];
+  IF DREAM[step] == 0 AND DREAM[kind] == 1 : CONCAT DREAM[string], '', DREAM[value];
+  IF DREAM[step] == 0 AND DREAM[kind] == 1 : DREAM[after] = 3;
+  IF DREAM[step] == 0 AND DREAM[kind] == 1 : DREAM[mode] = 2;
+  IF DREAM[step] == 0 AND DREAM[kind] == 2 AND DREAM[value] == TRUE : CONCAT DREAM[text], DREAM[text], 'true';
+  IF DREAM[step] == 0 AND DREAM[kind] == 2 AND DREAM[value] == FALSE : CONCAT DREAM[text], DREAM[text], 'false';
+  IF DREAM[step] == 0 AND DREAM[kind] == 5 : CONCAT DREAM[text], DREAM[text], 'null';
+  IF DREAM[step] == 0 AND DREAM[kind] == 3 : CONCAT DREAM[text], DREAM[text], '{';
+  IF DREAM[step] == 0 AND DREAM[kind] == 4 : CONCAT DREAM[text], DREAM[text], '[';
+  IF DREAM[step] == 0 AND DREAM[kind] == 3 : DREAM[mode] = 1;
+  IF DREAM[step] == 0 AND DREAM[kind] == 4 : DREAM[mode] = 1;
+  IF DREAM[step] == 0 AND DREAM[mode] == 1 : ADD DREAM[depth], 1;
+  IF DREAM[step] == 0 AND DREAM[mode] == 1 : DREAM[tree][DREAM[depth]] = DREAM[value];
+  IF DREAM[step] == 0 AND DREAM[mode] == 1 : DREAM[container][DREAM[depth]] = DREAM[kind];
+  IF DREAM[step] == 0 AND DREAM[mode] == 1 : DREAM[position][DREAM[depth]] = 1;
+
+  ' Il libro FOR e privato del ciclo. La posizione di ogni ramo resta nel Dream.
+  IF DREAM[step] == 1 : DREAM[pos] = DREAM[position][DREAM[depth]];
+  IF DREAM[step] == 1 : FOR DREAM[tree][DREAM[depth]] FILTER (FOR POSITION == DREAM[pos]);
+  IF DREAM[step] == 1 : DREAM[count] = FOR COUNT;
+  IF DREAM[step] == 1 AND DREAM[count] == 0 AND DREAM[container][DREAM[depth]] == 3 : CONCAT DREAM[text], DREAM[text], '}';
+  IF DREAM[step] == 1 AND DREAM[count] == 0 AND DREAM[container][DREAM[depth]] == 4 : CONCAT DREAM[text], DREAM[text], ']';
+  IF DREAM[step] == 1 AND DREAM[count] == 0 : DELETE DREAM[tree][DREAM[depth]];
+  IF DREAM[step] == 1 AND DREAM[count] == 0 : SUB DREAM[depth], 1;
+  IF DREAM[step] == 1 AND DREAM[count] == 0 : DREAM[mode] = 3;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 AND DREAM[pos] > 1 : CONCAT DREAM[text], DREAM[text], ',';
+  IF DREAM[step] == 1 AND DREAM[count] > 0 : DREAM[value] = FOR VALUE;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 : ADD DREAM[position][DREAM[depth]], 1;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 : DREAM[mode] = 0;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 AND DREAM[container][DREAM[depth]] == 3 : CONCAT DREAM[string], '', FOR KEY;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 AND DREAM[container][DREAM[depth]] == 3 : DREAM[after] = 0;
+  IF DREAM[step] == 1 AND DREAM[count] > 0 AND DREAM[container][DREAM[depth]] == 3 : DREAM[mode] = 2;
+
+  ' Lo stesso percorso protegge nomi e valori
+  IF DREAM[mode] == 2 AND DREAM[step] != 2 : DREAM[index] = 1;
+  IF DREAM[mode] == 2 AND DREAM[step] != 2 : CONCAT DREAM[text], DREAM[text], '"';
+  IF DREAM[step] == 2 : DREAM[ch] = DREAM[string][DREAM[index]];
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL : DREAM[cp] = INT64(DREAM[ch]);
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 34 : CONCAT DREAM[text], DREAM[text], '\';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 92 : CONCAT DREAM[text], DREAM[text], '\';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] >= 32 : CONCAT DREAM[text], DREAM[text], DREAM[ch];
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 0 : CONCAT DREAM[text], DREAM[text], '\u0000';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 1 : CONCAT DREAM[text], DREAM[text], '\u0001';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 2 : CONCAT DREAM[text], DREAM[text], '\u0002';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 3 : CONCAT DREAM[text], DREAM[text], '\u0003';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 4 : CONCAT DREAM[text], DREAM[text], '\u0004';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 5 : CONCAT DREAM[text], DREAM[text], '\u0005';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 6 : CONCAT DREAM[text], DREAM[text], '\u0006';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 7 : CONCAT DREAM[text], DREAM[text], '\u0007';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 8 : CONCAT DREAM[text], DREAM[text], '\u0008';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 9 : CONCAT DREAM[text], DREAM[text], '\u0009';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 10 : CONCAT DREAM[text], DREAM[text], '\u000a';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 11 : CONCAT DREAM[text], DREAM[text], '\u000b';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 12 : CONCAT DREAM[text], DREAM[text], '\u000c';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 13 : CONCAT DREAM[text], DREAM[text], '\u000d';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 14 : CONCAT DREAM[text], DREAM[text], '\u000e';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 15 : CONCAT DREAM[text], DREAM[text], '\u000f';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 16 : CONCAT DREAM[text], DREAM[text], '\u0010';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 17 : CONCAT DREAM[text], DREAM[text], '\u0011';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 18 : CONCAT DREAM[text], DREAM[text], '\u0012';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 19 : CONCAT DREAM[text], DREAM[text], '\u0013';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 20 : CONCAT DREAM[text], DREAM[text], '\u0014';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 21 : CONCAT DREAM[text], DREAM[text], '\u0015';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 22 : CONCAT DREAM[text], DREAM[text], '\u0016';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 23 : CONCAT DREAM[text], DREAM[text], '\u0017';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 24 : CONCAT DREAM[text], DREAM[text], '\u0018';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 25 : CONCAT DREAM[text], DREAM[text], '\u0019';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 26 : CONCAT DREAM[text], DREAM[text], '\u001a';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 27 : CONCAT DREAM[text], DREAM[text], '\u001b';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 28 : CONCAT DREAM[text], DREAM[text], '\u001c';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 29 : CONCAT DREAM[text], DREAM[text], '\u001d';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 30 : CONCAT DREAM[text], DREAM[text], '\u001e';
+  IF DREAM[step] == 2 AND DREAM[ch] != NULL AND DREAM[cp] == 31 : CONCAT DREAM[text], DREAM[text], '\u001f';
+  IF DREAM[step] == 2 : ADD DREAM[index], 1;
+  IF DREAM[step] == 2 AND DREAM[ch] == NULL : CONCAT DREAM[text], DREAM[text], '"';
+  IF DREAM[step] == 2 AND DREAM[ch] == NULL AND DREAM[after] == 0 : CONCAT DREAM[text], DREAM[text], ':';
+  IF DREAM[step] == 2 AND DREAM[ch] == NULL : DREAM[mode] = DREAM[after];
+
+  IF DREAM[mode] == 3 AND DREAM[depth] > 0 : DREAM[mode] = 1;
+  IF DREAM[mode] == 3 : OUTPUT = DREAM[text];
+  IF DREAM[mode] == 3 : DREAM[active] = NULL;
+  IF DREAM[mode] == 3 : SLEEP;
+})

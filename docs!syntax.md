@@ -6,6 +6,135 @@ Questa è la sintassi corrente del linguaggio. Si aggiorna qui, nello stesso pun
 
 Ciò che non è scritto qui non è ancora sintassi.
 
+## Profilo nativo 0.4 in sviluppo
+
+La [specifica CELL/1](docs/genome-0.4.md) definisce la rappresentazione comune di Genome, dati, codice RNA e checkpoint. La [guida C17](native/README.md) elenca le forme eseguibili oggi. Le regole seguenti riguardano il profilo 0.4.
+
+### Sorgente, Genome e Dictionary
+
+Il file `.cell` descrive un progetto. Contiene etichette, definizioni, dipendenze, trame, ordinatori e collegamenti iniziali. La compilazione risolve i riferimenti e produce un programma che può includere molti Genome. Ogni cellula ha il proprio Genome. Una trama può avere un Dream e contenere riferimenti alla stessa cellula in più posizioni.
+
+**La Dictionary è la rappresentazione comune dei dati e del codice.** Un nodo ha un dominio, un valore e uno stack facoltativo di anomalie. Un valore composto è una successione ordinata di coppie chiave e valore. Ciascuna chiave e ciascun valore è a sua volta un nodo. I dati elementari sono foglie. Il dominio fa parte dell'identità della chiave, le anomalie ne restano escluse. Aggiornare una chiave conserva posizione e anomalie della chiave. Cancellarla e reinserirla la mette in fondo.
+
+Il Genome comprende i Kernel e il Dream iniziale programmato. Il Dream appreso durante l'esecuzione, le FIFO, la cache SIGNAL e lo stato dei Kernel descrivono l'esecuzione. Una Machine può trasferire insieme codice e stato conservandone la distinzione. Gli ordinatori appartengono al progetto e inizializzano gli Entanglement. L'istruzione di un Kernel che modifica un collegamento appartiene invece al codice della cellula.
+
+#### Istruzioni come dati
+
+La Dictionary dei Kernel usa le chiavi relative della cellula, anche sparse e tipizzate. All'interno di ogni Kernel, le istruzioni sono ordinate da 1. Ogni istruzione è una Dictionary di dominio REFERENCE, con una sola chiave di dominio PRIMITIVE. Il valore della chiave è la Dictionary MAP degli operandi, numerati da 1. Anche un'istruzione senza operandi possiede una MAP vuota. Due occorrenze della stessa primitiva restano separate perché occupano due posizioni nel Kernel.
+
+```cell
+IF INPUT == 1 : CLONE DREAM[2];
+SLEEP;
+```
+
+La rappresentazione seguente mostra i nomi simbolici accanto agli identificativi binari. I numeri a sinistra delle frecce sono chiavi NUMBER.
+
+```text
+CODE
+  1 → REFERENCE
+      PRIMITIVE(8 IF) → MAP
+        1 → REFERENCE
+            PRIMITIVE(30 EQ) → MAP
+              1 → REFERENCE
+                  PRIMITIVE(51 INPUT) → MAP
+                    1 → NUMBER(1)
+              2 → NUMBER(1)
+        2 → REFERENCE
+            PRIMITIVE(12 CLONE) → MAP
+              1 → REFERENCE
+                  PRIMITIVE(50 DREAM) → MAP
+                    1 → NUMBER(2)
+  2 → REFERENCE
+      PRIMITIVE(9 SLEEP) → MAP vuota
+```
+
+Leggere, copiare o modificare questo albero non consuma la FIFO. Solo l'esecuzione del confronto legge INPUT. Solo se il confronto è vero il Kernel legge DREAM[2]. Un letterale come `'M2'` occuperebbe il posto del riferimento con il suo blocco STREAM. Gli altri dati conservano il dominio che possiedono.
+
+`OUTPUT = KERNEL[1]` invia la Dictionary del codice. `OUTPUT = CELL` invia il pacchetto della cellula. La ricezione conserva il dato. L'innesto richiede una decisione del Kernel ricevente, ad esempio `KERNEL[2] = SIGNAL;`. Il controllo della struttura precede la sostituzione. La Machine può mantenere una forma ottimizzata per l'esecuzione e ricostruirla dal codice trasferito. Commenti, formattazione e nomi originali restano nel progetto.
+
+Il formato conserva una primitiva futura come chiave tipizzata. Per eseguirla servono le capacità della Machine di destinazione. La [specifica binaria](docs/genome-0.4.md#verifica-della-dictionary) distingue il controllo strutturale dalla disponibilità delle primitive.
+
+- La chiave comprende il dominio e il contenuto. Le anomalie sono conservate con il dato ed escluse dal confronto di identità. Un dominio mutato riceve una nuova identità. I dati precedenti mantengono il proprio dominio.
+- Tutte le dictionary conservano l'ordine d'inserimento, incluse quelle di codice. La riscrittura mantiene la posizione. Dopo `DELETE` il reinserimento avviene in fondo. Una primitiva è una chiave nel dominio delle primitive. I suoi operandi sono oggetti ordinati e possono contenere altre dictionary.
+- `B = ({Kernel: SLEEP;})` dichiara una cellula. `[B] = ({Kernel: SLEEP;})` dichiara una trama con una cellula anonima. In [due trame che usano (B)](native/examples/condivisa.cell) il riferimento raggiunge una sola istanza, con Dream condiviso e ingressi distinti. Codice identico non implica origine comune.
+- Il [trasporto ricorsivo](#contenuto-della-cellula) funziona nei profili C17 e Node.js. La rete viaggia come un unico stimolo `CELL_CODE`. Gli operatori `()=>` e `[]=>` scelgono quali Dream includere.
+- Gli [ordinatori dinamici](#ordinatori-dinamici-nella-dichiarazione) e i sotto-ordinatori annidati sono disponibili anche nel profilo C17. Il programma conserva il piano iniziale. Il checkpoint conserva i membri correnti, l'ordine di ogni ramo, i connettori e le FIFO.
+- Il Genome appartiene alla cellula. Comprende i Kernel e il Dream iniziale programmato. Gli ordinatori appartengono alla trama. I collegamenti effettivi cambiano durante l'esecuzione. Il codice che li programma resta genetico. Il Dream delle trame e dell'organismo è acquisito e non programmabile.
+- Il clone parte da `BIRTH` con `AGE = 0`, identità relativa nuova e impronta di origine ereditata. Copia il Dream corrente, compresi i dati anomali. I nuovi connettori hanno FIFO e SIGNAL vuoti. Ripristinare un checkpoint conserva invece le code esistenti.
+- Una primitiva binaria sconosciuta aggiunge un record ad `ANOMALY(KERNEL[1])` se si trova nel primo Kernel. La Machine prosegue dall'istruzione successiva, senza valutare gli operandi di quella sconosciuta. Il Dream attribuisce meno peso all'esperienza anomala. Gli allarmi di debug sono separati dalle FIFO.
+
+### Dream, registri e stimoli strutturati nel profilo C
+
+In [contatore.cell](examples/contatore.cell) la forma storica `SCRIVI DREAM;` restituisce in `SIGNAL` il valore corrente di `DREAM[0]` e incrementa la memoria. Con un operando numerico restituisce il valore indicato. L'invio avviene quando il Kernel scrive `OUTPUT`. Questa primitiva costituisce un caso interno di aggiornamento della cache. Il programma può solo leggere `SIGNAL`.
+
+In [fattoriale.cell](examples/fattoriale.cell) la voce `3 = 6;` è già una risposta. La direttiva `peso 4 = opcode;` affida al Kernel il calcolo per il primo ingresso 4. Nel profilo C `ADD DREAM;` apre il campione, `READ INPUT n;` consuma lo stimolo e associa al registro privato il dato letto. Una risposta esatta disponibile evita il calcolo. In caso contrario la scrittura sulla prima uscita registra la risposta per quell'ingresso. Un campione anomalo viene escluso dal riuso. Le fasi `Clean`, `Clone` e `Mutation` sono conservate nel Genome. La politica di Fitness della Machine decide gli interventi.
+
+```cell
+ADD STREAM i;
+ADD STREAM prodotto;
+= prodotto, (1);
+FOR [i], (1), n;
+    * prodotto, i;
+NEXT i;
+OUTPUT = @prodotto;
+```
+
+Questa forma numerica di `FOR` visita l'intervallo inclusivo. Se il limite è inferiore all'inizio, il corpo è saltato. Con ingresso 0 il prodotto resta 1. I registri e la posizione del ciclo appartengono al Kernel. Per interrogare i nodi di una Dictionary si usa invece il libro creato da `FOR DREAM[...]`.
+
+In [rna.cell](examples/rna.cell) il compilatore traduce il campo `code` del messaggio RNA in una Dictionary di dominio `CODE`. La FIFO contiene un solo messaggio. Il destinatario può verificarne tipo e versione, attendere con `WAIT STATE(KERNEL[2]) == SLEEP;` e installare il codice con `KERNEL[2] = DREAM[messaggio][code];`. L'arrivo del messaggio da solo non modifica alcun Kernel.
+
+### JSON e memoria permanente
+
+La libreria espone due cellule indipendenti. [JsonDecode](library/JsonDecode.cell) legge uno stimolo `STREAM`, scorre i caratteri e costruisce il valore nel Dream. [JsonEncode](library/JsonEncode.cell) riceve il valore e visita i rami con `FOR` e `FILTER` per emettere un solo `STREAM`. Si possono usare separatamente, anche fra cellule che comunicano attraverso un Bridge. Il codice in un campo JSON rimane un dato. La lettura non installa Kernel.
+
+Il device di memoria permanente espone [StorageRead](devices/StorageRead.cell) e [StorageWrite](devices/StorageWrite.cell). La Machine collega le due estremità ai percorsi indicati nella CLI. Il device trasferisce testo UTF-8 senza interpretarne il contenuto. Ogni esecuzione del comando `storage` legge al massimo un file e crea al massimo un file nuovo. Il percorso `-` lascia scollegata la rispettiva estremità. I percorsi non provengono dal documento.
+
+```cell
+[StorageRead] = [JsonDecode]
+[Edit]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  DREAM[doc] = INPUT;
+  DREAM[field] = 'items';
+  DREAM[doc][DREAM[field]][0] = 42;
+  OUTPUT = DREAM[doc];
+  SLEEP;
+})
+[JsonDecode] = [Edit]
+[Edit] = [JsonEncode]
+[JsonEncode] = [StorageWrite]
+```
+
+Con ingresso `{"items":[1,2]}` si ottiene `{"items":[42,2]}`. Il controllo iniziale distingue l'assenza di uno stimolo da uno stimolo che contiene `NULL`.
+
+| JSON | Valore ricevuto in Cell |
+| --- | --- |
+| Oggetto | Dictionary del Dream con nomi di campo letti come blocchi di simboli |
+| Array | Lista ordinata, prima posizione logica 0 |
+| Stringa | `STREAM` di simboli Unicode, prima posizione 1 |
+| Numero | `DECIMAL` con conversione dal blocco di simboli |
+| Booleano | `BOOL` |
+| `null` | `NULL` nella FIFO |
+
+La conversione conserva i dati, inclusi i contenitori vuoti. Spaziatura, escape e notazione numerica possono cambiare. Se un campo si ripete, prevale l'ultimo valore. Il lettore accetta fino a 32 livelli di contenitori. Se un documento è incompleto o malformato, imposta `DREAM[error]` a 1 e termina il ciclo con `SLEEP` senza emettere la radice. In assenza di uno stimolo valido la CLI non crea il file. Per scrivere strutture costruite da un Kernel usare chiavi testuali e valori rappresentabili in JSON. Forme specifiche di Cell come codice eseguibile, anomalie e domini numerici arbitrari richiedono CELL/1 per un trasferimento fedele.
+
+Il caricamento statico `JSON 'tzdata.json'` nella dichiarazione iniziale del Dream resta un'operazione del compilatore. La libreria gestisce i documenti ricevuti durante l'esecuzione.
+
+Per provare [json-storage.cell](examples/json-storage.cell) con [il documento di esempio](examples/json-storage.json), dalla radice del progetto con `cell04` nel PATH eseguire
+
+```sh
+cell04 compile examples/json-storage.cell json-storage.cellg .
+cell04 storage json-storage.cellg examples/json-storage.json output-c.json
+node src/cellc/cli.mjs storage examples/json-storage.cell examples/json-storage.json output-node.json
+```
+
+Il comando è pensato per piccoli documenti. Le Machine elaborano il blocco in memoria. La CLI C assegna due milioni di turni alla conversione. Un testo lungo può raggiungere il limite di turni prima del limite di lettura di 16 MiB.
+
+### Tempo assoluto e collegamenti trasportati
+
+In [orologio.cell](examples/orologio.cell) `TIME` legge l'orologio fisico della Machine alla risoluzione di un millisecondo nel profilo C. Il valore contiene `ERA`, `YEAR` ed `ELAPSED`. La differenza fra due istanti usa le unità convenzionali di Cell. `DELAY` nella CLI continua a usare il tempo logico dello scheduler. La libreria [Time.cell](library/Time.cell) incorpora nel Dream il file indicato da `0 = JSON 'tzdata.json';` alla compilazione. Il file è relativo alla directory della libreria. La cellula CIVIL seleziona la regola del fuso con `FOR`, `FILTER` e `FOR LAST` e compone il testo con `CONCAT`. Il Genome compilato può funzionare anche senza il file JSON originale.
+
+Un pacchetto di trama può contenere legami dinamici creati con `ADDRESS`. Al ripristino la Machine risolve gli identificatori locali dei membri e applica le chiavi tipizzate dei connettori. Un'uscita collegata a un membro esterno al pacchetto resta aperta. Per esempio, un legame da `OUTPUT[BYTE(7)]` a `INPUT[BYTE(8)]` continua a usare quei domini anche se cambiano gli ID delle cellule. Un innesto crea FIFO nuove. Il ripristino di un checkpoint conserva anche le code.
+
 ## Etichette, valori e indici
 
 Un indice è un valore. Se un'etichetta è composta interamente da cifre, il suo valore è il numero stesso. Per esempio `101` vale centouno. Un'etichetta come `centouno`, `totale` o `1totale` richiede un valore definito dal programma. Il compilatore legge tutta l'etichetta, compresa la cifra iniziale di `1totale`. Maiuscole e minuscole sono distinte.
@@ -227,7 +356,7 @@ Gli operatori stanno nelle parentesi, insieme a `=`.
 
 `= [brilla.cell]` invia lo stimolo al programma. La prima volta, se le cellule non esistono, bisogna crearle. Una volta che ci sono, si creano i legami con gli ordinatori. Dopodiché partono tutte le funzioni, con gli stimoli, i dream, il kernel e i fitness, e il programma inizia a vivere. In `examples/brilla.cell` la prima cellula definita è `Do`.
 
-L'ordinatore si applica una sola volta, alla prima definizione della trama. Stabilisce come collegare gli ingressi e le uscite degli elementi della trama. Durante l'esecuzione gli stimoli seguono gli Entanglement esistenti. Solo i Kernel possono modificarli. L'ordinatore non viene riapplicato quando la trama cambia.
+L'ordinatore si applica una sola volta, alla prima definizione della trama. Stabilisce come collegare gli ingressi e le uscite degli elementi della trama. Durante l'esecuzione gli stimoli seguono gli Entanglement esistenti. Solo i Kernel possono modificarli. Un punto di innesto dichiarato conserva lo schema locale per collegare e scollegare i membri dinamici.
 
 `=` e la virgola sono gli stessi operatori anche fra etichette. Il compilatore crea prima i legami di ogni sequenza. Poi sistema i legami ancora aperti secondo l'ordinatore delle etichette. Se quell'ordinatore non è scritto, è la virgola delle etichette: gli input aperti restano aperti, e lo stimolo nullo entra in quelle linee. Scrivere la virgola non cambia i legami. `= [A] = [B]` lega le cellule con input aperto di `[B]` agli output aperti di `[A]`.
 
@@ -318,9 +447,18 @@ Con `, 6` dopo il gruppo esterno, C ed E raggiungono F su due FIFO indipendenti.
 
 `+`, `-`, `*`, `/` e gli altri segni elencati sui fogli come operatori matematici o logici non sono operatori. Sono funzioni cellulari: sono cellule. `(+)` è la cellula della somma.
 
-Con `(n-1=n)` i posti da 1 a n-1 mandano i loro stimoli in parallelo al posto n. La cellula che occupa il posto n si attiva a ogni arrivo. Con `1..n-1=n` gli stimoli le arrivano in sequenza secondo l'ordinatore.
+#### Raccolta parallela con n-1=n
 
-In `[somma](n-1=n) = (1)(2)(+)`, il simbolo `+` identifica una cellula specializzata. I nomi `+`, `sum`, `somma` e `Audio` seguono la stessa regola di riferimento. Se la definizione della cellula non è conosciuta, il compilatore cerca il file `.cell` con quel nome. Una definizione del programma può ridefinire la cellula specializzata. Il Kernel della somma mantiene un totale, aggiunge il valore dello stimolo appena ricevuto e rilascia il totale aggiornato. Se il totale iniziale è zero e arrivano prima 1 e poi 2, le uscite sono 1 e 3. Se arriva prima 2, le uscite sono 2 e 3. In un tessuto matematico, una cellula come `azzerasomma` può ricevere il totale emesso da `somma`, moltiplicarlo per `-1` e rimandare il risultato a `somma` come stimolo. Per esempio, restituendo `-3` quando il totale vale `3`, il Kernel di `somma` emette `0` dopo la nuova addizione.
+```cell
+[Gruppo](n-1=n) = (4),(8),(9),(+)
+[+] = [Printer]
+```
+
+Con quattro posti, `n` indica il quarto e `n-1` il terzo. Le sorgenti 1, 2 e 3 sono indipendenti e ciascuna ha un legame verso un ingresso distinto del posto 4. Il segno `=` dentro l'ordinatore definisce la convergenza. La stessa regola vale per qualunque cellula finale e per sorgenti espresse come trame.
+
+Il Kernel della cellula finale determina la risposta. Nel programma [somma.cell](examples/somma.cell), `(+)` viene risolta come una normale cellula specializzata. Il compilatore usa prima la definizione nel programma, poi il file locale `+.cell`, quindi la definizione disponibile in [system.cell](library/system.cell). Il Kernel legge il valore arrivato con `READ INPUT valore`, aggiorna il totale in `DREAM[0]` e pubblica il nuovo totale. La lettura esplicita `INPUT[2]` rimane legata al solo secondo ingresso. Con 10 e 12, il primo risultato dipende da quale sorgente arriva prima. Il secondo è 22 in entrambi i casi.
+
+Se due posti contengono la stessa cellula sorgente, ogni posto conserva il proprio collegamento al raccoglitore. Per esempio, `[Doppio](n-1=n) = (4)(4)(+)` invia due contributi e produce 4 e 8. La forma `1..n-1=n` indica una raccolta sequenziale ed è distinta dalla raccolta parallela.
 
 ## Creare una cellula
 
@@ -489,6 +627,99 @@ In [orologio.cell](examples/orologio.cell) `Orologio` campiona il tempo ogni 250
 
 Nel Kernel, `INPUT(A)` indica gli Entanglement di ingresso della cellula `A`. `INPUT(A)[1]` seleziona il primo connettore di ingresso di `A`, `INPUT(A)[2]` il secondo. L'ordine di lettura degli stimoli dipende dalla FIFO di quel connettore.
 
+#### Dream, FIFO e fotografie del FOR
+
+Il dato nativo è il Dream. `FIFO(...)` applica a un ramo le regole di una coda. La conversione è un'espressione e l'assegnazione sceglie dove conservare il risultato. Non occorre dichiarare variabili.
+
+```cell
+DREAM[Coda][7][1] = 10;
+DREAM[Coda][7][2] = 20;
+DREAM[Coda] = FIFO(DREAM[Coda]);
+OUTPUT Coda[7] = 30;
+DREAM[Primo] = INPUT Coda[7];
+DREAM[Letto] = SIGNAL Coda[7];
+DREAM[Copia] = DREAM(DREAM[Coda]);
+```
+
+Con due livelli, le chiavi del primo identificano i canali. I valori del secondo diventano stimoli in ordine di visita. Un eventuale sottoalbero viaggia intero in un solo stimolo. Un ramo piatto alimenta il canale predefinito `1`. Un ramo assente permette di iniziare con una FIFO vuota. Le chiavi dei canali conservano il dominio, perciò `1` e `BYTE(1)` identificano canali distinti.
+
+`OUTPUT Coda[7]` in scrittura accoda una copia e in lettura osserva l'ultimo valore scritto. `INPUT Coda[7]` estrae la testa e aggiorna `SIGNAL Coda[7]`. Una lettura a vuoto aggiorna la cache a `NULL`. `AVAILABLE(INPUT Coda[7])` misura gli stimoli in attesa, compresi quelli di valore `NULL`. I Kernel della cellula condividono il ramo. La forma con parentesi, ad esempio `INPUT(Coda)[7]`, indica invece un connettore della cellula identificata da `Coda`.
+
+Nell'esempio `Primo` e `Letto` valgono 10. La copia contiene `DREAM[Copia][7][1]` uguale a 20 e `DREAM[Copia][7][2]` uguale a 30. Si può modificare la copia indipendentemente. Per riconvertire lo stesso ramo si scrive `DREAM[Coda] = DREAM(DREAM[Coda]);`. La conversione esporta solo i dati in attesa. Le cache del canale restano interne alla FIFO.
+
+| Istruzione | Contenuto del libro |
+| --- | --- |
+| `FOR DREAM;` o `FOR DREAM[Dati];` | Riferimenti vivi al livello scelto di una dictionary ordinaria. |
+| `FOR INPUT;` o `FOR OUTPUT;` | Fotografia di tutti i canali del lato richiesto, compresi quelli vuoti. |
+| `FOR OUTPUT(Source);` | Fotografia delle uscite della cellula indicata per nome o ID. |
+| `FOR INPUT[7];` | Stimoli già presenti nel canale 7, dalla testa alla coda, con indici da 1. |
+| `FOR DREAM[Coda];` quando il dominio è `FIFO` | Fotografia dei canali della FIFO locale, come `FOR INPUT Coda;`. |
+| `FOR OUTPUT Coda[7];` | Fotografia della coda locale 7. |
+| `FOR DREAM[Dati] FILTER KEY;` | Sole chiavi del ramo. |
+| `FOR OUTPUT[7] FILTER KEY;` | Sole posizioni degli stimoli in attesa. |
+
+Il libro di una FIFO ha dominio `DREAM`. La Machine fissa il contenuto all'apertura, prima del filtro. Il trasporto può proseguire. La navigazione non consuma ingressi e non modifica `SIGNAL`. `FOR DOWN` entra nel canale corrente, `FOR UP` torna alla posizione del padre. Una scrittura mediante `FOR VALUE` è efficace soltanto su un riferimento vivo. Per modificare una fotografia si copia il livello con `DREAM[Destinazione] = FOR;`. Le posizioni mantengono le chiavi selezionate anche dopo un filtro o un ordinamento.
+
+```cell
+FOR INPUT;
+FOR DOWN;
+DREAM[Arrivati] = FOR;
+FOR UP;
+FOR OUTPUT[7] FILTER (FOR VALUE > 10) ORDER (FOR VALUE DESC);
+DREAM[InAttesa] = FOR;
+```
+
+`FILTER KEY` vale anche per il Dream. Costruisce la selezione con le sole chiavi, senza dover copiare gli stimoli. Un `INPUT` esplicito nel predicato mantiene il suo effetto di consumo. Per esaminare una fotografia si usa `FOR VALUE`. Il libro è privato del Kernel, sopravvive a `WAIT` e `DELAY` e termina con un nuovo `FOR`, con `SLEEP` o alla fine del ciclo.
+
+Esempi eseguibili in C e Node.js sono [fifo-locale.cell](native/examples/fifo-locale.cell), [fifo-dream.cell](native/examples/fifo-dream.cell) e [for-fotografia.cell](native/examples/for-fotografia.cell).
+
+#### Esplorare i connettori con FILTER KEY
+
+`FOR INPUT FILTER KEY` e `FOR OUTPUT FILTER KEY` costruiscono il libro delle chiavi del lato indicato. Senza condizione includono **tutte le chiavi esistenti**, anche quelle delle FIFO vuote o scollegate. La selezione conserva il dominio di ciascuna chiave. Enumerare i connettori e consultarne gli indirizzi non crea canali e non estrae stimoli.
+
+Il proprietario tra parentesi può essere un nome di cellula o un ID locale. Senza parentesi si usa la cellula corrente. Le parentesi quadre selezionano invece il canale, che per una lettura singola è `[1]` se omesso. Per riferirsi a un'altra cellula per ID conviene riceverne il `CELLID` come stimolo. La numerazione può cambiare tra esecuzioni e Machine.
+
+```cell
+DREAM[0] = INPUT;
+FOR OUTPUT(DREAM[0]) FILTER KEY (ADDRESS(OUTPUT(DREAM[0])[FOR KEY]) != NULL);
+DREAM[1] = FOR COUNT;
+IF FOR COUNT > 0 : DREAM[2] = OUTPUT(DREAM[0])[FOR KEY];
+```
+
+Qui il primo `INPUT` consuma lo stimolo contenente l'ID. Il filtro conserva le uscite collegate. La lettura finale osserva l'ultimo valore pubblicato sulla prima uscita selezionata. Per osservare il flusso degli eventi resta disponibile la forma di sincronizzazione `IF OUTPUT(Audio) == ...`.
+
+La Machine valuta il predicato una volta per chiave. Il cursore parte dal primo risultato. `FOR KEY` e `FOR VALUE` restituiscono entrambi la chiave corrente, `FOR POSITION` la posizione nel libro e `FOR COUNT` il numero di risultati. Si naviga con `FOR FIRST`, `FOR NEXT`, `FOR PREVIOUS` e `FOR LAST`. Per cambiare l'ordine si può aggiungere, ad esempio, `ORDER (FOR KEY DESC)`. Un nuovo `FOR` sostituisce il libro privato del Kernel.
+
+```cell
+FOR INPUT FILTER KEY (ADDRESS(INPUT[FOR KEY]) != NULL);
+DREAM[1] = FOR COUNT;
+FOR INPUT(CELLID) FILTER KEY (INPUT[FOR KEY] > 10);
+DREAM[2] = FOR COUNT;
+```
+
+Il primo filtro controlla il legame. Il secondo **legge un ingresso per ogni chiave**. Ogni lettura esplicita di `INPUT` estrae uno stimolo se presente, anche quando il predicato risulta falso. La cache `SIGNAL` aggiornata appartiene alla cellula proprietaria del canale. Su una FIFO vuota la lettura restituisce `NULL` e aggiorna la cache a `NULL`. Per conoscere la profondità si usa `AVAILABLE(INPUT[...])`.
+
+Per provare il filtro sui connettori vedere [chiavi-ingresso.cell](native/examples/chiavi-ingresso.cell) e [chiavi-uscita.cell](native/examples/chiavi-uscita.cell).
+
+#### Testo nel Dream di una cellula
+
+Nel Kernel gli apici delimitano **un solo dato di dominio `STREAM`**. La scrittura non crea cellule, trame o Entanglement. L'indice esterno può essere un'etichetta o un numero.
+
+```cell
+DREAM[nome] = 'Pippo';
+DREAM[1] = DREAM[nome];
+FOR DREAM[1];
+OUTPUT = FOR COUNT;
+OUTPUT = DREAM[1][2];
+OUTPUT = DREAM[nome];
+```
+
+Le tre uscite sono `5`, il carattere `i` e l'intero blocco `Pippo`. Dentro il blocco ogni chiave numerica a partire da 1 individua un carattere Unicode di dominio `CHAR`. Le posizioni 3 e 4 contengono entrambe `p` e sono modificabili separatamente. Per esempio `DREAM[1][3] = CHAR('l');` cambia solo la copia in `DREAM[1]`. Un carattere corrisponde a un punto di codice, indipendentemente dai byte della codifica. `'è🌍'` ha due elementi e `''` ne ha zero.
+
+`OUTPUT = DREAM[nome];` accoda una copia del blocco in una sola posizione FIFO. Il destinatario può salvarlo nel Dream, indicizzarlo o visitarlo con `FOR`. La primitiva del dispositivo video visita direttamente i caratteri per ottenere i glifi. L'adattatore della stampante li ricompone per la stampa. Nel profilo Node.js anche `CONCAT` produce una collezione di simboli. Il pacchetto usa la codifica universale CELL/1. Gli apici appartengono al sorgente.
+
+Nella composizione delle cellule, `('Pippo')` segue invece le regole dei simboli e dei loro Entanglement. In [stringhe-stream.cell](examples/stringhe-stream.cell) il video mostra `STREAM`, `Pippo`, `5`, `P`, `i` e `CHAR`. Il filtro sulle due lettere `p` restituisce le chiavi `3` e `4`. Seguono le lunghezze `2` e `0` dei blocchi Unicode e vuoto. Il secondo invio mostra `Pilpo` perché il mittente ha modificato soltanto la posizione 3. [stream.cell](native/examples/stream.cell) mostra anche la resa sulla stampante.
+
 #### Chiavi dei connettori e dominio
 
 Ogni lato della cellula ha un insieme indipendente di connettori. La chiave comprende il valore e il dominio dello stesso indice. L'eventuale pila di anomalie del dato non partecipa alla chiave. Il dominio dello stimolo trasportato è indipendente da quello del connettore.
@@ -548,6 +779,8 @@ Il secondo ingresso rimane collegato. L'assegnazione modifica la destinazione de
 ```cell
 ADDRESS(OUTPUT[1]) = NULL;
 ```
+
+L'assegnazione a `ADDRESS` modifica il collegamento del canale indicato. Con un indirizzo valido, la controparte offre il primo connettore libero del lato opposto o ne apre uno nuovo. Il dominio distingue le chiavi anche quando il numero coincide. Con `NULL` si apre il connettore. Entrambe le FIFO conservano i dati presenti e `SIGNAL` resta invariato. Al nuovo collegamento gli stimoli in attesa escono in ordine FIFO. [ricollega.cell](native/examples/ricollega.cell) salva l'indirizzo prima dello scollegamento e invia 17 e 23 mentre l'uscita è aperta.
 
 Dopo lo scollegamento il Kernel non può più recuperare da quel connettore l'indirizzo della cellula precedente. Se gli servirà per ristabilire il legame, può leggerlo prima dello scollegamento e conservarlo nel `Dream`. Per raggiungere una cellula con cui non ha legami e di cui non conosce l'indirizzo, può farselo comunicare tramite uno stimolo su un collegamento esistente. `ADDRESS` consulta il singolo Entanglement e non offre una ricerca globale delle cellule.
 
@@ -654,7 +887,38 @@ FOR DREAM[1] ORDER (DOMAIN(FOR VALUE) ASC, FOR VALUE ASC);
 FOR DREAM[1] ORDER (ABS(FOR VALUE) MIDDLE);
 ```
 
-I criteri successivi risolvono le parità. Si possono usare anche `REAL` e `IMAG` per scegliere la componente da ordinare. `ASC` dispone i valori in ordine crescente, `DESC` in ordine decrescente. `MIDDLE` parte dalla posizione centrale dell'ordine crescente e alterna i lati verso gli estremi. Con sette elementi visita le posizioni 4, 3, 5, 2, 6, 1, 7. Con sei parte dal centrale inferiore e visita 3, 4, 2, 5, 1, 6.
+#### ORDER con più criteri
+
+`ORDER` ordina il libro del `FOR` dopo il filtro. Ogni criterio contiene un campo e una direzione esplicita. Il primo criterio ha la precedenza. Il successivo agisce solo tra gli elementi risultati pari nei precedenti. Per `ASC` e `DESC`, a parità di tutti i criteri resta l'ordine di visita iniziale. Si può aggiungere un ultimo criterio su `FOR KEY` per risolvere la parità in modo esplicito.
+
+```cell
+FOR DREAM[Tabella] FILTER (FOR VALUE[punti] >= 60) ORDER (FOR VALUE[gruppo] ASC, FOR VALUE[punti] DESC, FOR KEY ASC);
+```
+
+Qui il Kernel seleziona i punteggi da 60 in su, visita i gruppi in ordine crescente e al loro interno parte dal punteggio più alto. A parità di punteggio nel gruppo visita prima la chiave più piccola. Il cursore parte dal primo risultato.
+
+| Campo | Valore usato dal criterio |
+| --- | --- |
+| `FOR KEY`, `FOR VALUE` | Chiave o valore del candidato. Con `FILTER KEY` entrambi indicano la chiave. |
+| `FOR VALUE[misure][quota]` | Campo annidato, oppure `NULL` se assente. |
+| `FOR POSITION`, `FOR COUNT` | Posizione e dimensione del livello durante la selezione, prima del riordino. |
+| `DOMAIN(FOR KEY)`, `DOMAIN(FOR VALUE)` | Nome del dominio, oppure `NULL` per un numero libero. |
+| `ABS(FOR VALUE)` | Valore assoluto o modulo. |
+| `REAL(FOR VALUE)`, `IMAG(FOR VALUE)` | Parte reale o immaginaria. |
+
+Le funzioni si applicano anche ai campi annidati. I numeri si confrontano per valore. `ASC` colloca i valori `NULL` in fondo, `DESC` in testa. Le proiezioni servono solo per stabilire l'ordine. Chiavi, domini e stimoli restano quelli originali.
+
+**Visita dal centro.** `MIDDLE` parte dalla sequenza crescente dopo aver risolto le parità con i criteri successivi. Visita poi il centro e alterna i lati verso gli estremi. Con sette elementi visita le posizioni 4, 3, 5, 2, 6, 1, 7. Con sei parte dal centrale inferiore e visita 3, 4, 2, 5, 1, 6. Se `MIDDLE` è il secondo criterio, ogni gruppo formato dal primo ha il proprio centro.
+
+```cell
+FOR OUTPUT[7] ORDER (ABS(FOR VALUE) MIDDLE, FOR VALUE DESC);
+```
+
+Per gli stimoli `-2, 2, -1, 1, 3`, l'ordine per modulo con precedenza al positivo è `1, -1, 2, -2, 3`. La visita dal centro produce `2, -1, -2, 1, 3`. La FIFO contiene ancora i cinque stimoli nell'ordine di invio.
+
+L'ordine resta fissato all'apertura del libro. Una successiva scrittura su un ramo vivo può cambiare il valore letto senza spostare il cursore. Su una fotografia delle FIFO anche i valori rimangono quelli acquisiti all'apertura.
+
+Esempi per entrambi i motori sono [classifica](native/examples/for-classifica.cell), [centro della FIFO](native/examples/for-centro-fifo.cell), [centro di ogni gruppo](native/examples/for-gruppi.cell) e [componenti e domini](native/examples/for-componenti.cell).
 
 La lettura avviene senza semaforo. Ogni scrittura segue la stessa sezione critica di una scrittura diretta nel Dream. Nessun blocco resta acquisito durante la navigazione o l'attesa. Per interrogare uno stimolo strutturato, prima depositarlo con `DREAM[1] = INPUT;`.
 
@@ -713,6 +977,12 @@ DREAM[2] = INPUT[2];
 Le [prove di WAIT](tests/wait.test.mjs) coprono anche le uscite di cellule diverse, come `WAIT OUTPUT(A) == 1 AND OUTPUT(B) == 2;`.
 
 #### Sospensione e risveglio
+
+Una cellula può eseguire più Kernel concorrenti anche quando appartiene a una trama sequenziale. Gli ordinatori stabiliscono i percorsi degli stimoli. Il Dream, le FIFO e la cache `SIGNAL` sono condivisi. Ogni Kernel ha un proprio stato, cursore, libro `FOR`, registri e scadenza di `DELAY`. La Machine C alterna i Kernel pronti a ogni istruzione. Il programma può sincronizzarli con `WAIT` senza presumere quale eseguirà per primo.
+
+`STATE` legge lo stato della cellula. `STATE(KERNEL[2])` legge quello del Kernel con chiave numerica 2. `PREVIOUS STATE(KERNEL[2])` restituisce l'ultimo stato distinto, oppure `NULL` se manca. `NEXT STATE(KERNEL[2])` legge la previsione della Machine, che può cambiare. I due profili correnti prevedono `SLEEP` per un Kernel in `RUNNING` e `RUNNING` per un Kernel in `BIRTH`, `SLEEP` o `WAITING`. `DELAY` conserva lo stato `RUNNING`. Le verifiche ripetute di una stessa attesa lasciano invariato lo stato precedente.
+
+Il dominio della chiave distingue `KERNEL[2]` da `KERNEL[BYTE(2)]`. Una lettura dello stato di una chiave assente restituisce `NULL`. `KERNELID` viene risolto nel Kernel che esegue l'istruzione. Per esempio, `SLEEP KERNEL[KERNELID];` interrompe il ciclo corrente.
 
 | Istruzione | Effetto |
 | --- | --- |
@@ -948,6 +1218,20 @@ Dopo il distacco di H entrambi i tratti dinamici percorrono I → J → G. Il ra
 
 Con `[RETE](1..(2..3,4..5,+),6)` F riceve invece da C ed E su due ingressi indipendenti. Il ramo vuoto non crea un passaggio diretto A → F. Aggiungendo G si apre il percorso A → G → F sul terzo ingresso di F.
 
+Con Cell 0.4 in sviluppo, C e Node.js accettano anche `=+>()` per trasformare uno stimolo in una cellula e inserirla in testa. Le parentesi vuote distinguono la conversione di un dato dall'innesto di una cellula già dichiarata. La conversione consuma `NULL` senza creare un membro. Un dato ordinario viene copiato in `DREAM[0]` della nuova cellula, che lo restituisce a ogni attivazione.
+
+```cell
+[Generatore]({Kernel: OUTPUT = 10; OUTPUT = NULL; OUTPUT = 20; OUTPUT = 30; SLEEP;})
+[A]({Kernel: INPUT; OUTPUT = 0; SLEEP;})
+[B]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Rete](1..+..k..2) = (A),(B)
+[Generatore] =+>() [Rete] = [VIDEO-TEXT]
+```
+
+Nell'[esempio di inserimento in testa](native/examples/innesto-testa.cell) i percorsi tra A e B sono prima `10`, poi `20 → 10`, infine `30 → 20 → 10`. Si vede tre volte `10`. Sostituendo `=+>()` con `=>+()` si vede `10`, poi `20`, poi `30`. Il posto di coda cambia a ogni inserimento.
+
+Un segnaposto scritto solo nella riga di modifica individua un punto del percorso iniziale. Nell'[esempio con due innesti](native/examples/innesti-multipli.cell) si aggiunge G tra B e C, poi H tra A e B. I riferimenti ai vicini iniziali restano validi. Si ottiene A → H → B → G → C → D. La stessa regola vale in discesa, dove la testa è il primo posto incontrato nel verso di percorrenza.
+
 Si possono eseguire [innesto-dinamico.cell](examples/innesto-dinamico.cell) per vedere tre innesti da stimoli e [innesto-offset.cell](examples/innesto-offset.cell) per verificare il distacco di J con `k-1`.
 
 #### Innesto tra due posti consecutivi
@@ -1074,7 +1358,19 @@ Il primo stimolo è `DIVISION_BY_ZERO`, il secondo è 15. Il riferimento salvato
 
 Un'operazione successiva conserva le cause degli operandi anche quando riesce. Il riferimento accompagna il dato nelle FIFO e in `SIGNAL`. `ANOMALY(INPUT)` consuma uno stimolo, mentre `ANOMALY(SIGNAL)` consulta l'ultimo letto. Per un ingresso anomalo la Machine esegue il Kernel senza sostituire la risposta appresa per la stessa chiave.
 
-#### Domini disponibili nel bootstrap
+#### Domini numerici nella Machine C17 e in Node.js
+
+Il profilo nativo 0.4 in sviluppo usa gli stessi nomi di dominio del compilatore Node.js. Gli esempi [numeri.cell](native/examples/numeri.cell) e [precisione.cell](native/examples/precisione.cell) verificano i due motori sullo stesso sorgente. Il tag 0.3.0 conserva il comportamento della versione pubblicata.
+
+- `ADD SUB MUL DIV MOD` accettano la forma a tre operandi oppure la forma breve che legge anche la destinazione. `NEG NOT ABS REAL IMAG CONJ` possono operare sul posto. L'indice della destinazione viene risolto una sola volta prima degli operandi.
+- Senza dominio esplicito il calcolo conserva il valore esatto, anche oltre 64 bit. `DIV DREAM[1], 1, 3;` produce `1/3`. `MUL DREAM[1], 3;` torna a `1`. La conversione a un intero tronca verso zero prima del riporto.
+- Con un solo dominio esplicito o due domini uguali il risultato aritmetico lo conserva quando rappresentabile. Con due domini espliciti diversi il risultato è libero. `ADD DREAM[1], BYTE(255), INT8(1);` produce `256` e `DOMAIN(DREAM[1])` restituisce `NULL`. Il programmatore può applicare un nuovo cast.
+- `EQ NE LT LE GT GE` confrontano i valori numerici. `EQ DREAM[2], BYTE(1), INT(1);` produce `TRUE` anche se le due chiavi di una dictionary restano distinte. Per i complessi sono definiti solo uguaglianza e disuguaglianza. Gli altri confronti restituiscono `NULL`.
+- `AND OR XOR SHL SHR ROL ROR` si applicano agli interi secondo le convenzioni descritte sotto. La larghezza delle rotazioni viene dall'operando sinistro. `DURATION` conserva un numero intero di unità temporali. L'orologio C continua a usare turni logici.
+- `DIV` e `MOD` con divisore zero conservano il dividendo e aggiungono un evento ad `ANOMALY`. Una conversione trasporta lo stack. Quando due rami riportano la stessa anomalia, il suo evento compare una sola volta. In C il campo `cell` è l'indice dell'istanza. I nomi sorgente restano esterni al Genome.
+
+Il limite operativo del profilo C è 10 000 caratteri per scalare e 33 000 posizioni per uno spostamento. L'aritmetica esatta usa [imath](native/imath/LICENSE). Un risultato fuori intervallo in FLOAT, DOUBLE o CHAR e un decimale periodico in DECIMAL conservano il primo operando e aggiungono OUT_OF_RANGE nei due motori di sviluppo. I due motori segnalano una rotazione di un letterale libero. Se il dominio mancante si scopre soltanto a runtime, il profilo C registra INVALID_OPERAND e Node.js emette una diagnostica. Usare un cast intero prima della rotazione.
+
 
 | Cast | Regola |
 | --- | --- |
@@ -1082,8 +1378,8 @@ Un'operazione successiva conserva le cause degli operandi anche quando riesce. I
 | `INT(x)`, `UINT(x)` | Interi a 32 bit con e senza segno. |
 | `INT8(x)`, `INT16(x)`, `INT32(x)`, `INT64(x)` | Interi con segno in complemento a due. |
 | `UINT8(x)`, `UINT16(x)`, `UINT32(x)`, `UINT64(x)` | Interi senza segno. |
-| `FLOAT(x)`, `DOUBLE(x)` | Virgola mobile binaria a 32 e 64 bit. Un risultato non finito genera errore. |
-| `DECIMAL(x)` | Decimale esatto finito. Una divisione periodica in questo dominio genera errore. |
+| `FLOAT(x)`, `DOUBLE(x)` | Virgola mobile binaria a 32 e 64 bit. Un risultato non finito produce OUT_OF_RANGE nel profilo di sviluppo. |
+| `DECIMAL(x)` | Decimale esatto finito. Una divisione periodica produce OUT_OF_RANGE nel profilo di sviluppo. |
 | `RATIONAL(x)`, `RATIONAL(a,b)` | Razionale esatto, anche per divisioni periodiche. |
 | `BOOL(x)` | Zero dà `FALSE`, ogni altro numero dà `TRUE`. |
 | `CHAR(x)` | Simbolo Unicode ottenuto da un codice scalare valido o da un singolo simbolo come `CHAR('A')`. |
@@ -1311,14 +1607,63 @@ La prima direttiva si attiva se il Kernel la esegue in `BIRTH`. La seconda può 
 
 **Raccolta per inattività.** La Machine di riferimento attende un intervallo senza scritture nel Dream e verifica che la cellula sia isolata, abbia tutti i Kernel in `SLEEP` e non abbia lavori o stimoli pendenti. Un risveglio, una nuova scrittura o un collegamento attivo impediscono il ritiro immediato. Il valore predefinito di `idleApoptosisMs` è 60 000 ms. Zero disattiva la raccolta per inattività. La soglia è una scelta della Machine. Le [prove delle direttive](tests/directives.test.mjs) verificano anche il trasferimento e la nascita di una figlia mutata.
 
+#### Ciclo vitale nel profilo C 0.4
+
+Il primo ciclo della cellula espone `BIRTH` fino alla prima sospensione, attesa o conclusione di un ciclo di Kernel. Il primo accesso a `INPUT` non chiude questa fase. In [direttive-not.cell](examples/direttive-not.cell) i due controlli iniziali attivano quindi entrambi i veti. La somma emette 17 e poi 42. Al raggiungimento di 42 il comando esplicito `FITNESS;` viene eseguito una volta.
+
+La Machine raccoglie le richieste dei Kernel e le esamina al confine del ciclo. Prima del passaggio rende visibile `NEXT STATE` alle condizioni che lo osservano. Quando il passaggio avviene aggiorna `PREVIOUS STATE` e `STATE`. La rivalutazione riguarda le condizioni di stato e lascia ferme le altre istruzioni. Un veto attivo blocca le proposte automatiche corrispondenti. L'operatore aritmetico `NOT DREAM[1];` continua a operare sul dato.
+
+```cell
+IF STATE == BIRTH : NOT APOPTOSIS;
+IF NEXT STATE == CLONING : NOT CLONE;
+IF DREAM[1] == 42 : FITNESS;
+```
+
+Per gli Entanglement diretti locali, `CLONE;` crea una figlia con il Dream corrente, i Kernel e le chiavi dei connettori. Le FIFO sono vuote, la cache `SIGNAL` è nuova e le direttive della figlia diventano attive solo alla loro esecuzione. La Machine C assegna i nuovi stimoli alla coda meno carica e alterna le repliche a parità di carico. Le risposte convergono sugli ingressi collegati. Se la madre richiede in sequenza `CLONE; APOPTOSIS;`, una replica viva riceve i nuovi arrivi. Gli stimoli già accodati in ingresso alla madre restano a lei.
+
+In [trasferisci-fifo.cell](examples/trasferisci-fifo.cell) i tre arrivi attivano il Kernel. `AVAILABLE(INPUT[1])` stabilisce la dimensione del lotto. Ogni esecuzione di `OUTPUT[1] = INPUT[1];` estrae un solo valore e ne accoda la copia. Il risultato è 10, 20, 30. Un eventuale trasferimento delle entrate deve essere programmato prima dell'apoptosi. La Machine interrompe i nuovi ingressi in `APOPTOSIS` e attende lo svuotamento delle uscite prima del ritiro. Una FIFO di uscita aperta e ancora piena mantiene la cellula in questa fase finché il trasporto non la svuota.
+
+Le Machine C e Node.js possono ospitare reciprocamente una replica tramite il [Bridge CEL/3](docs/bridge-0.4.md#repliche-distribuite). In C, `CLONE;` sceglie la Machine locale. `CLONE 'M2';` usa il nome configurato dall'host e controllato dal Bridge. Se coincide con `MACHINE`, la copia è locale. Un nome remoto sconosciuto genera una segnalazione della Machine senza creare una copia locale.
+
+```cell
+[Sonda]({Kernel:
+  IF MACHINE == 'M1' : DREAM[1] = 77;
+  IF MACHINE == 'M1' : CLONE 'M2';
+  IF MACHINE == 'M1' : SLEEP;
+  OUTPUT = MACHINE;
+  OUTPUT = VERSION;
+  OUTPUT = DREAM[1];
+  IF MACHINE == 'M2' : SLEEP;
+})
+[Sonda] = [VIDEO-TEXT]
+```
+
+Con origine `M1` si osservano `M2`, la versione del runtime di destinazione e `77`. Il Kernel della replica parte anche in assenza di stimoli. Per reagire esclusivamente agli arrivi si può iniziare con `IF AVAILABLE(INPUT) == 0 : SLEEP;`, come in [bridge.cell](examples/bridge.cell). Questo controllo distingue una coda vuota da un elemento `NULL`. La FIFO mantiene l'ordine del singolo canale. L'ordine di completamento fra madre e figlia dipende dal lavoro in corso.
+
 #### Destinazione di `CLONE`
 
 | Istruzione | Scelta della destinazione |
 | --- | --- |
 | `CLONE;` | La Cell Machine valuta le condizioni di esecuzione e sceglie la destinazione. |
-| `CLONE 'identificativo-machine';` | Il Kernel indica la Cell Machine di destinazione tramite il suo identificativo. |
+| `CLONE 'M2';` | Gli apici costruiscono il blocco STREAM con i due simboli Unicode M e 2. |
+| `CLONE DREAM[1];` | Legge il dato corrente senza rimuoverlo dal Dream. |
+| `CLONE INPUT;` | Estrae un solo stimolo dalla FIFO 1 e aggiorna SIGNAL. |
+| `CLONE INPUT[2];` | Estrae un solo stimolo dal canale 2 e aggiorna SIGNAL[2]. |
+| `CLONE SIGNAL;` | Riutilizza l'ultimo stimolo letto sul canale 1 senza estrarne un altro. |
 
-Con una destinazione esplicita, la Cell Machine avvia sempre in parallelo alla cellula di origine un processo di clonazione per trasferimento verso la macchina indicata. La cellula di origine può continuare a elaborare stimoli durante il trasferimento. Il clone nasce in `BIRTH` sulla destinazione. Per la gestione degli Entanglement, delle FIFO e dell'eventuale apoptosi dell'originale valgono le regole di «Trasferimento e apoptosi».
+La forma generale è `CLONE espressione;`. Il Kernel valuta l'operando una volta quando esegue l'istruzione. Se la condizione di un `IF` è falsa, l'operando resta intatto. Il valore conserva il suo dominio. Soltanto la scrittura fra apici costruisce un blocco di simboli. Leggere il blocco da una FIFO o dal Dream lo restituisce già formato.
+
+La Machine confronta la chiave della destinazione per dominio e valore. I nomi configurati nel Bridge sono blocchi STREAM. Il numero `2`, il simbolo `CHAR(50)` e il blocco `'2'` sono chiavi distinte. Una lettura che restituisce `NULL` o una chiave senza destinazione corrispondente non genera una figlia locale. Soltanto `CLONE;` delega la scelta alla Machine.
+
+```cell
+DREAM[1] = 'M2';
+CLONE DREAM[1];
+DREAM[1] = 77;
+```
+
+La richiesta ha già acquisito la destinazione M2. La copia del Dream avviene quando la Machine crea la figlia. In [clone-dream.cell](examples/clone-dream.cell) la figlia legge 77. In [clone-input.cell](examples/clone-input.cell) la cellula mittente emette un unico blocco. La madre esegue `CLONE INPUT;` e poi copia `SIGNAL` nel Dream per renderlo disponibile alla figlia.
+
+Quando la destinazione identifica una Machine remota raggiungibile, la Cell Machine avvia la clonazione per trasferimento in parallelo alla cellula di origine. La cellula di origine può continuare a elaborare stimoli durante il trasferimento. Il clone nasce in `BIRTH` sulla destinazione. Per la gestione degli Entanglement, delle FIFO e dell'eventuale apoptosi dell'originale valgono le regole di «Trasferimento e apoptosi».
 
 #### Stato della madre e conferma dal clone
 
@@ -1505,7 +1850,23 @@ Con tolleranza positiva, se la confidenza raggiunge 1 meno la tolleranza, la cel
 
 Le trame numeriche sequenziali `(1..n)` formate da queste cellule, anche annidate, apprendono separatamente l'ingresso e l'uscita dell'intera sequenza. In questa versione osservano il calcolo senza saltare i membri della trama. Un anticipo interno esclude quel transito dai campioni verificati della trama. Ogni clone eredita associazioni e statistiche, poi apprende indipendentemente.
 
-La politica locale per le regole Fitness dell'esempio interpreta due stimoli di almeno 8 entro un secondo come stimoli veloci e richiede una clonazione se c'è una sola copia attiva. In caso di calo, `verifica tessuto` consente l'apoptosi solo se rimane un'altra copia attiva. Ogni clone riceve il Dream corrente e poi apprende indipendentemente. Per confrontare i due tempi senza clonazioni si può usare `7, 7, 7`.
+#### Fitness evolutiva e controllo del Dream in Cell 0.4
+
+La politica locale per le regole Fitness di `fattoriale.cell` interpreta due stimoli consecutivi di almeno 8 come veloci se distano al massimo 1.000 tick logici in C o 1.000 ms in Node.js. Richiede una clonazione se c'è una sola copia attiva. In caso di calo, `verifica tessuto` consente l'apoptosi solo se rimane un'altra copia attiva. Ogni clone riceve il Dream corrente e poi apprende indipendentemente. Per confrontare i due tempi senza clonazioni si può usare `7, 7, 7`.
+
+Con `Mutation;` vuota la Machine può proporre una variante durante la clonazione automatica locale. La prima strategia riconosce un prodotto finale su registri distinti che parte da 1 e il cui indice non viene più osservato. Iniziare da 2 evita di moltiplicare per l'elemento neutro. La scelta dipende dalle istruzioni e dai registri, senza dipendenze dal nome della cellula.
+
+La Machine prova originale e variante su registri privati per ogni associazione certa o verificata, escludendo i pesi ancora in attesa. Interrompe la prova al primo disaccordo, in presenza di anomalie o se supera il budget di 100.000 passi per versione. Solo con almeno un campione, risultati conformi e meno passi complessivi la figlia adotta il nuovo Kernel. In caso di scarto conserva quello originale. La madre mantiene il proprio codice. `NOT FITNESS` impedisce la selezione e `NOT CLONE` blocca la clonazione automatica. Il costo misura passi interpretati. Per una valutazione di CPU, memoria e pressione delle FIFO servono misure ulteriori.
+
+Il riuso diretto riguarda calcoli numerici isolabili con un Kernel, `ADD DREAM`, una lettura, lavoro su registri e una sola uscita finale. La Machine deve eseguire le operazioni con effetti osservabili. Per controllare le decisioni impostare `CELL_DREAM_REPORT=1` nell'ambiente della CLI. I contatori del Dream e della Fitness vanno su stderr. Su stdout la CLI Node.js aggiunge alle uscite del dispositivo il riepilogo finale della Machine. In questo esempio la riga `NULL` del riepilogo non è uno stimolo inviato al video.
+
+```sh
+cell04 compile examples/fattoriale.cell fattoriale.cellg .
+cell04 events fattoriale.cellg --input 3 --input 4 --input 4 --input 5
+node src/cellc/cli.mjs run examples/fattoriale.cell --out build/fact --input 3 --input 4 --input 4 --input 5
+```
+
+Con tolleranza 0 si ottengono `6, 24, 24, 120`. Il Dream conosce già 3 e impara 4 alla prima richiesta. Con un'esecuzione nuova, `CELL_DREAM_TOLERANCE=1` e ingressi `4, 4`, il Dream può anticipare 6. Il Kernel calcola 24 e aggiorna il Dream senza una seconda emissione per il primo ingresso. Il secondo ingresso ottiene 24. Per osservare la selezione della variante, ripartire con tolleranza 0 e inviare due volte 10 in rapida successione.
 
 `contatore.cell` è un esempio a singolo avvio. Per i cicli autonomi usare `continuita.cell`.
 
@@ -1517,7 +1878,13 @@ Per mostrare solo l'identità pubblica, impostare `CELL_PUBLIC_HOST` e `CELL_PUB
 
 #### Bridge tra Cell Machine
 
+Nel profilo 0.4 il [Bridge CEL/3](docs/bridge-0.4.md) collega una FIFO di uscita a un ingresso di una Machine C o Node.js con un programma già caricato. Nel Kernel restano valide le normali letture di `INPUT` e scritture di `OUTPUT`. Il programma può ottenere più risposte oppure nessuna. Sessione, progressivi e conferme sono gestiti dalla Machine.
+
+Nel profilo CEL/3, C e Node.js possono eseguire un Genome portabile ricevuto come `CELL_CODE`. Il [mittente](native/examples/bridge-invia.cell) usa `[]=>` per includere i Dream collettivi. Il [destinatario](native/examples/bridge-ricevi.cell) usa `[Ingresso] =>+[] [Rete] = [Risultato]` per ricostruire e stimolare la rete in locale. Il solo passaggio in FIFO conserva il pacchetto. Per un singolo Kernel il ricevente può scegliere di eseguire `KERNEL[2] = SIGNAL` dopo la lettura di INPUT. Vedi [profilo, limiti ed esempi](docs/bridge-0.4.md#eseguire-il-genome-sulla-destinazione). Le regole CEL/1 e CEL/2 sulle repliche del bootstrap restano distinte.
+
 ### Trasferimenti a blocchi
+
+La frammentazione automatica descritta qui riguarda le sessioni Node.js CEL/1 e CEL/2. Il profilo CEL/3 ricompone una richiesta binaria per connessione, entro il limite di 16 MiB.
 
 **Blocchi scelti dal programma.** Ogni scrittura su `OUTPUT` invia una copia indipendente. In [blocchi.cell](examples/blocchi.cell) la sorgente seleziona due sottoinsiemi con `FOR` e invia prima i campi 3 e 4. Il ricevitore ripete queste istruzioni per ogni stimolo.
 
@@ -1583,6 +1950,30 @@ Qui `(1..n)` è l’ordinatore del tessuto e `(RasterizeText)` occupa un posto n
 ```
 
 `[Testo] = ('Hello')` è la forma implicita della composizione per una stringa nominata. Dichiara un tessuto con il nome `Testo`. L’invio `= [Testo]` stimola quel tessuto. L’espansione è `[Testo](1..n)=('H'),('e'),('l'),('l'),('o')`, dove `1..n` ordina i simboli. Ogni occorrenza anonima della forma implicita `('Hello')` crea un tessuto anonimo con la stessa sequenza. Il compilatore gli assegna un identificatore interno progressivo, mostrato come `[1]`, `[2]` e così via nel debugger. Le virgole qui elencano i posti del tessuto e l'ordinatore stabilisce il percorso dello stimolo. I due posti di `('l')` raggiungono la stessa cellula simbolo. Una riga `('Hello')` seguita più avanti da `=('Hello')` crea due tessuti. Il secondo riceve lo stimolo della riga di invio. Tutti e due rilasciano `Hello` quando sono stimolati.
+
+#### Identità del simbolo e posizione nella trama
+
+La forma abbreviata e quella esplicita seguenti descrivono lo stesso tessuto. Si usa una sola delle due nel programma.
+
+```cell
+[Parola] = ('Hello')
+```
+
+```cell
+[Parola](1..n) = ('H'),('e'),('l'),('l'),('o')
+```
+
+Il compilatore identifica le cellule per simbolo e conserva tutte le occorrenze nell'ordine della trama. Qui ci sono **quattro cellule e cinque posti**. La sequenza logica è `(H) = (e) = (l) = (l) = (o)`. I posti 3 e 4 puntano alla stessa cellula con lo stesso Dream. L'ordinatore fa avanzare il cursore di una posizione anche quando l'identità resta uguale.
+
+| Posto | Simbolo | Stimolo ricevuto | Stimolo rilasciato |
+| ---: | --- | --- | --- |
+| 1 | H | `NULL` | `H` |
+| 2 | e | `H` | `He` |
+| 3 | l | `He` | `Hel` |
+| 4 | l | `Hel` | `Hell` |
+| 5 | o | `Hell` | `Hello` |
+
+Ogni passaggio porta il prefisso al posto successivo. Solo al termine la trama invia il testo composto ai destinatari. Il ricevente può essere un'altra cellula, una trama di visualizzazione o una stampante. Il meccanismo vale anche per simboli Unicode. L'apostrofo in `('…')` delimita il testo, mentre a inizio riga introduce un commento.
 
 Una cellula può avere più Entanglement. I legami possono essere definiti dal codice o inizializzati dall’ordinatore e possono mutare. Un lato aperto dell’Entanglement è privo di cellula.
 
@@ -1683,6 +2074,30 @@ Il trasporto di una rete mantiene l'ordine dei posti e i riferimenti condivisi. 
 
 In [trasporto.cell](examples/trasporto.cell) il canale riceve una rete annidata, verifica il dominio e la inoltra. La copia calcola `40 + 2` e mostra `42`. Sostituendo `[]=>` con `()=>` si omettono ricorsivamente i Dream di Sistema e Modulo. Quelli delle cellule Base e Incremento restano nella copia. Il trasferimento lascia intatto il patrimonio di partenza. I [test di materializzazione](tests/materialization.test.mjs) verificano anche le copie indipendenti e il passaggio attraverso un salvataggio.
 
+#### Trasporto ricorsivo in Cell 0.4
+
+La Machine fotografa la composizione corrente della trama al momento del trasporto. Il pacchetto contiene i suoi membri, gli ordinatori, le sequenze dinamiche e i riferimenti condivisi. Se due sottotrame usano la stessa cellula, la ricezione crea una sola istanza per entrambe. Una seconda ricezione dello stesso pacchetto genera una nuova rete indipendente.
+
+| Contenuto della copia | `()=>` | `[]=>` |
+| --- | --- | --- |
+| Kernel e Dream correnti delle cellule | Sì | Sì |
+| Dream della trama radice e di ogni sottotrama | No | Sì |
+| Ordine dei membri, rami condivisi e offset dinamici | Sì | Sì |
+| FIFO in attesa, cache SIGNAL e ultimo OUTPUT | No | No |
+
+Nell'[esempio a tre livelli](native/examples/trasporto-modulo.cell) Sistema contiene Sezione, che contiene Modulo. La cellula Base ricava `40` dal proprio Dream. Incremento aggiunge `2`. Anche con `()=>` il risultato della copia è `42`, perché il dato appartiene a Base.
+
+```cell
+[Modulo](1..n) = (Base),(Incremento)
+[Sezione](1..n) = [Modulo]
+[Sistema](1..n) = [Sezione]
+[Canale]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Sistema] ()=> [Canale]
+[Canale] =>+[] [Ricezione] = [VIDEO-TEXT]
+```
+
+Per includere anche l'esperienza delle tre trame si sostituisce `()=>` con `[]=>`. Se la sorgente cresce tramite `=>+()`, ogni nuovo invio fotografa la rete aggiornata. Le copie già consegnate rimangono invariate. I collegamenti esterni alla rete originale restano sulla Machine di partenza. Il checkpoint della Machine conserva anche le code in transito e il punto di esecuzione dei Kernel.
+
 La materializzazione di codice esegue istruzioni ricevute. Collegare questi operatori a sorgenti fidate o predisporre una cellula di controllo a monte.
 
 ### Aggiunta e rimozione in coda
@@ -1697,6 +2112,10 @@ La materializzazione di codice esegue istruzioni ricevute. Collegare questi oper
 [KEYBOARD] = [DeleteChar] =>-() [HELLO] = [VIDEO-TEXT]
 ```
 
+Le due trame che partono dalla stessa uscita di `KEYBOARD` ricevono una copia dello stesso stimolo. Il passaggio `= [Filtro] =>+() [Testo]` usa l'uscita del filtro per materializzare un posto nella sequenza. Se la cellula del simbolo esiste, la Machine aggiunge un nuovo riferimento a quella cellula. Altrimenti crea la cellula e deposita il simbolo nel Dream. Uno stimolo `NULL` non modifica la composizione.
+
+Per esempio, aggiungere `l` a `Hello` produce `Hellol` con sei posti e ancora quattro cellule. `=>-()` scollega il sesto posto e lascia intatti il terzo e il quarto. Dopo il distacco dell'ultimo posto la trama emette il testo vuoto. Un'altra cancellazione non genera una nuova emissione. Una nuova pressione può riutilizzare una cellula ancora disponibile. La gestione della sua durata di vita resta alla Cell Machine.
+
 Ogni pressione stimola entrambi i filtri. In ciascun filtro la condizione legge il carattere da `INPUT` una sola volta. Se è vera, il Kernel inoltra il carattere tramite `SIGNAL`. Se è falsa, il Kernel conclude il ciclo senza scrivere in uscita e il ramo si ferma. La forma compatta di `DeleteChar` è `? INPUT == BACKSPACE : OUTPUT = SIGNAL;`.
 
 Nell'esempio [hello-cell.cell](examples/hello-cell.cell), `=>+()` aggiunge il simbolo alla sequenza. Backspace attiva `=>-()`, che scollega l’ultimo posto e porta l’uscita sul nuovo estremo. Su una trama vuota Backspace lascia invariata la composizione. Il distacco conserva la cellula e gli eventuali altri posti che la usano. I simboli raggiungono `VIDEO-TEXT` come stimoli ordinari.
@@ -1704,7 +2123,7 @@ Nell'esempio [hello-cell.cell](examples/hello-cell.cell), `=>+()` aggiunge il si
 ### Tessuto di testo sopra Video
 
 ```text
-[Video]( {Device: VIDEO;} )
+[Video]( {Device: VIDEO;}{Kernel: INPUT; SLEEP;} )
 [RasterizeText]( {Kernel:
 READ INPUT text;
 ALLOC PIXELS frame;
@@ -1731,16 +2150,44 @@ Il tessuto di simboli consegna al tessuto `VIDEO-TEXT` lo stimolo composto in se
 
 I nomi delle cellule e delle etichette possono contenere il trattino dopo il primo carattere. Dentro un ordinatore si possono mescolare riferimenti a file e a definizioni già disponibili, come `(KEYBOARD)[MostraTesto]`. La CLI cerca il file accanto al sorgente che lo richiama, poi in `devices/` e `library/`. Cell Studio usa le due librerie di progetto. `RasterizeText.cell` appartiene a `library/` e carica il dispositivo `Video` da `devices/`. Il file richiamato espone la definizione con lo stesso nome e può contenere altre cellule e tessuti.
 
-### Adattatori disponibili nel bootstrap
+### Sincronizzazione tramite OUTPUT(nome)
 
-Nel bootstrap un tessuto specializzato può essere rappresentato da una sola cellula. L’area `Device` dichiara il tipo di interfaccia del dispositivo. Il Kernel si può omettere per un adattatore che usa direttamente quell’interfaccia. Il nome tra parentesi quadre è scelto nel programma.
+La forma `IF OUTPUT(nome) == valore : OUTPUT = risposta;` attende un evento dell'uscita principale della cellula indicata. Anche `?` può introdurre il confronto. Nel profilo comune C e Node.js, nome identifica una cellula oppure una trama con una sola cellula. Valore e risposta possono essere numeri non negativi o `OFF`.
+
+```cell
+[Clock]({Kernel: OUTPUT = 2; OUTPUT = 7; OUTPUT = 2; SLEEP;})
+[Primo]({Kernel: READ INPUT dato; IF OUTPUT(Clock) == 7 : OUTPUT = 40; SLEEP;})
+[Secondo]({Kernel: READ INPUT dato; IF OUTPUT(Clock) == 2 : OUTPUT = 42; SLEEP;})
+[Sequenza](1..n) = (Primo),(Secondo)
+= [Clock],[Sequenza]
+[Secondo] = [Printer]
+```
+
+Nell'[esempio di ascolto](native/examples/ascolto.cell) Primo scarta il primo 2 e consuma il 7. Secondo parte con il 40 ricevuto dall'ordinatore e trova il secondo 2 nella FIFO di ascolto. Printer riceve 42. Se quel secondo 2 manca, il Kernel resta in attesa sulla stessa istruzione, senza rileggere il suo INPUT.
+
+- La Machine accoda una copia di ogni emissione, comprese le ripetizioni. Il legame di ascolto lascia disponibili le consegne ordinarie. La lettura locale di `OUTPUT` conserva il significato di ultimo valore inviato.
+- I posti della stessa sequenza condividono la FIFO per quella sorgente. [Due trame indipendenti](native/examples/ascolto-parallelo.cell) hanno FIFO separate e possono reagire entrambe allo stesso evento.
+- `OUTPUT(Audio)` osserva la voce standard. Una cellula clonata in `[Audio2]` ha una propria uscita. I valori che produce non rientrano nella FIFO di ascolto di Audio.
+- In un collegamento diretto `[R] = [C]`, dove R è una trama lineare e C una cellula, ogni posto di R può inviare la sua uscita a C. L'emissione raggiunge la FIFO di C subito. L'ordinatore stabilisce la continuazione. Un `DELAY` successivo all'emissione trattiene il passaggio al posto seguente.
+- La posizione appartiene alla trama. Nell'[esempio con posizioni ripetute](native/examples/posizioni.cell), `[R](1..n)=(A),(A),(B)` usa due volte la stessa cellula A. Con `[R] = [C] = .`, dopo B la sequenza torna al primo posto di R. La cellula ordinaria C riceve 1, 1, 2 a ogni giro. La stampa serve solo a osservare il risultato.
+
+La [prova di Brilla](docs/device-0.4.md#verificare-brilla) esegue entrambe le trame con lo stesso sorgente su C e Node.js. L'ascolto nominativo descritto qui è locale alla Machine.
+
+### Device in Cell e driver locali
+
+L’area `Device:` dichiara il collegamento provvisorio con un’interfaccia fornita dalla Machine. Sta sullo stesso livello del Kernel. I file in [devices](devices/) definiscono le cellule base. Le operazioni di lettura, propagazione e sospensione sono espresse nel loro Kernel. Una nuova interfaccia può essere associata a un driver C tramite il nome dichiarato. Il nome della cellula resta libero.
+
+Con `= [Prima],[Seconda]` la Machine inizializza entrambe le trame. I device di ingresso aspettano un evento reale. La forma `READ INPUT registro` preleva dal connettore che ha dati da consegnare. Se più FIFO sono pronte, il profilo C sceglie la prima nell’ordine dei connettori. In una normale espressione `INPUT` mantiene il significato di `INPUT[1]`.
+
+Nelle cellule di uscita l’istruzione autonoma `INPUT;` consegna al driver il valore estratto dalla FIFO. Le cellule di ingresso emettono attraverso `OUTPUT = INPUT;`. Per Audio la primitiva `SOUND INPUT = OUTPUT;` consegna lo stimolo al driver e lo ripubblica. La [guida ai device](docs/device-0.4.md) descrive l’interfaccia C, i limiti dei driver da terminale ed esempi eseguibili nei due motori.
 
 ```text
-[Video]( {Device: VIDEO;} )
+[Video]( {Device: VIDEO;}{Kernel: INPUT; SLEEP;} )
 [Audio]( {Device: AUDIO;}{Kernel: SOUND INPUT = OUTPUT; SLEEP;} )
-[Printer]( {Device: PRINTER;} )
-[KEYBOARD]( {Device: KEYBOARD;} )
-[Mouse]( {Device: MOUSE;} )
+[Printer]( {Device: PRINTER;}{Kernel: INPUT; SLEEP;} )
+[KEYBOARD]( {Device: KEYBOARD;}{Kernel: OUTPUT = INPUT; SLEEP;} )
+[Mouse]( {Device: MOUSE;}{Kernel: OUTPUT = INPUT; SLEEP;} )
+[Natural]( {Device: NATURAL;}{Kernel: OUTPUT = INPUT; SLEEP;} )
 [La]( {Kernel: READ INPUT nota; OUTPUT = 440; DELAY 450; SLEEP;} )
 [Pausa]( {Kernel: READ INPUT nota; OUTPUT = OFF; DELAY 450; SLEEP;} )
 [MELODIA](1..n) = [La][Pausa] =

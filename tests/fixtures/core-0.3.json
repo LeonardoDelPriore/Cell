@@ -1,4 +1,6 @@
 {
+  "hello-cell": ["Hello"],
+  "somma": ["10","22"],
   "trasferisci-fifo": ["10","20","30"],
   "direttive-not": ["17","42"],
   "ciclo-vuoto": ["1","2","3"],
@@ -11,6 +13,7 @@
   "codice": ["42"],
   "canali": ["30","20","2","1"],
   "ingresso-tipizzato": ["42","1"],
+  "stringhe-stream": ["STREAM","Pippo","5","P","i","CHAR","3","4","2","0","Pilpo"],
   "sospensione": ["10"],
   "cicli": ["1","2","3","4"],
   "criogenesi": ["1","42"],

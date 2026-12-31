@@ -1,0 +1,5 @@
+[S]({Kernel: OUTPUT = 10; OUTPUT = 20; SLEEP;})
+[S] =>+() =>+[] [T]
+[T] []=> [Canale]
+[Canale]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Canale] =>+[] [Destinazione]

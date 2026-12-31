@@ -1,0 +1,24 @@
+' Prima il gruppo, poi il punteggio. Le righe 2 e 3 sono alla pari.
+[Classifica]({Kernel:
+  DREAM[Tabella][1][gruppo] = 2;
+  DREAM[Tabella][1][punti] = 75;
+  DREAM[Tabella][2][gruppo] = 1;
+  DREAM[Tabella][2][punti] = 90;
+  DREAM[Tabella][3][gruppo] = 1;
+  DREAM[Tabella][3][punti] = 90;
+  DREAM[Tabella][4][gruppo] = 1;
+  DREAM[Tabella][4][punti] = 80;
+  DREAM[Tabella][5][gruppo] = 2;
+  DREAM[Tabella][5][punti] = 40;
+  FOR DREAM[Tabella] FILTER (FOR VALUE[punti] >= 60) ORDER (FOR VALUE[gruppo] ASC, FOR VALUE[punti] DESC);
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  FOR NEXT;
+  OUTPUT = FOR KEY;
+  SLEEP;
+})
+= [Classifica]
+[Classifica] = [Printer]

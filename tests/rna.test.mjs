@@ -1,3 +1,4 @@
+import {executableCode,codeValue} from "../src/cellc/cell1.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,7 +47,7 @@ test("RNA accettato da un Kernel sostituisce il codice senza clonare lo stato", 
   assert.equal(machine.read(cell,"STATE(KERNEL[2])"),STATES.SLEEP);
   assert.equal(machine.read(cell,"PREVIOUS STATE(KERNEL[2])"),STATES.RUNNING);
   assert.equal(machine.read(cell,"NEXT STATE(KERNEL[2])"),STATES.RUNNING);
-  assert.deepEqual(machine.read(cell,"RNA(KERNEL[2])"),{type:"RNA",code:"OUTPUT = 42; SLEEP;"});
+  assert.deepEqual(machine.read(cell,"RNA(KERNEL[2])"),{type:"RNA",code:codeValue({type:"cell-code",code:"OUTPUT = 42; SLEEP;"})});
 });
 
 test("dati rifiutati dal ricevente non modificano il codice", async t => {
@@ -95,7 +96,7 @@ test("il Kernel sospeso lascia propagare lo stimolo di un altro Kernel", async t
 
 test("l'RNA generato dal mittente include solo codice e tipo", async t => {
   const {outputs} = await run(t,"{Kernel: OUTPUT = RNA(KERNEL[2]); SLEEP;}{Kernel: OUTPUT = NULL; SLEEP;}");
-  assert.deepEqual(outputs.filter(x=>x !== null),[{type:"RNA",code:"OUTPUT = NULL; SLEEP;"}]);
+  assert.deepEqual(outputs.filter(x=>x !== null),[{type:"RNA",code:codeValue({type:"cell-code",code:"OUTPUT = NULL; SLEEP;"})}]);
   assert.ok(outputs.includes(null));
 });
 
@@ -123,12 +124,13 @@ test("il codice passa tra cellule, resta nel Dream e crea chiavi distinte", asyn
   await deliver(b,"B",first);
   assert.equal(b.kernels.length,2);
   assert.deepEqual(machine.read(b,"OUTPUT"),machine.read(b,"BYTE(1)"));
-  assert.deepEqual(machine.read(b,"KERNEL[BYTE(1)]"),first);
+  assert.deepEqual(executableCode(machine.read(b,"KERNEL[BYTE(1)]")),first);
   assert.equal(machine.read(b,"STATE(KERNEL[BYTE(1)])"),STATES.SLEEP);
   assert.equal(machine.read(b,"KERNEL[2]"),null);
   assert.deepEqual(machine.read(b,"SIGNAL"),first);
   assert.deepEqual(machine.read(b,"DREAM[0]"),first);
-  assert.equal(code.code,"OUTPUT = KERNEL[1];");
+  assert.equal(code.domain,6);
+  assert.equal(executableCode(code).code,"OUTPUT = KERNEL[1];");
 });
 
 test("il bridge consegna codice Cell e la replica crea un Kernel a chiave sparsa", async t => {

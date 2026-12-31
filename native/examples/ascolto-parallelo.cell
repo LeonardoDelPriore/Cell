@@ -1,0 +1,8 @@
+[Pulse]({Kernel: OUTPUT = 3; OUTPUT = 7; SLEEP;})
+[A]({Kernel: READ INPUT start; IF OUTPUT(Pulse) == 7 : OUTPUT = 11; SLEEP;})
+[B]({Kernel: READ INPUT start; ? OUTPUT(Pulse) == 7 : OUTPUT = 12; SLEEP;})
+[Left](1..n)=(A)
+[Right](1..n)=(B)
+= [Pulse],[Left],[Right]
+[A] = [Printer]
+[B] = [Video]

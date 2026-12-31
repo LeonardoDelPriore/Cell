@@ -1,0 +1,6 @@
+[Origine]({Kernel:
+  NOT APOPTOSIS;
+  IF NEXT STATE == APOPTOSIS : OUTPUT[2] = INPUT;
+  APOPTOSIS;
+  SLEEP;
+})

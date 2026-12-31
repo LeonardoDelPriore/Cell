@@ -1,0 +1,42 @@
+' La conversione legge la FIFO una volta. Domini e anomalie attraversano la rete.
+[Invia]({Kernel:
+  DIV DREAM[1], 12, 0;
+  OUTPUT = DREAM[1];
+  SLEEP;
+})
+[Riceve]({Kernel:
+  DREAM[1] = INT8(INPUT);
+  IF DOMAIN(DREAM[1]) == INT8 : OUTPUT = 1;
+  OUTPUT = ANOMALY(DREAM[1])[1][left];
+  DREAM[BYTE(1)] = 9;
+  DREAM[UINT8(1)] = 10;
+  OUTPUT = DREAM[BYTE(1)];
+  OUTPUT = DREAM[UINT8(1)];
+  ADD DREAM[2], BYTE(255), INT8(1);
+  IF DOMAIN(DREAM[2]) == NULL : OUTPUT = DREAM[2];
+  DIV DREAM[3], COMPLEX(1,2), COMPLEX(3,4);
+  OUTPUT = DREAM[3];
+  ABS DREAM[4], COMPLEX(1,1);
+  OUTPUT = DREAM[4];
+  ADD DREAM[5], 1e-3, 0.002;
+  OUTPUT = DREAM[5];
+  OUTPUT = ANOMALY(DREAM[1])[1][code];
+  OUTPUT = ANOMALY(DREAM[1])[1][operation];
+  ADD DREAM[7], DREAM[1], DREAM[1];
+  IF ANOMALY(DREAM[7])[2] == NULL : OUTPUT = 1;
+  ABS DREAM[8], COMPLEX(RATIONAL(3,7),RATIONAL(4,7));
+  OUTPUT = DREAM[8];
+  ADD DREAM[9], CHAR('A'), 2;
+  OUTPUT = DREAM[9];
+  ADD DREAM[10], INT64(9223372036854775807), 1;
+  OUTPUT = DREAM[10];
+  ADD DREAM[11], BIT(1), 1;
+  OUTPUT = DREAM[11];
+  DIV DREAM[12], DECIMAL(1), 3;
+  OUTPUT = DREAM[12];
+  OUTPUT = ANOMALY(DREAM[12])[1][code];
+  OUTPUT = ANOMALY(DREAM[12])[1][operation];
+  SLEEP;
+})
+[Prova](1..n) = (Invia),(Riceve)
+= [Prova] = [VIDEO-TEXT]

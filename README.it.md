@@ -2,6 +2,15 @@
 
 # Cell · Cellular Evolutionary Language
 
+## Quale versione scegliere
+
+| Versione | Per chi | Come iniziare |
+| --- | --- | --- |
+| [0.3.0 · pubblicata](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) | Studio, debug, device interattivi ed esempi in Node.js | [Scarica i sorgenti](https://github.com/LeonardoDelPriore/Cell/archive/refs/tags/v0.3.0.zip) ed esegui `node scripts/start.mjs` |
+| 0.4.0-dev · sviluppo locale | Compilatore C17 e Machine nativa da terminale, con un sottoinsieme del linguaggio | [Compila dai sorgenti locali](native/README.md) · [Formato CELL/1](docs/genome-0.4.md) |
+
+La prima distribuzione pubblica della 0.4 è prevista per la beta. La linea Node.js resta il riferimento per i test di compatibilità. Le modifiche locali al compilatore Node non alterano il tag 0.3.0.
+
 **0.3.0** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
 
 [English](README.md) · **Italiano** · [Sintassi](docs!syntax.md) · [Esempi](examples/) · [Contribuire](CONTRIBUTING.md)

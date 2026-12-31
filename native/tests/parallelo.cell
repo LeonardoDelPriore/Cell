@@ -1,0 +1,6 @@
+A = ({Kernel: SLEEP;})
+B = ({Kernel: SLEEP;})
+C = ({Kernel: SLEEP;})
+D = ({Kernel: SLEEP;})
+[P](n) = (B),(C)
+[T](1..n) = (A),[P],(D)

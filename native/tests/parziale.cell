@@ -1,0 +1,8 @@
+A = ({Kernel: SLEEP;})
+B = ({Kernel: SLEEP;})
+C = ({Kernel: SLEEP;})
+D = ({Kernel: SLEEP;})
+E = ({Kernel: SLEEP;})
+G = ({Kernel: SLEEP;})
+[T](1..(2,3,4)..n) = (A),(B),(C),(D),(E)
+[T](1..(2..+,3,4..+)..n) =+> (G)

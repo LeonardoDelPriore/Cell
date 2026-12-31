@@ -1,0 +1,9 @@
+' Conserva le cellule e i loro Dream in una rete di tre livelli.
+[Base]({Dream: 0 = 40;}{Kernel: INPUT; OUTPUT = DREAM[0]; SLEEP;})
+[Incremento]({Kernel: DREAM[0] = INPUT; ADD DREAM[0], 2; OUTPUT = DREAM[0]; SLEEP;})
+[Modulo](1..n) = (Base),(Incremento)
+[Sezione](1..n) = [Modulo]
+[Sistema](1..n) = [Sezione]
+[Canale]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Sistema] ()=> [Canale]
+[Canale] =>+[] [Ricezione] = [VIDEO-TEXT]

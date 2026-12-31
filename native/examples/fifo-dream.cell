@@ -1,0 +1,20 @@
+' Un ramo piatto usa il canale 1. La copia torna modificabile.
+[Prova]({Kernel:
+  DREAM[Coda][1] = 10;
+  DREAM[Coda][2] = 20;
+  DREAM[Coda] = FIFO(DREAM[Coda]);
+  IF DOMAIN(DREAM[Coda]) == FIFO : OUTPUT = 1;
+  FOR INPUT Coda[1] FILTER KEY;
+  OUTPUT = FOR COUNT;
+  FOR DREAM[Coda];
+  IF DOMAIN(FOR) == DREAM : OUTPUT = 2;
+  FOR DOWN;
+  DREAM[Copia] = FOR;
+  DREAM[Copia][1] = 99;
+  OUTPUT = INPUT Coda[1];
+  OUTPUT = DREAM[Copia][1];
+  OUTPUT = AVAILABLE(INPUT Coda[1]);
+  SLEEP;
+})
+= [Prova]
+[Prova] = [Printer]
