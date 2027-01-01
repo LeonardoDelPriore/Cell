@@ -4,6 +4,10 @@ This file is the dated record of what the official line can do. The language mod
 
 Project page: [umainnovation.com/cell](https://www.umainnovation.com/cell.html).
 
+## Cell 0.4.0-beta.2 · Fitness
+
+Both Machines confirm high CPU samples with isolated replays. The [release notes](docs/release-0.4.md) describe the effect on factorial optimization and M2 coordination.
+
 ## Cell 0.4.0-beta.1 · candidate freeze
 
 The [native CLI](native/README.md) and Node.js Machine use the same release version. See the [package guide](docs/release-0.4.md) for supported targets, CEL/3 recovery and migration.

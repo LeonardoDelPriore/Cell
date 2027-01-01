@@ -1,8 +1,16 @@
 # Cell release notes
 
+## 0.4.0-beta.2 · Prerelease
+
+[Downloads and upgrade notes](docs/release-0.4.md)
+
+The C and Node.js Machines now confirm CPU measurements above 32 ms with two isolated replays and use the median of the three samples. A single spike could previously reject a valid factorial optimization or prevent two consecutive network plans from agreeing during M2 replay. Sustained CPU regressions still block a variant. Replays use recorded Bridge responses and never repeat live deliveries.
+
+Regression tests cover isolated spikes, persistent slowdowns and M2 replay on Windows with Node.js 22. The CELL/1 format is unchanged. Review exact VERSION checks when upgrading from beta.1.
+
 ## 0.4.0-beta.1 · Prerelease
 
-[Downloads, first run and migration](docs/release-0.4.md) · [Native profile](native/README.md) · [Language reference](docs!syntax.md)
+[Beta.1 release](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.4.0-beta.1) · [Native profile](native/README.md) · [Language reference](docs!syntax.md)
 
 The C and Node.js Machines share the same VERSION. Recompile development Genomes and review comparisons against 0.3.0. The stable 0.3.0 tag remains available.
 

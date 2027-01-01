@@ -1,4 +1,4 @@
-# Cell 0.4.0-beta.1 · Manuale delle primitive del Kernel
+# Cell 0.4.0-beta.2 · Manuale delle primitive del Kernel
 
 [Guida pratica](guida.md) · [Sintassi ufficiale](../docs!syntax.md) · [Esempi](../examples/) · [English overview](../README.md)
 
@@ -145,7 +145,7 @@ La conversione civile è nella libreria [CIVIL.cell](../library/CIVIL.cell). Ved
 | `ADDRESS(OUTPUT[2]) = DREAM[1];` | Collega l'uscita all'indirizzo disponibile. |
 | `ADDRESS(OUTPUT[2]) = NULL;` | Scollega il canale. Le FIFO dei connettori conservati restano disponibili al riaggancio. |
 | `KERNELID`, `CELLID`, `PARENTID` | Chiave del Kernel, identità relativa della cellula e identità della cellula di origine attraverso le generazioni. |
-| `MACHINE`, `VERSION` | Ambiente corrente e versione. La Machine di riferimento restituisce `'0.4.0-beta.1'`. |
+| `MACHINE`, `VERSION` | Ambiente corrente e versione. La Machine di riferimento restituisce `'0.4.0-beta.2'`. |
 
 Il trasferimento con sostituzione dei connettori esterni è un caso distinto. Prima di ritirare quei connettori conserva nel Dream ciò che servirà alla ripresa. Vedi [recupero](recovery.md).
 

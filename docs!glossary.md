@@ -1,6 +1,6 @@
 # CELL Glossary
 
-Historical context. For Cell 0.4.0-beta.1 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
+Historical context. For Cell 0.4.0-beta.2 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
 
 This glossary records historical terminology and design discussions. For current terms and behavior, see the [runtime guide](docs/runtime.md) and [language reference](docs!syntax.md).
 

@@ -1,6 +1,6 @@
 # CELL Roadmap
 
-## Cell 0.4.0-beta.1
+## Cell 0.4.0-beta.2
 
 The [C17 profile](native/README.md) implements the first [CELL/1 interchange format](docs/genome-0.4.md), a source compiler and a cooperative interpreter. Compare emitted frames against the existing fixtures before moving more features. The [beta](docs/release-0.4.md) supports CEL/3 replicas, opt-in live Fitness and recovery during coordinated commits. Remaining work includes broader native language coverage, direct hardware support, native services and CPU specialization.
 

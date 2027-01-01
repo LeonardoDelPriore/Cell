@@ -1,6 +1,6 @@
 # Bridge CEL/3 tra Cell Machine C e Node.js
 
-[Cell 0.4.0-beta.1](release-0.4.md) · [Sintassi](../docs!syntax.md)
+[Cell 0.4.0-beta.2](release-0.4.md) · [Sintassi](../docs!syntax.md)
 
 Il Bridge collega una FIFO di uscita a un programma già caricato. Il ricevente conserva il proprio Dream fra le richieste. Ogni richiesta può produrre zero, uno o più stimoli di risposta. Il Kernel legge `INPUT` e scrive `OUTPUT` come in locale. Indirizzi, porte e ritrasmissioni sono responsabilità della Machine.
 

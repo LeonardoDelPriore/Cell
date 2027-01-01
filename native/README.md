@@ -1,4 +1,4 @@
-# Cell 0.4.0-beta.1 · Profilo nativo C17
+# Cell 0.4.0-beta.2 · Profilo nativo C17
 
 [Specifica del Genome binario](../docs/genome-0.4.md) · [Sintassi](../docs!syntax.md) · [Esempio completo](examples/condivisa.cell)
 

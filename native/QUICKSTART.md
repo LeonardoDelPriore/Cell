@@ -1,4 +1,4 @@
-# Cell 0.4.0-beta.1 · Native CLI
+# Cell 0.4.0-beta.2 · Native CLI
 
 [Cell on GitHub](https://github.com/LeonardoDelPriore/Cell) · [CELL 1.0](LICENSE)
 
@@ -14,7 +14,7 @@ Per riprendere un commit interrotto, prima dell'avvio assegnare al worker una di
 
 ## Compatibility / Compatibilità
 
-Check that `./cell04 --version` reports `0.4.0-beta.1`. Recompile development Genomes from their .cell sources. Keep your previous snapshots and test migration on copies.
+Check that `./cell04 --version` reports `0.4.0-beta.2`. Recompile development Genomes from their .cell sources. Keep your previous snapshots and test migration on copies.
 
 Verifica la versione con `./cell04 --version`. Ricompila i Genome di sviluppo dai sorgenti .cell. Conserva gli snapshot precedenti e prova la migrazione su copie.
 

@@ -6,12 +6,12 @@
 
 | Version | Use it for | Get started |
 | --- | --- | --- |
-| 0.4.0-beta.1 · beta | Native CLI for Windows x64, Linux x64 and Linux ARM64. Source includes Studio and the reference Machine | [Packages and migration](docs/release-0.4.md) · [C17 guide (IT)](native/README.md) |
+| 0.4.0-beta.2 · beta | Native CLI for Windows x64, Linux x64 and Linux ARM64. Source includes Studio and the reference Machine | [Packages and migration](docs/release-0.4.md) · [C17 guide (IT)](native/README.md) |
 | [0.3.0 · published](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) | Studio, debugging, interactive devices and the Node.js examples | [Download source](https://github.com/LeonardoDelPriore/Cell/archive/refs/tags/v0.3.0.zip) and run `node scripts/start.mjs` |
 
 Choose an archive from [GitHub Releases](https://github.com/LeonardoDelPriore/Cell/releases) and verify its digest against `SHA256SUMS`. The native CLI runs without Node.js. For Studio and the mTLS gateway use the beta sources with Node.js 22 or 24.
 
-**0.4.0-beta.1** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
+**0.4.0-beta.2** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
 
 **English** · [Italiano](README.it.md) · [Language reference](docs!syntax.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 

@@ -1,6 +1,6 @@
 # Directory pubblica di Cell Monitor
 
-[Cell 0.4.0-beta.1](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
+[Cell 0.4.0-beta.2](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
 
 ```sh
 node public-monitor/relay.mjs 5399
