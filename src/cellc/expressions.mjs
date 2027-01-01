@@ -28,7 +28,6 @@ const cast = "(?:(?:" + domains.filter(name => !["RATIONAL","COMPLEX","IMAGINARY
   ")\\(" + atom + "\\)|" + rational + "|IMAGINARY\\(" + part + "\\)|COMPLEX\\(" + part + "\\s*,\\s*" + part + "\\))";
 const domain = "(?:DOMAIN\\((?:FOR|" + atom + "|" + cast + "|" + kernel + ")\\)|ANOMALY\\((?:" + atom + "|" + kernel + ")\\)(?:\\[\\w+\\])*)";
 const inspection = "(?:EXISTS\\(" + location + "\\)|SIZE\\((?:" + atom + "|" + cast + "|NULL|FOR)\\))";
-const domainName = "(?:" + domains.join("|") + ")";
 const values = ["(?:FIFO|DREAM)\\((?:"+dream+"|FOR|FOR VALUE|INPUT|SIGNAL)\\)","STREAM","FIFO","DREAM","FOR",literal,field,address,state,kernel, "RNA\\(" + kernel + "\\)", "JSON@[A-Za-z0-9_-]+", "CELL_CODE", "CELLCODE", "RNA", "ADDRESS", "MACHINE", "VERSION", "OFF", "NULL",
   "BACKSPACE", "'[^']*'", "-?\\d+(?:\\.\\d+)?",inspection,domain,cast];
 const value = "(?:" + values.join("|") + ")";
@@ -80,14 +79,38 @@ function parseWait(text, depth=0) {
 }
 const assignment = new RegExp("^(" + address + "|OUTPUT" + local + "?" + channel + "|" + bookValue + "|" + dream + ")\\s*=\\s*(.+)$");
 const addition = new RegExp("^(" + dream + ")\\s*=\\s*(" + dream + ")\\s*\\+\\s*(" + value + ")$");
-const numeric = "(?:" + inspection + "|" + field + "|@" + NAME + "|" + literal + "|" + cast + ")";
 const destination = "(" + bookValue + "|" + dream + "|@" + NAME + ")";
 const concat = new RegExp("^(CONCAT)\\s+" + destination + "\\s*,\\s*(" + atom + ")\\s*,\\s*(" + atom + ")$");
 const lookup = new RegExp("^LOOKUP\\s+(" + location + ")\\s+(" + NAME + ")\\s+(" + atom + ")$");
-const binary = new RegExp("^(ADD|SUB|MUL|DIV|MOD|AND|OR|XOR|SHL|SHR|ROL|ROR)\\s+" + destination + "\\s*,\\s*(" + numeric + ")(?:\\s*,\\s*(" + numeric + "))?$");
-const comparable = "(?:" + value + "|@" + NAME + "|" + domainName + ")";
-const comparison = new RegExp("^(" + Object.keys(comparisons).join("|") + ")\\s+" + destination + "\\s*,\\s*(" + comparable + ")(?:\\s*,\\s*(" + comparable + "))?$");
-const unary = new RegExp("^(NEG|NOT|ABS|REAL|IMAG|CONJ)\\s+" + destination + "(?:\\s*,\\s*(" + numeric + "))?$");
+// Compile each operand class once, lazily. Repeating the entire numeric
+// grammar in a two-operand RegExp can stall V8 on the first instruction.
+const numericTokens = [literal, field, "@" + NAME, inspection, cast].map(part => new RegExp("^(?:" + part + ")$"));
+const isNumeric = text => numericTokens.some(token => token.test(text));
+const isComparable = text => isValue(text) || domains.includes(text);
+const operationHead = new RegExp("^\\S+\\s+" + destination + "(?:\\s*,\\s*(.+))?$");
+
+function operands(statement,verb,unary,valid) {
+  const match=operationHead.exec(statement);
+  if (!match) return null;
+  const [,target,rest]=match;
+  if (rest===undefined) return unary ? [statement,verb,target] : null;
+  // Only a top-level comma separates operands. Casts, keys and quoted
+  // streams can themselves contain commas.
+  let depth=0, quoted=false;
+  for (let i=0;i<rest.length;i++) {
+    const ch=rest[i];
+    if (ch==="'") quoted=!quoted;
+    if (quoted) continue;
+    if (ch==="(") depth++;
+    if (ch===")") depth--;
+    if (ch==="," && depth===0) {
+      if (unary) return null;
+      const left=rest.slice(0,i).trimEnd(), right=rest.slice(i+1).trimStart();
+      return valid(left) && valid(right) ? [statement,verb,target,left,right] : null;
+    }
+  }
+  return valid(rest) ? [statement,verb,target,rest] : null;
+}
 const commands = /^(NOT )?(CLONE|APOPTOSIS|FITNESS|SLEEP|MIGRATION|CLONING|RUNNING|WAITING|BIRTH)(?:\s+(.+))?$/;
 const control = new RegExp("^(SLEEP|WAKE)(?:\\s+(" + kernel + "))?$");
 const clear = new RegExp("^CLEAR\\s+ANOMALY\\((" + destination + ")\\)$");
@@ -153,9 +176,9 @@ export function parseAction(line) {
   if (change) return {op:"kernel-step", function:"ACTION", text:line, guard, install:true,
     target:change[1], operand:change[2]};
   const verb = statement.split(/\s+/,1)[0];
-  const single = /^(NEG|NOT|ABS|REAL|IMAG|CONJ)$/.test(verb) ? unary.exec(statement) : null;
-  const operation = single ?? (Object.hasOwn(comparisons,verb) ? comparison.exec(statement) :
-    /^(ADD|SUB|MUL|DIV|MOD|AND|OR|XOR|SHL|SHR|ROL|ROR)$/.test(verb) ? binary.exec(statement) : null);
+  const single = /^(NEG|NOT|ABS|REAL|IMAG|CONJ)$/.test(verb) ? operands(statement,verb,true,isNumeric) : null;
+  const operation = single ?? (Object.hasOwn(comparisons,verb) ? operands(statement,verb,false,isComparable) :
+    /^(ADD|SUB|MUL|DIV|MOD|AND|OR|XOR|SHL|SHR|ROL|ROR)$/.test(verb) ? operands(statement,verb,false,isNumeric) : null);
   const sum = operation ?? (verb === "CONCAT" ? concat.exec(statement) : null) ?? (statement.startsWith("DREAM[") && statement.includes("+") ? addition.exec(statement) : null);
   if (sum) {
     const [fn,target,source,last] = operation || verb === "CONCAT" ? sum.slice(1) : ["ADD",...sum.slice(1)];

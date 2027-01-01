@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {runProgram} from "../src/cellc/run.mjs";
@@ -77,6 +77,19 @@ try {
     assert.deepEqual(starts,[1,9,13,17,21,23,24,32,36,40,44,46]);
     assert.deepEqual(events.slice(0,29).map(e=>e.slice(0,2)),events.slice(29).map(e=>e.slice(0,2)));
   }
+  // The finite form must drain both voices and stop at exactly one cycle.
+  // Compile separately so host compilation time never enters the trace.
+  const finite=join(temp,"finite.cell");
+  writeFileSync(finite,source(file).replace(/ = \.(?=\r?$)/gm,""));
+  run("compile",finite,binary,".");
+  const once=run("trace",binary,"400").trim().split(/\r?\n/).map(row=>{
+    const [,device,id,value]=row.split("\t");
+    assert.equal(device,"AUDIO");
+    return [id,value];
+  });
+  const voices=[...new Set(once.map(([id])=>id))];
+  assert.equal(voices.length,2);
+  assert.deepEqual(once.map(([id,value])=>[voices.indexOf(id),value]),js.slice(0,29));
   const times=c.filter(([voice])=>!voice).map(e=>e[2]);
   assert(times[1]-times[0]>=450);
   console.log("OK Brilla: two cycles, 46 melody and 12 accompaniment events");

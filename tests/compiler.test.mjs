@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { parseAction } from "../src/cellc/expressions.mjs";
 import { CellError, compileSource, dreamFromBackup, filesFor } from "../src/cellc/compile.mjs";
 import { begin, createCell, connect, openThreads, performanceMs, propagate } from "../src/cellc/cell.mjs";
 import { activateProgram, formatLiving, runCell, runPhase, runProgram, runSession } from "../src/cellc/run.mjs";
@@ -540,16 +541,34 @@ test("gli eventi dei dispositivi attraversano cellule e tessuti di uscita", asyn
   assert.throws(() => compileSource("(Mouse)\n" + source.replace("[MostraTesto] = [Printer]", "[MostraTesto] = [Mouse]")), /destinazione del collegamento non valida/);
 });
 
-test("Audio riceve frequenza e chiusura nell'ordine del kernel", async () => {
+// The watchdog measures execution only. Compilation and loading are synchronous
+// and may already exhaust a timer created before runProgram on a cold host.
+async function runAudio(source,dir,options) {
+  const stop=new AbortController();
+  const signal=options.signal ? AbortSignal.any([options.signal,stop.signal]) : stop.signal;
+  let timer;
+  try {
+    return await runProgram(source,dir,undefined,{
+      ...options,signal,
+      onExecution() {
+        timer=setTimeout(()=>stop.abort(new DOMException("Audio execution timed out","TimeoutError")),2000);
+      }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("Audio riceve frequenza e chiusura nell'ordine del kernel", async t => {
   const source = fs.readFileSync(path.join(root, "examples", "brilla.cell"), "utf8").replace(/ = \.(?=\r?$)/gm, "");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audio-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const events = [];
   const played = [], arrivals = [];
-  const result = await runProgram(source, dir, undefined, {
+  const result = await runAudio(source, dir, {
     trace(e) {
       if (e.kind === "cell" && e.cell.name === "Do") arrivals.push(e.cell.runtime.input.flatMap(port => port.fifo));
     },
-    signal: AbortSignal.timeout(2000),
     output(cell, channel, value) {
       played.push([cell.name, value]);
       events.push([cell.device, channel, value]);
@@ -582,8 +601,8 @@ test("il punto riporta ognuno dei due tessuti audio al proprio primo posto", asy
   const returns = new Set();
   const outputs = new Map();
   try {
-    await assert.rejects(runProgram(source, dir, undefined, {
-      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(2000)]),
+    await assert.rejects(runAudio(source, dir, {
+      signal: stop.signal,
       instruction() {}, // orologio virtuale per verificare due giri senza attese reali
       trace(event) {
         if (event.kind === "bond" && event.bond.feedback) returns.add(event.bond.tissue);
@@ -859,4 +878,20 @@ test("custom Device forwards only the output of its Cell Kernel",async t=>{
     output:(cell,line,value)=>values.push([cell.device,value])
   });
   assert.deepEqual(values,[["PRINTER","42"]]);
+});
+
+test("gli operandi separano solo le virgole esterne a conversioni e simboli", () => {
+  for (const [line,left,right] of [
+    ["ADD DREAM[1], COMPLEX(1, RATIONAL(2, 3)), @x","COMPLEX(1, RATIONAL(2, 3))","@x"],
+    ["SUB @x, RATIONAL(3, 5)","@x","RATIONAL(3, 5)"],
+    ["EQ @x, 'a,b', 'c,d'","'a,b'","'c,d'"],
+    ["NE @x, DOMAIN(INPUT), BYTE","DOMAIN(INPUT)","BYTE"],
+    ["ABS @x","@x",undefined],
+    ["NEG @x, COMPLEX(1,2)","COMPLEX(1,2)",undefined],
+  ]) {
+    const step=parseAction(line);
+    assert.deepEqual([step?.operand,step?.addend],[left,right],line);
+  }
+  for (const line of ["ADD @x", "SUB @x, 1, 2, 3", "EQ @x, 'a,b',", "NEG @x, 1, 2", "ADD @x, '1'", "ADD @x, COMPLEX(1,2"])
+    assert.equal(parseAction(line),null,line);
 });
