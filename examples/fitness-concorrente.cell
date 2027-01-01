@@ -1,0 +1,32 @@
+' La sorgente conserva 42 sulla seconda uscita finché il ricevitore si collega.
+[Sorgente]({Kernel:
+  INPUT;
+  OUTPUT[2] = 42;
+  OUTPUT = ADDRESS;
+  SLEEP;
+})
+[Ricevitore](
+  {Fitness: Mutation;}
+  {Kernel:
+    IF AVAILABLE(INPUT) == 0 : SLEEP;
+    ADDRESS(INPUT[BYTE(1)]) = INPUT;
+    ADD STREAM x;
+    = x, (7);
+    MUL @x, 6;
+    DREAM[1] = @x;
+    FITNESS;
+    SLEEP;
+  }
+  {Kernel:
+    IF AVAILABLE(INPUT[BYTE(1)]) == 0 : SLEEP;
+    INPUT[BYTE(1)];
+    ADD STREAM x;
+    = x, (40);
+    ADD @x, 3;
+    DREAM[2] = @x;
+    OUTPUT = SIGNAL[BYTE(1)];
+    SLEEP;
+  }
+)
+[Rete](1..n) = (Sorgente),(Ricevitore)
+= [Rete] = [VIDEO-TEXT]

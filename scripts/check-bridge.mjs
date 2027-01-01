@@ -13,7 +13,7 @@ import {execFile} from "node:child_process";
 import assert from "node:assert/strict";
 import {compileSource} from "../src/cellc/compile.mjs";
 import {createCell,connect as linkCells,openThreads,runStimulatedCell} from "../src/cellc/cell.mjs";
-import {prepareExecution} from "../src/cellc/run.mjs";
+import {prepareExecution,runProgram} from "../src/cellc/run.mjs";
 import {genomeOf,materialize} from "../src/cellc/genome.mjs";
 import {pack,unpack} from "../src/cellc/packets.mjs";
 import {encodeValue,executableCode} from "../src/cellc/cell1.mjs";
@@ -200,6 +200,38 @@ try {
   const replica=await promisify(execFile)(cli,["distributed",program,"M1","M2",String(route.address().port)],options);
   assert.deepEqual(replica.stdout.trim().split(/\r?\n/),["10","1","2","3"]);
   console.log("CEL/3 replica over mTLS OK");
+
+  const live=join(temp,"fitness-live.cellg");
+  execFileSync(cli,["compile","examples/fitness-live.cell",live,"."],options);
+  const liveValues=Array.from({length:7},(_,i)=>i);
+  const active=await promisify(execFile)(cli,["distributed",live,"M1","M2",String(route.address().port),
+    ...liveValues.flatMap(n=>["--input",String(n)])],{...options,env:{...process.env,CELL_NETWORK_FITNESS:"1"}});
+  assert.deepEqual(active.stdout.trim().split(/\r?\n/),liveValues.map(n=>String(10+n)));
+  assert.match(active.stderr,/Live Fitness plan=3 windows=\d+ remote=[1-9]/);
+  console.log("CEL/3 live network Fitness over mTLS OK");
+  const mixed=new Bridge(), delivered=[], rendered=[];
+  try {
+    await mixed.connectNative("M2",{port:route.address().port});
+    const deliver=mixed.deliver.bind(mixed);
+    mixed.deliver=(cell,index,value,...rest)=>{
+      delivered.push(String(value));
+      return deliver(cell,index,value,...rest);
+    };
+    async function* streamInputs() {
+      for (const value of liveValues) {
+        yield {type:"NATURAL",value};
+        await new Promise(resolve=>setTimeout(resolve,80));
+      }
+    }
+    const result=await runProgram(readFileSync("examples/fitness-live.cell","utf8"),join(temp,"mixed"),undefined,{
+      machine:{id:"M1",bridge:mixed},networkFitness:true,events:streamInputs(),
+      output:(_,line,frame)=>rendered.push(frame.text)
+    });
+    assert.deepEqual(rendered,liveValues.map(n=>String(10+n)));
+    assert.equal(new Set(delivered).size,delivered.length);
+    assert.ok(result.liveFitness.remote>0 && result.liveFitness.plan===3,JSON.stringify(result.liveFitness));
+    console.log("Node -> C live network Fitness over mTLS OK");
+  } finally { await mixed.close(); }
 } finally {
   for (const server of servers) server.close();
   await bridge.close();

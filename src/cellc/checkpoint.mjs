@@ -85,7 +85,7 @@ export function reconnectGroup(machine,cells,addresses={}) {
   }
 }
 
-export function capture(machine,cells) {
+export function capture(machine,cells,idle=false) {
   const nodes = [], seen = new Map(), ids = new Map(cells.map((cell,i)=>[cell,i]));
   // Links share objects and can form cycles. Keep these references out of
   // user data: Dream and decoded FIFO entries remain ordinary dictionaries.
@@ -104,7 +104,7 @@ export function capture(machine,cells) {
   }
   const records = cells.map(cell=>{
     const r = cell.runtime;
-    if (!r.frozen || r.kernels.some(k=>k.cycle)) throw new CellError("Congelamento incompleto: "+cell.name);
+    if ((!r.frozen && (!idle || r.busy || r.settling || r.preparing)) || r.kernels.some(k=>k.cycle)) throw new CellError("Congelamento incompleto: "+cell.name);
     const ports = side=>r[side].map(p=>({key:p.key,last:p.last,fifo:machine.fifoData(p)}));
     return {
       ...pick(cell,"name buildName cellIndex tissueIndex parentId kernelKeys kernelImages originCell replicaOf device ordinatore places growth input output stream numericSequence exports transferInput dreamStats reconnect lastKey"),

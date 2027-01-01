@@ -25,7 +25,7 @@ enum Field {
     SCHEMA=40, FIXED, PERMUTATIONS, BRANCHES, SLOT, RELATIVE, FEEDBACK, ANCHOR,
     LIVE_TISSUES, ACTION, SELECTED, MATERIAL, GAPS, EXPORT_GRAPH, WRAP, ROOT_REF, FORMAT, IMPORTED,
     WATCHES=100, TRACKS, PASSAGES, TURN, EMITTED, LISTEN_SCOPE, TEMPLATE_ID, DIRECT, DESTINATIONS, KEY_BOOK, SYMBOL, OVERRIDES, REWIRED, PRIOR_STATUS, ARRIVALS, DISABLED, REQUESTS, PROPOSED, RETIRED, IDLE_SINCE, FITNESS_RUNS, STARTED, REPLICA_OF, REPLICAS, NEXT_REPLICA, HOST_NAME, HOST_VERSION, PEERS, CLONE_TO, REMOTE_TO, LOOPS, LEARNING, WEIGHTS,
-    DREAM_MODEL=140, DREAM_TOLERANCE, ASSESSMENT, LAST_LOAD, EVOLUTION, FLOW_IN, FLOW_OUT, TRANSIT
+    DREAM_MODEL=140, DREAM_TOLERANCE, ASSESSMENT, LAST_LOAD, EVOLUTION, FLOW_IN, FLOW_OUT, TRANSIT, LIVE_FITNESS, FITNESS_TX, FITNESS_PC
 };
 enum DreamField { DREAM_CHECKS=1, DREAM_CORRECT, DREAM_ANTICIPATED, DREAM_HITS,
                   DREAM_COMPUTED, DREAM_LAST };
@@ -94,6 +94,17 @@ bool change_members(V *s, const V *target, const V *ref, unsigned action);
 bool plan_order(V *t);
 bool edit_order(V *t, const V *ref, unsigned action);
 bool validate(const V *program);
+/* Fresh, owned replacement or NULL to retain image. report is an optional MAP. */
+V *network_variant(const V *image,uint64_t budget,V *report);
+bool network_enabled(void);
+/* Begin after device_push, log acknowledged exchanges, finish at idle.
+   Finish consumes the sample. Drop it instead if the transport fails. */
+V *network_begin(V *image);
+void network_receipt(V *sample,const V *cell,const V *port,const V *input,const V *answer);
+unsigned network_finish(V *image,V *sample);
+typedef int (*NetworkBallot)(V *image,V *candidate,void *context);
+int network_coordinate(V *image,V *sample,NetworkBallot ballot,void *context);
+bool network_vote(V *image,unsigned action,uint64_t tx,uint64_t pc);
 #define CELL_VERSION "0.4.0-dev"
 bool machine_identity(V *s,const char *name);
 V *machine_string(const char *text);
@@ -126,6 +137,7 @@ typedef struct {
 } CellPolicy;
 int run_policy(V *image,uint64_t budget,Hooks hooks,const CellPolicy *policy);
 int run(V *image, uint64_t budget, Hooks hooks);
+int network_run(V *image,uint64_t budget,Hooks hooks,V *sample);
 const V *preferred(const V *memory, const V *key, const V *inputs);
 double confidence(const V *episode);
 bool define_domain(V *program, uint64_t id, uint64_t previous, const V *schema);

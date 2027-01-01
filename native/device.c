@@ -82,5 +82,12 @@ int run_devices(V *image,uint64_t budget,Hooks hooks,const CellDriver *drivers,s
         for (size_t j=0; j<i; ++j) if (!strcmp(drivers[i].name,drivers[j].name)) return -1;
     }
     Dispatch d={hooks,drivers,count};
-    return run(image,budget,(Hooks){route,alarm_event,&d});
+    V *sample=network_enabled() ? network_begin(image) : NULL;
+    int rc=network_run(image,budget,(Hooks){route,alarm_event,&d},sample);
+    if (rc==0) network_finish(image,sample);
+    else {
+        drop(sample);
+        if (at(image,LIVE_FITNESS)) set(at(image,LIVE_FITNESS),1,index_key(0));
+    }
+    return rc;
 }

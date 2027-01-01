@@ -806,6 +806,147 @@ static void sequence_dream(void) {
     assert(inner && outer);
     drop(one); drop(key); drop(s); drop(p);
 }
+static void live_network_selection(void) {
+    V *p=compile_file("examples/fitness-live.cell","."), *s=birth(p), *one=index_key(1);
+    assert(p && s && run(s,500,(Hooks){0})==0);
+    uint64_t links=COUNT(at(s,ROUTES));
+    for (unsigned i=1;i<=10;i++) {
+        V *x=index_key(i);
+        assert(device_push(s,"NATURAL",one,x)==1); drop(x);
+        V *sample=network_begin(s), *cells=at(s,INSTANCES);
+        V *receiver=at(cells,3), *queue=at(at(receiver,INPUTS),1);
+        Trace real={0};
+        assert(network_run(s,500,(Hooks){observe,warning,&real},sample)==0);
+        assert(real.frames==1 && atoi(real.text)==(int)i+10);
+        V *before=copy(at(at(cells,4),DREAM));
+        assert(network_finish(s,sample)==(i==2 ? 3u : 0u));
+        assert(equal(before,at(at(cells,4),DREAM),true)); drop(before);
+        assert(get(cells,at(receiver,ID))==receiver && at(at(receiver,INPUTS),1)==queue);
+        assert(COUNT(at(s,ROUTES))==links-(i>=2));
+        if (i==3) s=restore(s);
+    }
+    assert(number(at(at(s,LIVE_FITNESS),9))==3);
+    drop(s); s=birth(p);
+    assert(run(s,500,(Hooks){0})==0);
+    V *held=map(MAP);
+    set(held,1,index_key(55)); set(at(at(at(s,INSTANCES),3),OUTPUTS),90,copy(held));
+    assert(device_push(s,"NATURAL",one,one)==1 && !network_begin(s));
+    assert(equal(at(at(at(at(s,INSTANCES),3),OUTPUTS),90),held,true));
+    drop(held); drop(s); drop(one); drop(p);
+}
+
+static void network_selection(void) {
+    for (int window=0;window<2;++window) {
+        V *p=compile_file(window ? "native/tests/network-window.cell" : "examples/fitness-rete.cell",".");
+        V *s=birth(p), *original=copy(s), *report=map(MAP);
+        assert(p && s && !network_variant(s,1,NULL));
+        V *selected=network_variant(s,10000,report);
+        assert(equal(s,original,true));
+        if (window) {
+            /* The first predicate is false again when the second turns true.
+               A single AND would strand the consumer. */
+            assert(!selected && number(at(report,2))==1 && !number(at(report,1)));
+        } else {
+            assert(selected && number(at(report,1))==3 && number(at(report,2))==3);
+            assert(number(at(at(report,3),1))==4 && number(at(at(report,4),1))==3);
+            assert(number(at(at(report,3),2))==2 && number(at(at(report,4),2))==1);
+            assert(!number(at(selected,CLOCK)));
+            selected=restore(selected);
+        }
+        Trace t={0};
+        V *live=selected ? selected : s;
+        assert(run(live,500,(Hooks){observe,warning,&t})==0);
+        assert(t.frames==1 && !strcmp(t.text,"42") && !t.alarms);
+        assert(!network_variant(live,10000,NULL));
+        drop(selected); drop(report); drop(original); drop(s); drop(p);
+    }
+}
+
+static void automatic_effects(void) {
+    V *p=compile_file("native/tests/fitness-effects.cell","."), *one=index_key(1);
+    assert(p);
+    for (int veto=0;veto<=1;++veto) {
+        V *s=birth(p), *c=at(at(s,INSTANCES),1);
+        V *original=copy(at(c,KERNELS));
+        if (veto) set(at(c,DISABLED),FITNESS,index_key(1));
+        for (int n=10;n<=12;++n) {
+            V *x=index_key(n);
+            Trace t={0};
+            assert(device_push(s,"NATURAL",one,x)==1);
+            assert(run(s,500,(Hooks){observe,warning,&t})==0);
+            assert(t.frames==1 && atoi(t.text)==7*n);
+            drop(x);
+        }
+        assert(equal(original,at(c,KERNELS),true));
+        assert(COUNT(at(c,REPLICAS))==2);
+        V *child=get(at(s,INSTANCES),at(at(c,REPLICAS),2));
+        assert(child && equal(at(child,KERNELS),original,true)==(veto!=0));
+        assert((at(c,EVOLUTION)==NULL)==(veto!=0));
+        drop(original); drop(s);
+    }
+    drop(one); drop(p);
+}
+static void concurrent_fitness(void) {
+    V *p=compile_file("examples/fitness-concorrente.cell","."), *winner=NULL;
+    assert(p);
+    for (int pass=0;pass<2;++pass) {
+        V *s=birth(p), *c=at(at(s,INSTANCES),2);
+        if (winner) set(c,KERNELS,copy(winner));
+        V *original=copy(at(c,KERNELS));
+        Trace t={0};
+        assert(run(s,500,(Hooks){observe,warning,&t})==0);
+        assert(t.frames==1 && !strcmp(t.text,"42") && !t.alarms);
+        assert(equal(at(c,KERNELS),original,true));
+        assert(number(at(at(c,DREAM),1))==42 && number(at(at(c,DREAM),2))==43);
+        V *key=num(BYTE,1), *routes=at(s,ROUTES);
+        size_t found=0;
+        for (size_t j=0;j<COUNT(routes);++j) {
+            V *edge=VAL(routes,j);
+            if (at(edge,REWIRED) && number(at(edge,TARGET))==2 && equal(at(edge,INPUT),key,false)) {
+                assert(number(at(edge,SOURCE))==1 && number(at(edge,OUTPUT))==2);
+                ++found;
+            }
+        }
+        assert(found==1 && number(get(at(c,SIGNALS),key))==42);
+        if (!pass) {
+            V *report=at(c,EVOLUTION), *child=at(at(s,INSTANCES),number(at(s,NEXT_ID))-1);
+            assert(number(at(report,4)) && number(at(report,13))==2 && number(at(report,14))==10);
+            assert(number(at(report,2))==number(at(report,3)) && number(at(report,8))<number(at(report,7)));
+            assert(COUNT(at(child,ANCESTRY))==1 && !COUNT(get(at(child,INPUTS),key)));
+            winner=copy(at(child,KERNELS));
+            assert(COUNT(winner)==2);
+            for (size_t j=0;j<2;++j) {
+                assert(equal(KEY(original,j),KEY(winner,j),true));
+                assert(!equal(VAL(original,j),VAL(winner,j),true));
+            }
+        } else assert(!at(c,EVOLUTION));
+        drop(key); drop(original); drop(s);
+    }
+    drop(winner); drop(p);
+}
+
+static void kernel_variants(void) {
+    V *p=compile_file("examples/fitness.cell","."), *s=birth(p);
+    V *one=index_key(1), *ten=index_key(10), *eleven=index_key(11);
+    assert(p && s && dream_tolerance(s,0));
+    V *c=at(at(s,INSTANCES),1), *original=copy(at(c,KERNELS));
+    V *held=map(MAP);
+    set(held,1,index_key(55));
+    set(at(c,OUTPUTS),90,copy(held));
+    for (int i=0;i<2;++i) {
+        assert(device_push(s,"NATURAL",one,ten)==1 && run(s,300,(Hooks){0})==0);
+        assert(number(at(at(c,LAST),1))==120);
+    }
+    V *r=at(c,EVOLUTION), *child=at(at(s,INSTANCES),number(at(s,NEXT_ID))-1);
+    assert(r && number(at(r,4)) && number(at(r,11))>=3 && number(at(r,12))>0);
+    assert(number(at(r,3))<number(at(r,2)) && number(at(r,8))<number(at(r,7)));
+    assert(number(at(r,10))<number(at(r,9)) && at(r,5) && at(r,6));
+    assert(equal(at(at(c,OUTPUTS),90),held,true) && equal(original,at(c,KERNELS),true));
+    assert(child!=c && COUNT(VAL(at(child,KERNELS),0))==8);
+    assert(send_input(child,one,eleven) && run(s,300,(Hooks){0})==0);
+    assert(number(at(at(child,LAST),1))==132);
+    drop(held); drop(original); drop(one); drop(ten); drop(eleven); drop(s); drop(p);
+}
 static void adaptive_dream(void) {
     V *p=compile_file("examples/fattoriale.cell","."), *s=birth(p);
     V *one=index_key(1), *four=index_key(4), *ten=index_key(10);
@@ -853,6 +994,11 @@ static void adaptive_dream(void) {
 }
 int main(void) {
     adaptive_dream();
+    kernel_variants();
+    concurrent_fitness();
+    automatic_effects();
+    network_selection();
+    live_network_selection();
     sequence_dream();
     bootstrap_examples();
     lifecycle();

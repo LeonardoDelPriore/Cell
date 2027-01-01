@@ -1,0 +1,16 @@
+[Calcolo](
+  {Fitness: Clone; stimoli veloci; numeri grandi 8; Mutation;}
+  {Kernel:
+    READ INPUT n;
+    ADD STREAM fattore;
+    = fattore, (5);
+    ADD @fattore, 2;
+    * n, fattore;
+    OUTPUT = @n;
+    SLEEP;
+  }
+)
+(Natural)
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Natural] = [Calcolo]
+[Calcolo] = [VIDEO-TEXT]

@@ -311,12 +311,20 @@ try {
           output: outputDevice,
           events: deviceEvents(rest),
         });
+        if (result.liveFitness) {
+          const {plan,windows,remote}=result.liveFitness;
+          console.error(`Live Fitness plan=${plan} windows=${windows} remote=${remote}`);
+        }
+        if (result.networkFitness) {
+          const {plan,tested,baseline:a,best:b}=result.networkFitness;
+          console.error(`Network Fitness plan=${plan} tested=${tested} links=${a?.links??0}/${b?.links??0} waits=${a?.waits??0}/${b?.waits??0} steps=${a?.steps??0}/${b?.steps??0}`);
+        }
         if (process.env.CELL_DREAM_REPORT) for (const cell of result.cells) {
           const m=cell.dreamStats;
-          if (!cell.memoizable || !m) continue;
-          console.error(`Dream cell=${cell.cellIndex} checks=${m.checks} correct=${m.correct} anticipated=${m.anticipated} hits=${m.hits??0} computed=${m.computed??0}`);
+          if (!m) continue;
+          if (cell.memoizable) console.error(`Dream cell=${cell.cellIndex} checks=${m.checks} correct=${m.correct} anticipated=${m.anticipated} hits=${m.hits??0} computed=${m.computed??0}`);
           const e=m.evolution;
-          if (e) console.error(`Fitness cell=${cell.cellIndex} tested=${e.tested} before=${e.before} after=${e.after} accepted=${Number(e.accepted)}`);
+          if (e) console.error(`Fitness cell=${cell.cellIndex} tested=${e.tested} before=${e.before} after=${e.after} accepted=${Number(e.accepted)} cpu_us=${e.baseline?.cpu??0}/${e.best?.cpu??0} bytes=${e.baseline?.memory??0}/${e.best?.memory??0} fifo=${e.baseline?.fifo??0}/${e.best?.fifo??0} variants=${e.variants??0} backlog=${e.backlog??0} kernels=${e.kernels??0} barriers=${e.barriers??0}`);
         }
         process.stdout.write(`${formatLiving(result)}\n`);
       } finally {

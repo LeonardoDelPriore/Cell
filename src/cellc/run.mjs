@@ -3,7 +3,8 @@ import { Book } from "./book.mjs";
 import { isStream, anomalous, clearAnomaly, arithmetic, compare, comparisons, display, spelling, isCellCode } from "./numbers.mjs";
 import { compileCycle } from "./opcode.mjs";
 import { Machine, kernelRuntime } from "./machine.mjs";
-import { evolveProduct } from "./evolution.mjs";
+import { selectNetwork, liveFitness } from "./network-fitness.mjs";
+import { evolveKernel } from "./evolution.mjs";
 import { learn, predict } from "./dream.mjs";
 import { EventEmitter, once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -328,7 +329,7 @@ export function activateProgram(source, dir) {
   };
 }
 
-export function prepareExecution(loaded, execute, { events = [], instruction, output, trace, onLoad, onFailure, signal, machine: options, autonomous = false, remote } = {}) {
+export function prepareExecution(loaded, execute, { events = [], instruction, output, trace, onLoad, onFailure, signal, machine: options, autonomous = false, remote, networkFitness } = {}) {
   const lifetime = new AbortController();
   const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   active.throwIfAborted();
@@ -341,6 +342,25 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
 
   const subscriptions = new Map();
   const background = new Set();
+  const idleObservers = new Set();
+  let live;
+  const deviceOutput=output;
+  function setNetworkFitness(enabled) {
+    if (!enabled) {
+      live?.invalidate();
+      live=null;
+      output=deviceOutput;
+    } else if (!live && !remote && !options?.policy && !options?.mutateKernel &&
+               loaded.cells.some(c=>INPUT_DEVICES.has(c.device))) {
+      live=liveFitness(loaded,machine,prepareExecution,()=>background.size===0,active,trace);
+      output=(cell,line,value)=>{
+        live?.output(cell,value);
+        return deviceOutput?.(cell,line,value);
+      };
+    }
+    return Boolean(live);
+  }
+  setNetworkFitness(networkFitness ?? options?.networkFitness ?? (process.env.CELL_NETWORK_FITNESS==="1"));
   // A device must be able to supply a later stimulus to a suspended cycle.
   const deviceDelivery = new AsyncLocalStorage();
   function schedule(task) {
@@ -350,7 +370,10 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       onFailure?.(error);
     }).finally(() => {
       background.delete(job);
-      if (!background.size) remote?.activity(false);
+      if (!background.size) {
+        remote?.activity(false);
+        for (const resolve of idleObservers) resolve();
+      }
     });
     background.add(job);
   }
@@ -394,6 +417,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     let finish;
     return event => {
       if (active.aborted) return;
+      live?.receive(cell,event);
       if (event.type === "busy") {
         if (!finish) schedule(new Promise(resolve=>{
           finish = resolve;
@@ -447,21 +471,25 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     },machine.idleApoptosisMs).unref());
   };
 
-  async function clone(parent, destination, opcode=parent.genotype, automatic=false) {
+  async function clone(parent, destination, opcode=parent.genotype, automatic=false, selected) {
     if (destination !== machine.id && !machine.bridge?.has(destination)) {
       trace?.({ kind: "unreachable", cell: parent, stimulus: destination });
       return;
     }
     const group = machine.groups.get(parent.runtime.origin);
-    const trial=automatic && destination===machine.id && evolveProduct(parent);
+    const trial=selected ?? (automatic && destination===machine.id && evolveKernel(parent));
     if (trial) {
       parent.dreamStats.evolution=trial.report;
       if (trial.opcode) opcode=trial.opcode;
       trace?.({kind:"fitness",cell:parent,stimulus:structuredClone(trial.report),
-        detail:"Fitness · "+trial.report.tested+" campioni · "+trial.report.before+" → "+trial.report.after+" passi"});
+        detail:trial.report.kernels
+          ? "Fitness · "+trial.report.kernels+" Kernel · "+trial.report.barriers+" barriere"
+          : "Fitness · "+trial.report.tested+" campioni · "+trial.report.before+" → "+trial.report.after+" passi"});
     }
     const copy = createCell({ name: parent.name + "#" + group.length, opcode });
     if(opcode===parent.genotype) copy.kernelImages=structuredClone(parent.kernelImages);
+    if (trial?.changed && trial.opcode && parent.kernelImages)
+      copy.kernelImages=parent.kernelImages.map((image,i)=>trial.changed[i] ? undefined : structuredClone(image));
     copy.areas.Dream = structuredClone(parent.areas.Dream);
     copy.dreamStats = structuredClone(parent.dreamStats);
     copy.areas.Fitness = structuredClone(parent.areas.Fitness);
@@ -519,6 +547,10 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         return k ? ["BEGIN KERNEL",...lines] : lines;
       });
       if (changed) await clone(cell,machine.id,opcode);
+    } else if (!cell.memoizable) {
+      const trial=evolveKernel(cell,true);
+      if (trial?.opcode) await clone(cell,machine.id,trial.opcode,false,trial);
+      else if (trial) cell.dreamStats.evolution=trial.report;
     }
     if (cell.areas.Fitness) {
       const result = runPhase({ fitness: cell.areas.Fitness, opcode: cell.genotype, dream: cell.areas.Dream }, "Mutation");
@@ -585,7 +617,9 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         incoming = cell.entanglements.input[index];
       }
       if (r.machine !== machine.id) {
+        const receipt=live?.request(cell,index,stimulus);
         const response = await machine.bridge.deliver(cell, index, stimulus, active, undefined, deviceDelivery.getStore());
+        if (receipt) receipt.answer=structuredClone(response);
         if (response.dream) cell.areas.Dream = response.dream;
         if (response.dreamStats) cell.dreamStats = response.dreamStats;
         Object.assign(r, { state:response.state, previous:response.previous, retired:response.retired });
@@ -829,7 +863,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
       machine.enqueue(channel, value,cell,"OUTPUT[" + channel.key + "]");
       onEnqueued?.(performance.now());
-      trace?.({ kind: "fifo", cell, tissue: line, stimulus: value });
+      trace?.({ kind: "fifo", cell, tissue: line, port:channel.key, stimulus: value });
       if (remote) {
         // Peer addresses are descriptors, never local executable cells.
         if (bond?.to) machine.dequeue(channel);
@@ -1207,6 +1241,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
       const stimuli = type === "KEYBOARD" ? String(value ?? "") : [type === "NATURAL" ? String(Number(value)) : value];
       for (const stimulus of stimuli) {
+        live?.begin({type,value:stimulus});
         for (const cell of devices) {
           if (type === "KEYBOARD") cell.lastKey = stimulus;
           const outputPort = machine.port(cell, "OUTPUT").channel;
@@ -1218,7 +1253,28 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
           let suspend;
           const waiting = new Promise(resolve => { suspend = resolve; });
           const delivery = deviceDelivery.run(suspend, () => runInputDevice(cell, stimulus, deliver, traceBond));
-          if (await Promise.race([delivery.then(() => false), waiting.then(() => true)])) schedule(delivery);
+          if (await Promise.race([delivery.then(() => false), waiting.then(() => true)])) {
+            live?.invalidate();
+            schedule(delivery);
+          }
+        }
+        if (live) {
+          if (background.size) await setImmediate();
+          // A native replica may ACK its input before the final output poll.
+          // Bound the observation so an unrelated WAIT cannot stop the stream.
+          if (background.size && live && (live.awaitingPeer() ||
+              loaded.cells.some(c=>c.runtime.preparing && !c.runtime.retired))) {
+            await new Promise(resolve=>{
+              const done=()=>{
+                idleObservers.delete(done);
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer=setTimeout(done,250);
+              idleObservers.add(done);
+            });
+          }
+          await live?.finish();
         }
       }
     }
@@ -1368,7 +1424,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
     }
   }
-  return {machine, deliver, receiveEvents, active, reportFailure, drain, freeze, thaw,
+  return {machine, deliver, receiveEvents, setNetworkFitness, replayOutput:(cell,event)=>replicaReceiver(cell)(event), active, reportFailure, drain, freeze, thaw,
     reconnect:(selection,addresses)=>reconnectGroup(machine,selectGroup(machine,selection),addresses),
     snapshot:selection=>capture(machine,selectGroup(machine,selection))};
 }
@@ -1380,7 +1436,14 @@ export function restoreExecution(snapshot,options={}) {
 }
 
 export async function runProgram(source, dir, execute, options = {}) {
-  const loaded = loadProgram(source, dir, options.sourcePath, options.localFiles);
+  let loaded = loadProgram(source, dir, options.sourcePath, options.localFiles);
+  const network=options.networkFitness ?? options.machine?.networkFitness ?? (process.env.CELL_NETWORK_FITNESS==="1");
+  if (network && (!options.events || (Array.isArray(options.events) && !options.events.length)) &&
+      !options.remote && !options.machine?.policy && !options.machine?.mutateKernel) {
+    const {winner,report}=await selectNetwork(loaded,prepareExecution,options.networkBudget);
+    loaded=winner;
+    loaded.networkFitness=report;
+  }
   const execution = prepareExecution(loaded, execute, {...options,autonomous:true});
   const {deliver, receiveEvents, active, reportFailure, drain} = execution;
   options.onExecution?.(execution);

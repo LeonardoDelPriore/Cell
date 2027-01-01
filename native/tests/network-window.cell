@@ -1,0 +1,5 @@
+[Finestra](
+  {Kernel: INPUT; DREAM[1] = 1; DREAM[1] = NULL; DREAM[2] = 1; SLEEP;}
+  {Kernel: DREAM[3] = 0; WAIT DREAM[1] != NULL; WAIT DREAM[2] != NULL; OUTPUT = 42; SLEEP;}
+)
+= [Finestra] = [VIDEO-TEXT]

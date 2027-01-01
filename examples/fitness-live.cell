@@ -1,0 +1,24 @@
+' Con --peer M2 il primo 0 crea una replica. Per la prova locale iniziare da 1.
+(Natural)
+[Inoltro]({Kernel: IF AVAILABLE(INPUT) == 0 : SLEEP; OUTPUT = INPUT; SLEEP;})
+[Calcolo]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  IF INPUT == 0 : CLONE 'M2';
+  OUTPUT = SIGNAL;
+  SLEEP;
+})
+[Somma]({Kernel:
+  IF AVAILABLE(INPUT) == 0 : SLEEP;
+  DREAM[1] = INPUT;
+  DREAM[2] = 10;
+  WAIT DREAM[1] != NULL;
+  WAIT DREAM[2] != NULL;
+  ADD DREAM[3], DREAM[1], DREAM[2];
+  OUTPUT = DREAM[3];
+  SLEEP;
+})
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Natural] = [Inoltro]
+[Inoltro] = [Calcolo]
+[Calcolo] = [Somma]
+[Somma] = [VIDEO-TEXT]

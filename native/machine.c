@@ -829,8 +829,15 @@ static V *area(Context *ctx, uint64_t id) {
         default: return NULL;
     }
 }
+static bool pure_code(const V *code);
 static void claim_position(Context *ctx,V *key,V *q) {
     set(ctx->frame,CONSUMED,index_key(1));
+    if (at(ctx->cell,FITNESS_DATA) && COUNT(q) && VAL(q,0)->domain==NUMBER &&
+        (COUNT(at(ctx->cell,KERNELS))!=1 || !pure_code(ctx->code))) {
+        V *sample=map(MAP);
+        set(sample,1,copy(VAL(q,0))); set(sample,4,copy(at(ctx->s,CLOCK)));
+        set(ctx->cell,ASSESSMENT,sample);
+    }
     V *incoming=get(at(ctx->cell,FLOW_IN),key);
     if (at(ctx->frame,TRANSIT) || incoming) {
         set(ctx->frame,TRANSIT,copy(get(incoming,KEY(q,0))));
@@ -1970,7 +1977,10 @@ static V *clone_local(V *s,V *mother) {
 #include "evolution.inc"
 static void fitness(V *s,V *c,const CellPolicy *policy) {
     set(c,FITNESS_RUNS,index_key(number(at(c,FITNESS_RUNS))+1));
-    if (!policy || !policy->mutate) return;
+    if (!policy || !policy->mutate) {
+        if (!COUNT(at(at(c,FITNESS_DATA),3))) evolve_concurrent(s,c,NULL);
+        return;
+    }
     const V *program=policy->mutate(c,policy->ctx);
     if (!program || !validate(program) || COUNT(at(program,CELLS))!=1) return;
     V *candidate=VAL(at(program,CELLS),0), *ks=at(candidate,KERNELS);
@@ -2198,3 +2208,4 @@ int run_policy(V *s,uint64_t budget,Hooks hooks,const CellPolicy *policy) {
     }
     return 1;
 }
+#include "network-fitness.inc"

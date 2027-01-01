@@ -12,7 +12,7 @@ else()
 endif()
 
 add_library(cell_imath STATIC imath/imath.c imath/imrat.c)
-add_library(cell_genome STATIC device.c value.c codec.c compiler.c order.c transport.c machine.c numeric.c)
+add_library(cell_genome STATIC device.c value.c codec.c compiler.c order.c transport.c machine.c numeric.c fitness_cpu.c)
 target_link_libraries(cell_genome PRIVATE cell_imath)
 if(NOT MSVC)
   target_link_libraries(cell_genome PRIVATE m)

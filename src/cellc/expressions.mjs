@@ -169,7 +169,7 @@ export function parseAction(line) {
   const command = commands.exec(statement);
   if (!write && !command) return null;
   const step = { op: "kernel-step", function: "ACTION", guard, text: line };
-  if (write) return isValue(write[2]) ? { ...step, target:write[1], operand:write[2] } : null;
+  if (write) return isValue(write[2]) || /^@\w+$/.test(write[2]) ? { ...step, target:write[1], operand:write[2] } : null;
   const [, veto, action, operand] = command;
   if (operand && (veto || action !== "CLONE" || operand==="''" || !isValue(operand))) return null;
   const transition = action === "CLONE" ? "CLONING" : action;

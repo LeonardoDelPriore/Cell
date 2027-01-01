@@ -31,7 +31,7 @@ Il generatore Visual Studio di CMake usa normalmente `build/native/Debug/cell04.
 Su Linux puoi anche compilare direttamente con GCC.
 
 ```sh
-cc -std=c17 -Wall -Wextra native/value.c native/codec.c native/compiler.c native/order.c native/transport.c native/machine.c native/numeric.c native/imath/imath.c native/imath/imrat.c native/main.c native/bridge.c -lm -o cell04
+cc -std=c17 -Wall -Wextra native/value.c native/codec.c native/compiler.c native/order.c native/transport.c native/machine.c native/fitness_cpu.c native/numeric.c native/imath/imath.c native/imath/imrat.c native/main.c native/bridge.c -lm -o cell04
 ```
 
 ## Device
@@ -154,9 +154,15 @@ cell04 storage json-storage.cellg examples/json-storage.json nuovo.json
 
 La destinazione deve essere nuova. Per confrontare i due motori eseguire `node scripts/check-storage.mjs percorso/cell04`.
 
+## Simulazione della rete
+
+Con `CELL_NETWORK_FITNESS=1`, `cell04 events` e `cell04 distributed` valutano anche le [reti in esecuzione](../docs!syntax.md#fitness-a-caldo). Le copie riutilizzano le risposte del Bridge. Dopo due prove concordi a rete stabile la Machine può aggiornare i legami e le attese locali. Esempio in [fitness-live.cell](../examples/fitness-live.cell).
+
+Con `CELL_NETWORK_FITNESS=1`, `cell04 run` valuta la rete prima dell'avvio. [network-fitness.inc](network-fitness.inc) esegue le copie con lo scheduler ordinario, intercetta le uscite e confronta i flussi prima di scegliere un collegamento diretto o una sincronizzazione congiunta. [Sintassi, condizioni e prova con fitness-rete.cell](../docs!syntax.md#fitness-della-rete-completa).
+
 ## Dream, RNA e ora civile
 
-La Machine C apprende dai calcoli numerici con `ADD DREAM` e osserva le sequenze numeriche annidate. Il riuso predefinito è esatto. La Fitness locale prova in isolamento una variante dei cicli di prodotto prima di adottarla sul clone. Vedi [sintassi, tolleranza e prove con fattoriale](../docs!syntax.md#tolleranza-della-cell-machine).
+La Machine C apprende dai calcoli numerici con `ADD DREAM` e osserva le sequenze numeriche annidate. Il riuso predefinito è esatto. La Fitness locale combina trasformazioni dei registri e dei cicli. Per i [Kernel concorrenti](../docs!syntax.md#fitness-con-kernel-concorrenti-dispositivi-e-legami-dinamici) verifica i calcoli privati mantenendo ogni effetto e ogni modifica dei legami nella stessa posizione. Prova le varianti in isolamento e confronta costo CPU, memoria codificata e pressione stimata sulle FIFO prima di modificare il clone. Vedi [sintassi, tolleranza e prove con fattoriale](../docs!syntax.md#tolleranza-della-cell-machine).
 
 Dalla radice del progetto, con `cell04` nel PATH, si possono provare i quattro programmi con questi comandi.
 
@@ -199,6 +205,7 @@ Restano da portare il resto del linguaggio 0.3, lo scheduler multicore, i driver
 | [transport.c](transport.c) | Esportazione e ricostruzione delle reti, identità condivise e Dream |
 | [order.c](order.c) | Piani dei sotto-ordinatori e permutazioni degli innesti |
 | [numeric.c](numeric.c) | Cast, aritmetica, confronti e rappresentazione numerica |
+| [evolution.inc](evolution.inc) e [fitness_cpu.c](fitness_cpu.c) | Generazione e confronto delle varianti, misura CPU del processo |
 | [machine.c](machine.c) | Caricamento, rete, scheduler, RNA, osservazione delle esperienze |
 | [bridge.c](bridge.c) | Connessione TCP locale, progressivi e conferme CEL/3 |
 | [main.c](main.c) | Interfaccia a riga di comando |

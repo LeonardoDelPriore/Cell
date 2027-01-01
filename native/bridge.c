@@ -393,8 +393,8 @@ static bool check_peer(unsigned port,const char *name) {
     drop(answer); drop(empty); drop(expected); drop(cap);
     return ok;
 }
-static bool pump(V *s,V *cell,Link *link,bool *progress) {
-    V *msg=map(MAP), *sent=NULL;
+static bool pump(V *s,V *cell,Link *link,bool *progress,V *sample) {
+    V *msg=map(MAP), *sent=NULL, *key=NULL;
     if (!link->seq) {
         memcpy(link->header,"CEL\003",4);
         V *ref=num(CELL_REF,number(at(cell,ID))), *packet=pack_graph(s,ref,false);
@@ -404,7 +404,7 @@ static bool pump(V *s,V *cell,Link *link,bool *progress) {
     } else {
         V *inputs=at(cell,INPUTS);
         for (size_t i=0;i<COUNT(inputs);++i) if (COUNT(VAL(inputs,i))) {
-            sent=VAL(inputs,i);
+            sent=VAL(inputs,i); key=KEY(inputs,i);
             append(msg,index_key(2)); append(msg,copy(KEY(inputs,i))); append(msg,copy(VAL(sent,0)));
             break;
         }
@@ -416,6 +416,7 @@ static bool pump(V *s,V *cell,Link *link,bool *progress) {
     V *answer=rpc(link,msg);
     if (!at(answer,1) || number(at(answer,1))>2) { drop(answer); return false; }
     link->active=(int)number(at(answer,1));
+    if (sample) network_receipt(sample,cell,key,sent ? VAL(sent,0) : NULL,answer);
     if (sent) { erase(sent,KEY(sent,0)); *progress=true; }
     for (size_t j=1;j<COUNT(answer);++j) {
         V *event=VAL(answer,j);
@@ -425,9 +426,9 @@ static bool pump(V *s,V *cell,Link *link,bool *progress) {
     drop(answer);
     return true;
 }
-static bool drive(V *s,Link *links,Hooks hooks) {
+static bool drive(V *s,Link *links,Hooks hooks,V *sample) {
     for (unsigned round=0;round<100000;++round) {
-        int rc=run(s,1,hooks);
+        int rc=network_run(s,1,hooks,sample);
         if (rc<0) return false;
         bool progress=rc==1,busy=false;
         V *cells=at(s,INSTANCES);
@@ -441,7 +442,7 @@ static bool drive(V *s,Link *links,Hooks hooks) {
             Link *link=links+j;
             link->id=id;
             link->port=(unsigned)number(get(at(s,PEERS),target));
-            if (!pump(s,cell,link,&progress)) return false;
+            if (!pump(s,cell,link,&progress,sample)) return false;
             if (link->active==1) busy=true;
         }
         if (!progress && !busy) return true;
@@ -468,7 +469,7 @@ static int distributed(int argc,char **argv,V *program,Hooks hooks) {
         }
         put(peers,name,index_key(port));
     }
-    if (!COUNT(peers) || !drive(s,links,hooks)) goto end;
+    if (!COUNT(peers) || !drive(s,links,hooks,NULL)) goto end;
     for (;i<argc;i+=2) {
         const unsigned char *p=(const unsigned char *)argv[i+1];
         const char *device=!strcmp(argv[i],"--keyboard") ? "KEYBOARD" :
@@ -484,11 +485,19 @@ static int distributed(int argc,char **argv,V *program,Hooks hooks) {
             }
             if (!value) goto end;
             size_t count=device_push(s,device,one,value); drop(value);
-            if (!count || !drive(s,links,hooks)) goto end;
+            V *sample=count && network_enabled() ? network_begin(s) : NULL;
+            if (!count || !drive(s,links,hooks,sample)) { drop(sample); goto end; }
+            network_finish(s,sample);
         }
     }
     result=0;
 end:
+    if (!result && at(s,LIVE_FITNESS)) {
+        V *live=at(s,LIVE_FITNESS);
+        fprintf(stderr,"Live Fitness plan=%llu windows=%llu remote=%llu\n",
+            (unsigned long long)number(at(live,9)),(unsigned long long)number(at(live,10)),
+            (unsigned long long)number(at(live,8)));
+    }
     if (!result) for (int j=0;j<CLIENTS && links[j].id;++j) {
         V *msg=map(MAP); append(msg,index_key(4)); drop(rpc(links+j,msg));
     }

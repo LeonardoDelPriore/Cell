@@ -1854,9 +1854,128 @@ Le trame numeriche sequenziali `(1..n)` formate da queste cellule, anche annidat
 
 La politica locale per le regole Fitness di `fattoriale.cell` interpreta due stimoli consecutivi di almeno 8 come veloci se distano al massimo 1.000 tick logici in C o 1.000 ms in Node.js. Richiede una clonazione se c'è una sola copia attiva. In caso di calo, `verifica tessuto` consente l'apoptosi solo se rimane un'altra copia attiva. Ogni clone riceve il Dream corrente e poi apprende indipendentemente. Per confrontare i due tempi senza clonazioni si può usare `7, 7, 7`.
 
-Con `Mutation;` vuota la Machine può proporre una variante durante la clonazione automatica locale. La prima strategia riconosce un prodotto finale su registri distinti che parte da 1 e il cui indice non viene più osservato. Iniziare da 2 evita di moltiplicare per l'elemento neutro. La scelta dipende dalle istruzioni e dai registri, senza dipendenze dal nome della cellula.
+Con `Mutation;` vuota la Machine può generare varianti durante la clonazione automatica locale. La madre conserva il proprio codice. La figlia parte con una copia indipendente del Dream. Se nessuna variante supera le prove eredita il Kernel originale. `NOT FITNESS` impedisce la selezione e `NOT CLONE` blocca la clonazione automatica.
 
-La Machine prova originale e variante su registri privati per ogni associazione certa o verificata, escludendo i pesi ancora in attesa. Interrompe la prova al primo disaccordo, in presenza di anomalie o se supera il budget di 100.000 passi per versione. Solo con almeno un campione, risultati conformi e meno passi complessivi la figlia adotta il nuovo Kernel. In caso di scarto conserva quello originale. La madre mantiene il proprio codice. `NOT FITNESS` impedisce la selezione e `NOT CLONE` blocca la clonazione automatica. Il costo misura passi interpretati. Per una valutazione di CPU, memoria e pressione delle FIFO servono misure ulteriori.
+La strategia basata sui campioni del Dream opera su una cellula con un solo Kernel numerico isolabile, fino a 1.024 istruzioni. Genera fino a sette varianti combinando tre trasformazioni, nell'ordine indicato.
+
+1. Calcola in anticipo somme, differenze e prodotti di interi costanti esatti su registri conosciuti. Interrompe la propagazione delle costanti alle frontiere dei cicli.
+2. Elimina assegnazioni letterali sovrascritte prima della lettura nello stesso blocco di inizializzazioni. Conserva le dichiarazioni `ADD STREAM`.
+3. Omette il fattore neutro 1 nel prodotto finale di un ciclo con indice e accumulatore distinti, limite stabile e indice non più osservato.
+
+Ogni versione riparte con registri privati per ciascuna associazione certa o verificata nel Dream. I pesi in attesa restano esclusi. La prova richiede almeno un campione e si interrompe al primo risultato difforme, anomalia, operando non supportato o superamento di 100.000 passi complessivi per versione. Il controllo riguarda i campioni disponibili. Non costituisce una prova di equivalenza per tutti i possibili ingressi. In presenza di effetti esterni, altri ingressi o stato condiviso si usa la strategia per Kernel concorrenti descritta più avanti.
+
+| Misura nel resoconto | Significato |
+|---|---|
+| `before`, `after` | Passi interpretati del calcolo, esclusi lettura e invio comuni |
+| `cpu_us` | Microsecondi CPU del processo durante il collaudo, compresa la strumentazione. Lo zero può dipendere dalla risoluzione dell'orologio |
+| `bytes` | Peso CELL/1 del Kernel più il picco dei valori dei registri codificati. Esclude il costo interno dell'allocatore |
+| `backlog` | Byte in attesa sulle FIFO di ingresso e uscita al momento della selezione, secondo la contabilità del motore |
+| `fifo` | Stima in byte × passi di attesa, ottenuta sommando per ogni campione il prodotto fra i byte pendenti e i passi del campione più uno |
+| `variants` | Numero di varianti generate |
+
+La simulazione conserva il carico iniziale delle FIFO e aggiunge gli ingressi del Dream in ordine di Dictionary. Dopo ogni prova scarica il peso del campione simulato. Le FIFO reali restano intatte. La stima misura l'esposizione all'attesa, senza simulare la velocità della rete o del destinatario.
+
+Una variante deve migliorare almeno una fra passi, peso e attesa senza peggiorare le altre, sia rispetto alla madre sia rispetto alla migliore variante corrente. Il tempo CPU può bloccare la scelta se supera quello di riferimento di oltre il 25% più 32 ms di margine per la granularità del contatore. A parità di misure resta la versione precedente. I confronti si svolgono sulla stessa Machine. L'istante di consegna delle FIFO, la codifica locale delle code e la risoluzione dei contatori possono cambiare i valori fra motori.
+
+In [fitness.cell](examples/fitness.cell) inviare `10, 10, 11` in rapida successione. Le risposte sono `120, 120, 132`. Il Kernel della figlia può sostituire la costruzione del fattore con una costante e rimuovere assegnazioni intermedie. Il nome della cellula e il valore del fattore sono liberi.
+
+#### Fitness con Kernel concorrenti, dispositivi e legami dinamici
+
+La Machine C e Node.js possono ottimizzare una cellula con più Kernel oppure un singolo Kernel che produce effetti osservabili. La selezione avviene durante la clonazione automatica locale con `Mutation;` vuota. Anche `FITNESS;` può richiedere la prova direttamente. In questo caso la Machine crea una figlia solo se trova una variante migliore. Le strategie personalizzate di mutazione della Machine conservano la precedenza. Il limite complessivo è di 1.024 istruzioni per cellula.
+
+Una cellula con più ingressi, Dream condiviso e uscite concorrenti può rispondere in modi diversi allo stesso dato. Per queste cellule la prova confronta le operazioni dei singoli Kernel nell'ordine del codice. Ogni Kernel ha registri di prova privati. La Machine conserva le chiavi relative, il numero di istruzioni e le loro posizioni, così un calcolo più corto non anticipa un accesso condiviso di un turno.
+
+La trasformazione ammessa in questa modalità è il calcolo anticipato di somme, differenze e prodotti fra costanti intere note. Dopo ogni passo locale devono coincidere il registro scritto e il relativo valore con il dominio. La Machine considera una barriera qualsiasi altra istruzione, comprese le seguenti.
+
+- Letture e scritture di Dream, FIFO e SIGNAL, invii a dispositivi e comunicazioni via Bridge.
+- Lettura o modifica di un legame con `ADDRESS`, inclusi il dominio del connettore e la direzione.
+- Condizioni, cicli, `WAIT`, `DELAY`, `SLEEP`, `WAKE`, modifiche RNA e richieste di stato.
+
+Se la cellula rende osservabile il proprio codice come dato con `CELL` o usa direttamente `KERNEL[...]` per leggere o sostituire codice, la Machine rinuncia alla trasformazione. La lettura dello stato di un Kernel e i comandi di sospensione e risveglio restano ammessi.
+
+La barriera deve rimanere identica alla stessa posizione nello stesso Kernel. La prova la confronta senza eseguirla e dimentica le costanti precedenti. In questo modo non consuma stimoli, non invia comandi ai driver e non modifica i legami della rete in esecuzione. La verifica riguarda i calcoli privati fra le barriere. Non esplora tutte le possibili interazioni temporali tra Kernel e non risolve le condizioni di concorrenza del programma.
+
+Nel resoconto `kernels` conta i Kernel della prova, `barriers` le posizioni protette e `tested` i passi locali confrontati. Il peso include i codici e la somma dei picchi dei registri privati osservati nei blocchi. La stima FIFO moltiplica i byte già in attesa per le posizioni esaminate. Resta invariata se la trasformazione conserva il numero di posizioni. Il tempo CPU riguarda la prova locale ed esclude il tempo degli effetti esterni.
+
+In [fitness-concorrente.cell](examples/fitness-concorrente.cell) una sorgente deposita 42 sul canale 2 prima di trasmettere il proprio indirizzo. Il primo Kernel del ricevitore collega l'ingresso `BYTE(1)`, scrive 42 in `DREAM[1]` e richiede `FITNESS`. Il secondo legge il canale tipizzato, scrive 43 in `DREAM[2]` e invia a video lo stimolo letto. Se la clonazione si completa prima della seconda consegna, la Machine può affidarla alla figlia. Entrambi chiamano `x` il proprio registro. Sul video compare una sola volta 42. La figlia conserva le due istruzioni di scrittura nel Dream e il codice che stabilisce il legame. Le FIFO della madre restano indipendenti.
+
+```sh
+cell04 compile examples/fitness-concorrente.cell concorrente.cellg .
+cell04 run concorrente.cellg
+node src/cellc/cli.mjs run examples/fitness-concorrente.cell --out build/concorrente
+```
+
+Per osservare la selezione impostare `CELL_DREAM_REPORT=1` prima dell'esecuzione.
+
+#### Fitness della rete completa
+
+La Fitness di rete si abilita con la variabile di ambiente `CELL_NETWORK_FITNESS=1`. Il valore predefinito lascia invariata la rete compilata. La scelta vale per la singola esecuzione. Il sorgente e il Genome compilato rimangono disponibili nella forma originale. Non occorre aggiungere primitive al Kernel.
+
+La Machine prepara una copia indipendente dell'intera rete iniziale e la esegue con lo scheduler ordinario. La simulazione comprende cellule, Kernel concorrenti, trame, Dream, connettori, FIFO e propagazione fino ai dispositivi di uscita. I driver esterni vengono sostituiti da un registro delle emissioni. Il programma reale parte una sola volta da una rete ancora da eseguire. Il Dream, le FIFO e le esperienze accumulate nelle prove vengono scartati.
+
+La prima versione confronta fino a tre varianti con l'originale. Il campo `plan` nel resoconto indica la scelta.
+
+| Piano | Modifica |
+|---|---|
+| 0 | Mantiene la rete originale, anche quando la prova è incompleta o non applicabile |
+| 1 | Sostituisce due legami consecutivi con un legame diretto attraverso il primo inoltro trasparente idoneo |
+| 2 | Riunisce la prima coppia idonea di attese sul Dream in una condizione con `AND` |
+| 3 | Applica entrambe le modifiche alla stessa rete e la collauda nuovamente |
+
+Il piano 1 cerca una cellula con un ingresso, un'uscita, Dream iniziale vuoto e un solo Kernel `OUTPUT = INPUT; SLEEP;`. Il nuovo legame conserva il connettore di partenza e quello di arrivo. La cellula intermedia rimane nella collezione, scollegata dal percorso. È ammessa anche la guardia iniziale `IF AVAILABLE(INPUT) == 0 : SLEEP;`. La selezione a caldo richiede che il percorso sia libero.
+
+Il piano 2 considera due istruzioni consecutive della forma seguente.
+
+```cell
+WAIT DREAM[1] != NULL;
+WAIT DREAM[2] != NULL;
+```
+
+La variante da provare è `WAIT DREAM[1] != NULL AND DREAM[2] != NULL;`. Gli indici numerici dipendono dal programma. Le due forme possono dare risultati diversi. Se il primo dato viene cancellato prima dell'arrivo del secondo, il programma originale può proseguire e la variante può rimanere in attesa. Una prova bloccata viene scartata. La semantica ordinaria di `WAIT` resta invariata.
+
+**Criteri di selezione.** La Machine confronta l'ordine e i valori delle uscite esterne, i flussi delle singole cellule, i Dream locali finali e lo stato dei connettori. Dal confronto dei passaggi interni è escluso il solo inoltro eliminato. La prova deve produrre almeno un'uscita, terminare entro il budget e lasciare le FIFO vuote. La variante deve ridurre almeno uno fra numero di legami e attese, senza aumentare l'altro, il lavoro dello scheduler, il peso codificato di legami e Kernel o il picco di coda osservato. Resta il margine CPU del 25% più 32 ms. I tick C e i passi Node.js sono misure locali. La verifica confronta esecuzioni osservate sulla stessa Machine e non garantisce equivalenza per ogni possibile ordine dei thread.
+
+**Selezione prima dell'avvio.** Questa modalità riguarda reti locali chiuse di massimo 128 cellule, con avvio finito, Kernel reattivi e uscita video o stampante. Vengono esclusi, fra gli altri, ingressi esterni, audio, dipendenze dal tempo, Bridge, riscritture dinamiche tramite `ADDRESS`, RNA e clonazioni durante la prova. Per questi programmi resta disponibile la Fitness locale dei Kernel. Il limite predefinito è 10.000 tick in C o 10.000 passi in Node.js. In Node.js ogni simulazione ha inoltre un limite di 1,5 secondi. Il superamento dei limiti lascia disponibile la versione originale.
+
+**Esempio.** In [fitness-rete.cell](examples/fitness-rete.cell) il primo Kernel di `Somma` scrive i due dati e il secondo attende prima di calcolare la somma. Con il piano 3 i legami passano da quattro a tre e le attese da due a una. Sul video compare una volta sola `42`.
+
+```powershell
+$env:CELL_NETWORK_FITNESS = '1'
+cell04 compile examples/fitness-rete.cell rete.cellg .
+cell04 run rete.cellg
+node src/cellc/cli.mjs run examples/fitness-rete.cell --out build/rete
+Remove-Item Env:CELL_NETWORK_FITNESS
+```
+
+In C `network_variant(image, budget, report)` restituisce una nuova immagine di esecuzione da avviare oppure `NULL` se va conservato l'originale. Il chiamante possiede la nuova immagine. La Dictionary facoltativa `report` contiene piano, numero di prove, misure iniziali e misure selezionate nelle chiavi 1–4. Le misure usano le chiavi 1–6 per legami, attese, tick, picco FIFO, byte e microsecondi CPU. In Node.js `runProgram` accetta `networkFitness: true` e il limite facoltativo `networkBudget`. Il risultato espone `networkFitness` con `plan`, `tested`, `baseline` e `best` quando la simulazione è applicabile.
+
+#### Fitness a caldo
+
+Con `CELL_NETWORK_FITNESS=1` la Cell Machine può valutare gli stessi piani mentre riceve eventi da Natural, Keyboard o Mouse. Ogni finestra segue un evento reale fino a un punto di quiete. Il dispositivo può continuare a produrre eventi. Le prove richiedono tempo e possono rallentare la lettura del flusso.
+
+1. La Machine conserva una copia dello stato di partenza e osserva le emissioni reali verso video o stampante e le risposte del Bridge.
+2. Sulla copia ripete l'evento con la rete originale. Controlla che uscite e stato osservato coincidano con l'esecuzione reale. Prova quindi le varianti su copie indipendenti, confrontando anche Dream, connettori, FIFO e costo di esecuzione.
+3. Per applicare una modifica occorrono due finestre valide consecutive che selezionino lo stesso piano sulla stessa topologia. In presenza di repliche almeno una deve aver coinvolto il Bridge. La Machine aggiorna i legami o le attese locali al confine tra eventi. Restano in uso le cellule, i Dream e le FIFO reali. Lo stato delle copie di prova viene scartato.
+
+**Repliche.** La simulazione riutilizza le risposte confermate dalla Machine remota per le richieste osservate, nello stesso ordine. Una richiesta diversa per destinazione, canale o stimolo invalida la prova. Le copie non inviano pacchetti e non azionano dispositivi. La Machine remota continua a eseguire il proprio codice. La scelta vale per la parte locale della rete e verifica solo i percorsi effettivamente osservati.
+
+**Limiti.** Una FIFO ancora occupata, una risposta incompleta, un cambiamento di topologia o una simulazione fuori budget impediscono la sostituzione. Se la rete resta sempre occupata può continuare a lavorare senza adottare alcuna variante. Restano fuori dalla prova a caldo, tra gli altri, audio, dipendenze temporali, RNA e riscritture dei collegamenti tramite `ADDRESS`. Una clonazione che cambia la rete richiede nuove osservazioni a topologia stabile.
+
+**Attivazione durante l'esecuzione.** In C il ciclo dei dispositivi usa `network_begin`, `network_run` e `network_finish`. Il Bridge registra le risposte con `network_receipt`. In Node.js si può passare `networkFitness: true` a `runProgram` oppure chiamare `execution.setNetworkFitness(true)` sull'esecuzione ottenuta con `onExecution`. Con `false` si interrompono le prove e si scartano le osservazioni in corso. Le modifiche già adottate restano attive.
+
+In [fitness-live.cell](examples/fitness-live.cell) ogni ingresso produce il suo valore aumentato di dieci. Lo zero iniziale chiede anche una replica su M2. La prova locale C parte da uno e produce 11, 12, 13 e 14. La prova Node.js con M2 produce i valori da 10 a 16.
+
+```powershell
+$env:CELL_NETWORK_FITNESS = '1'
+cell04 compile examples/fitness-live.cell live.cellg .
+cell04 events live.cellg --input 1 --input 2 --input 3 --input 4
+node src/cellc/cli.mjs run examples/fitness-live.cell --out build/fitness-live --peer M2 --input 0 --input 1 --input 2 --input 3 --input 4 --input 5 --input 6
+Remove-Item Env:CELL_NETWORK_FITNESS
+```
+
+Il resoconto `Live Fitness` indica il piano adottato e le finestre di valutazione. I risultati del programma devono restare gli stessi anche quando la Machine mantiene il piano 0.
+
+#### Verifica del Dream numerico
 
 Il riuso diretto riguarda calcoli numerici isolabili con un Kernel, `ADD DREAM`, una lettura, lavoro su registri e una sola uscita finale. La Machine deve eseguire le operazioni con effetti osservabili. Per controllare le decisioni impostare `CELL_DREAM_REPORT=1` nell'ambiente della CLI. I contatori del Dream e della Fitness vanno su stderr. Su stdout la CLI Node.js aggiunge alle uscite del dispositivo il riepilogo finale della Machine. In questo esempio la riga `NULL` del riepilogo non è uno stimolo inviato al video.
 

@@ -1,0 +1,24 @@
+' La Fitness può semplificare le assegnazioni e calcolare in anticipo 3 * 4.
+' Inviare 10, 10 e 11. Le risposte attese sono 120, 120 e 132.
+[Scala]({Fitness:
+  Clone; stimoli veloci; numeri grandi 8;
+  Mutation;
+}
+{Kernel:
+  ADD DREAM;
+  READ INPUT x;
+  ADD STREAM base;
+  ADD STREAM fattore;
+  = base, (2);
+  = base, (3);
+  = fattore, (3);
+  ADD @fattore, 1;
+  * base, fattore;
+  * x, base;
+  OUTPUT = @x;
+} )
+
+(Natural)
+[VIDEO-TEXT](1..n) = (RasterizeText)
+[Natural] = [Scala]
+[Scala] = [VIDEO-TEXT]

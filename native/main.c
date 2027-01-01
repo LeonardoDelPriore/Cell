@@ -49,6 +49,7 @@ static bool event(V *s,const char *name,V *value,Hooks hooks) {
     int rc=schedule(s,10000,hooks);
     return rc==0 || rc==2;
 }
+static void report_dream(V *s);
 static bool events(V *s,int argc,char **argv,Hooks hooks) {
     if (!s || argc<5 || argc%2==0) return false;
     int rc=schedule(s,10000,hooks);
@@ -66,21 +67,30 @@ static bool events(V *s,int argc,char **argv,Hooks hooks) {
             if (n>1000 || !event(s,"NATURAL",index_key(n),hooks)) return false;
         } else return false;
     }
+    V *live=at(s,LIVE_FITNESS);
+    if (live) fprintf(stderr,"Live Fitness plan=%" PRIu64 " windows=%" PRIu64 "\n",
+                      number(at(live,9)),number(at(live,10)));
+    report_dream(s);
+    return true;
+}
+static void report_dream(V *s) {
     if (getenv("CELL_DREAM_REPORT")) {
         V *cells=at(s,INSTANCES);
         for (size_t i=0;i<COUNT(cells);i++) {
             V *c=VAL(cells,i), *m=at(c,DREAM_MODEL), *report=at(c,EVOLUTION);
-            if (!m) continue;
-            fprintf(stderr,"Dream cell=%" PRIu64 " checks=%" PRIu64 " correct=%" PRIu64
+            if (m) fprintf(stderr,"Dream cell=%" PRIu64 " checks=%" PRIu64 " correct=%" PRIu64
                 " anticipated=%" PRIu64 " hits=%" PRIu64 " computed=%" PRIu64 "\n",
                 number(at(c,ID)),number(at(m,DREAM_CHECKS)),number(at(m,DREAM_CORRECT)),
                 number(at(m,DREAM_ANTICIPATED)),number(at(m,DREAM_HITS)),number(at(m,DREAM_COMPUTED)));
             if (report) fprintf(stderr,"Fitness cell=%" PRIu64 " tested=%" PRIu64 " before=%" PRIu64
-                " after=%" PRIu64 " accepted=%" PRIu64 "\n",number(at(c,ID)),number(at(report,1)),
-                number(at(report,2)),number(at(report,3)),number(at(report,4)));
+                " after=%" PRIu64 " accepted=%" PRIu64 " cpu_us=%" PRIu64 "/%" PRIu64
+                " bytes=%" PRIu64 "/%" PRIu64 " fifo=%" PRIu64 "/%" PRIu64
+                " variants=%" PRIu64 " backlog=%" PRIu64 " kernels=%" PRIu64 " barriers=%" PRIu64 "\n",number(at(c,ID)),number(at(report,1)),
+                number(at(report,2)),number(at(report,3)),number(at(report,4)),
+                number(at(report,5)),number(at(report,6)),number(at(report,7)),number(at(report,8)),
+                number(at(report,9)),number(at(report,10)),number(at(report,11)),number(at(report,12)),number(at(report,13)),number(at(report,14)));
         }
     }
-    return true;
 }
 static void alarm_event(const V *c, const V *k, const V *v, void *ctx) {
     (void)ctx;
@@ -143,10 +153,22 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[1],"run") || !strcmp(argv[1],"resume")) {
         V *image=!strcmp(argv[1],"run") ? birth(v) : v;
         uint64_t rounds=argc==5 ? strtoull(argv[4],NULL,10) : 10000;
+        const char *fit=getenv("CELL_NETWORK_FITNESS");
+        if (image && image!=v && fit && !strcmp(fit,"1")) {
+            V *r=map(MAP), *chosen=network_variant(image,rounds,r);
+            if (chosen) { drop(image); image=chosen; }
+            V *a=at(r,3), *b=at(r,4);
+            fprintf(stderr,"Network Fitness plan=%" PRIu64 " tested=%" PRIu64
+                " links=%" PRIu64 "/%" PRIu64 " waits=%" PRIu64 "/%" PRIu64
+                " ticks=%" PRIu64 "/%" PRIu64 "\n",number(at(r,1)),number(at(r,2)),
+                number(at(a,1)),number(at(b,1)),number(at(a,2)),number(at(b,2)),number(at(a,3)),number(at(b,3)));
+            drop(r);
+        }
         int rc=schedule(image,rounds,(Hooks){output,alarm_event,NULL});
         if (rc<0 || (argc>=4 && !save_binary(argv[3],image))) result=1;
         if (rc==1) { fputs("Round limit reached\n",stderr); if (argc<4) result=2; }
         if (rc==2) fputs("Waiting\n",stderr);
+        if (image) report_dream(image);
         if (image!=v) drop(image);
     } else result=2;
     drop(v);

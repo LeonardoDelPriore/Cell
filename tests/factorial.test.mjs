@@ -136,8 +136,11 @@ test("Fitness verifica il campione completo e cambia solo la figlia",async t=>{
     assert.match(mother.genotype[5],/\(1\)/);
     if (bad) assert.deepEqual(child.genotype,mother.genotype);
     else {
-      assert.match(child.genotype[5],/\(2\)/);
-      assert.deepEqual(child.dreamStats.evolution,{tested:2,before:34,after:30,accepted:true});
+      assert.match(child.genotype.at(-4),/\(2\)/);
+      const e=child.dreamStats.evolution;
+      assert.deepEqual([e.tested,e.before,e.after,e.variants],[2,34,30,1]);
+      assert.ok(e.best.memory<=e.baseline.memory && e.best.fifo<e.baseline.fifo);
+      assert.ok(e.baseline.cpu>=0 && e.best.cpu>=0);
       assert.notEqual(child.dreamStats,mother.dreamStats);
     }
   }
@@ -150,6 +153,81 @@ test("CELL/1 conserva statistiche e dati verificati senza fissare i pesi pendent
   assert.equal(packet.dream.find(r=>r.input==="5").output,"120");
   assert.equal(packet.dream.find(r=>r.input==="4").fissato,false);
   assert.equal(packet.dream.find(r=>r.input==="3").memoria,false);
+});
+
+test("Fitness combina mutazioni di registro e conserva la FIFO originale",async t=>{
+  const code=fs.readFileSync(new URL("../examples/fitness.cell",import.meta.url),"utf8");
+  const {video,cells}=await run(t,[10,10,11],code);
+  assert.deepEqual(video,["120","120","132"]);
+  const [parent,child]=cells.filter(c=>c.memoizable);
+  assert.equal(parent.genotype.length,11);
+  assert.equal(child.genotype.length,8);
+  assert.equal(child.dreamStats.evolution.variants,3);
+  assert.ok(child.genotype.includes("= base, (12)"));
+  const {compileKernelCode}=await import("../src/cellc/compile.mjs");
+  assert.deepEqual(compileKernelCode(child.genotype.join("; ")+";"),child.genotype);
+  const {evolveKernel,improves}=await import("../src/cellc/evolution.mjs");
+  const runtime={...parent.runtime,input:[{bytes:80,fifo:[{sealed:true}]}],output:[]};
+  const trial=evolveKernel({...parent,runtime});
+  assert.equal(trial.report.backlog,80);
+  assert.deepEqual(runtime.input[0].fifo,[{sealed:true}]);
+  const b={steps:10,cpu:30000,memory:500,fifo:100};
+  for (const change of [{memory:501},{fifo:101},{cpu:80000}])
+    assert.equal(improves({...b,steps:9,...change},b),false);
+});
+
+test("Fitness concorrente conserva i due Kernel, il collegamento tipizzato e una sola emissione",async t=>{
+  const code=fs.readFileSync(new URL("../examples/fitness-concorrente.cell",import.meta.url),"utf8");
+  const {video,cells}=await run(t,[],code);
+  assert.deepEqual(video,["42"]);
+  const mother=cells.find(c=>c.name==="Ricevitore");
+  const child=cells.find(c=>c.replicaOf===mother.name);
+  assert.ok(child);
+  const e=mother.dreamStats.evolution;
+  assert.ok(e.accepted && e.best.memory<e.baseline.memory);
+  assert.deepEqual([e.before,e.after,e.kernels,e.barriers],[16,16,2,10]);
+  assert.deepEqual(child.kernelKeys,mother.kernelKeys);
+  assert.equal(mother.entanglements.input.filter(b=>b.dynamic).length,1);
+  assert.ok(mother.genotype.includes("MUL @x, 6") && mother.genotype.includes("ADD @x, 3"));
+  assert.ok(child.genotype.includes("= x, (42)") && child.genotype.includes("= x, (43)"));
+  assert.notEqual(child.areas.Dream,mother.areas.Dream);
+  const replacement=child.genotype.join("; ").split("; BEGIN KERNEL; ")
+    .map(lines=>"{Kernel: "+lines+";}").join("\n");
+  const evolved=code.slice(0,code.indexOf("{Kernel:",code.indexOf("[Ricevitore]")))+
+    replacement+code.slice(code.indexOf("\n)",code.indexOf("[Ricevitore]")));
+  const fresh=await run(t,[],evolved);
+  assert.deepEqual(fresh.video,["42"]);
+  // The pending second delivery can be routed to the newly available clone.
+  const read=(cell,id)=>cell.areas.Dream.find(r=>r.input===id)?.output;
+  assert.equal(read(mother,"1"),"42");
+  assert.equal(read(child,"1"),"42");
+  assert.ok([mother,child].some(c=>read(c,"2")==="43"));
+  const receiver=fresh.cells.find(c=>c.name==="Ricevitore");
+  assert.equal(read(receiver,"1"),"42");
+  assert.equal(read(receiver,"2"),"43");
+  assert.ok(!fresh.cells.some(c=>c.replicaOf===mother.name));
+});
+
+test("Fitness automatica evita gli effetti di prova e rispetta NOT FITNESS",async t=>{
+  const code=fs.readFileSync(new URL("../native/tests/fitness-effects.cell",import.meta.url),"utf8");
+  for (const veto of [false,true]) {
+    const {cells,video}=await run(t,[10,11,12],veto ? code.replace("READ INPUT n;","NOT FITNESS; READ INPUT n;") : code);
+    assert.deepEqual(video,["70","77","84"]);
+    const parent=cells.find(c=>c.name==="Calcolo"),child=cells.find(c=>c.replicaOf==="Calcolo");
+    assert.ok(parent.genotype.includes("ADD @fattore, 2"));
+    assert.equal(child.genotype.includes("ADD @fattore, 2"),veto);
+    assert.equal(Boolean(parent.dreamStats.evolution?.accepted),!veto);
+  }
+  const visible=code.replace("OUTPUT = @n;","DREAM[8] = KERNEL[1]; OUTPUT = @n;");
+  const observed=await run(t,[10,11,12],visible);
+  assert.deepEqual(observed.video,["70","77","84"]);
+  assert.ok(observed.cells.find(c=>c.replicaOf==="Calcolo").genotype.includes("ADD @fattore, 2"));
+  const split=code.replace("ADD @fattore, 2;","DREAM[9] = @fattore; ADD @fattore, 2;");
+  const {video,cells}=await run(t,[10,11,12],split);
+  assert.deepEqual(video,["70","77","84"]);
+  const child=cells.find(c=>c.replicaOf==="Calcolo");
+  assert.ok(child.genotype.includes("ADD @fattore, 2"));
+  assert.equal(child.areas.Dream.find(row=>row.input==="9").output,"5");
 });
 
 test("Natural rifiuta input fuori dominio", async t => {

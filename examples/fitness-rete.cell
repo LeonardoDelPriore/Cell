@@ -1,0 +1,14 @@
+' Due scritture rendono veri i predicati osservati dal secondo Kernel.
+[Sorgente]({Kernel: INPUT; OUTPUT = 17; SLEEP;})
+[Ponte]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Somma](
+  {Kernel: DREAM[1] = INPUT; DREAM[2] = 25; SLEEP;}
+  {Kernel:
+    WAIT DREAM[1] != NULL;
+    WAIT DREAM[2] != NULL;
+    ADD DREAM[3], DREAM[1], DREAM[2];
+    OUTPUT = DREAM[3];
+    SLEEP;
+  }
+)
+= [Sorgente] = [Ponte] = [Somma] = [VIDEO-TEXT]
