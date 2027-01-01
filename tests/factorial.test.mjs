@@ -127,6 +127,18 @@ test("Fitness clona con Dream indipendente e mantiene un esecutore dopo il calo"
   assert.ok(responses.at(-1)[0]);
 });
 
+test("Fitness distingue un picco CPU dal costo persistente del fattoriale",async t=>{
+  let samples=[];
+  t.mock.method(process,"cpuUsage",start=>({user:start ? samples.shift() : 0,system:0}));
+  for (const persistent of [false,true]) {
+    samples=[0,46875,0,persistent ? 46875 : 0];
+    const {cells}=await run(t,[10,10]);
+    const report=cells.find(c=>c.memoizable).dreamStats.evolution;
+    assert.equal(report.accepted,!persistent);
+    assert.deepEqual(samples,[]);
+  }
+});
+
 test("Fitness verifica il campione completo e cambia solo la figlia",async t=>{
   for (const bad of [false,true]) {
     const {cells}=await run(t,[10,10],bad ? source.replace("3 = 6","3 = 99") : source);

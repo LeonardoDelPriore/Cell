@@ -1,3 +1,4 @@
+import {CPU_MARGIN_US,measureTrial} from "./fitness-cpu.mjs";
 import {isDeepStrictEqual} from "node:util";
 import {createCell} from "./cell.mjs";
 import {kernelSteps,readRegister} from "./kernel.mjs";
@@ -85,7 +86,7 @@ function evolveConcurrent(parent) {
     const code=createCell({name:parent.name,opcode:lines}).kernels[0];
     return {code,lines};
   });
-  const a=replayLanes(lanes,report.backlog), b=replayLanes(proposed,report.backlog);
+  const a=measureTrial(()=>replayLanes(lanes,report.backlog)), b=measureTrial(()=>replayLanes(proposed,report.backlog));
   const accepted=a.tested>0 && isDeepStrictEqual(a.journal,b.journal) &&
     improves(b.metrics,a.metrics);
   const best=accepted ? b.metrics : a.metrics;
@@ -204,7 +205,7 @@ function evaluate(cell,rows,pending) {
 
 export function improves(a,b) {
   return a.steps<=b.steps && a.memory<=b.memory && a.fifo<=b.fifo &&
-    a.cpu<=b.cpu+Math.floor(b.cpu/4)+32000 &&
+    a.cpu<=b.cpu+Math.floor(b.cpu/4)+CPU_MARGIN_US &&
     (a.steps<b.steps || a.memory<b.memory || a.fifo<b.fifo);
 }
 
@@ -224,13 +225,13 @@ export function evolveKernel(parent,requested=false) {
     report.backlog=backlog(parent);
     const rows=parent.areas.Dream.filter(r=>!r.memoria && r.fissato && r.output!=null);
     if (!rows.length) return {report};
-    const baseline=evaluate(parent,rows,report.backlog);
+    const baseline=measureTrial(()=>evaluate(parent,rows,report.backlog));
     if (!baseline) return {report};
     report.tested=rows.length;
     let best=baseline,opcode;
     for (const variant of variants) {
       try {
-        const trial=evaluate(variant,rows,report.backlog);
+        const trial=measureTrial(()=>evaluate(variant,rows,report.backlog));
         if (trial && improves(trial,baseline) && improves(trial,best)) {
           best=trial;
           opcode=variant.genotype;

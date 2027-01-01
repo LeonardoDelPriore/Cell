@@ -382,9 +382,29 @@ static bool same_network_result(V *a,V *b,V *flows,V *other_flows,const V *skip)
     }
     return true;
 }
+/* Replay only private images with the same recorded receipts. */
+static bool measure_network(const V *image,V *result,uint64_t budget,NetworkTrial *cost,const V *log) {
+    if (!simulate_network(result,budget,cost,log)) return false;
+    if (cost->cpu>CPU_MARGIN_US) {
+        uint64_t cpu[2];
+        for (int i=0;i<2;++i) {
+            V *state=copy(image);
+            NetworkTrial t={0};
+            bool ok=simulate_network(state,budget,&t,log) &&
+                t.ticks==cost->ticks && t.peak==cost->peak && t.bytes==cost->bytes &&
+                t.links==cost->links && t.waits==cost->waits && equal(cost->events,t.events,true) &&
+                same_network_result(result,state,cost->flows,t.flows,NULL);
+            cpu[i]=t.cpu;
+            drop(t.events); drop(t.flows); drop(state);
+            if (!ok) return false;
+        }
+        cost->cpu=median_cpu(cost->cpu,cpu[0],cpu[1]);
+    }
+    return true;
+}
 static bool network_improves(NetworkTrial a,NetworkTrial b) {
     return a.links<=b.links && a.waits<=b.waits && a.ticks<=b.ticks &&
-        a.peak<=b.peak && a.bytes<=b.bytes && a.cpu<=b.cpu+b.cpu/4+32000 &&
+        a.peak<=b.peak && a.bytes<=b.bytes && a.cpu<=b.cpu+b.cpu/4+CPU_MARGIN_US &&
         (a.links<b.links || a.waits<b.waits);
 }
 static V *network_metrics(NetworkTrial t) {
@@ -399,7 +419,7 @@ static V *select_network(const V *image,uint64_t budget,V *report,const V *sampl
     if (!image || !budget || budget>10000 || !valid_image(image) || (!log && !closed_network(image))) return NULL;
     V *original=copy(image), *selected=NULL;
     NetworkTrial base={0};
-    if (!simulate_network(original,budget,&base,log) ||
+    if (!measure_network(image,original,budget,&base,log) ||
         (sample && !equal(base.events,at(sample,4),true)) ||
         (actual && !same_network_result(original,actual,base.flows,base.flows,NULL))) {
         drop(base.events); drop(base.flows); drop(original); return NULL;
@@ -415,7 +435,7 @@ static V *select_network(const V *image,uint64_t budget,V *report,const V *sampl
         ++tested;
         V *trial=copy(candidate);
         NetworkTrial metrics={0};
-        if (simulate_network(trial,budget,&metrics,log) && equal(base.events,metrics.events,true) &&
+        if (measure_network(candidate,trial,budget,&metrics,log) && equal(base.events,metrics.events,true) &&
             same_network_result(original,trial,base.flows,metrics.flows,at(relay,ID)) &&
             network_improves(metrics,base) && network_improves(metrics,best)) {
             drop(selected); selected=candidate; candidate=NULL;

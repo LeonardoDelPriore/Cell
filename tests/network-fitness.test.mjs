@@ -69,7 +69,7 @@ test("La Fitness conserva la rete se le tre varianti costano troppa CPU",async t
   const {winner,report}=await selectNetwork(loaded,prepareExecution);
   assert.equal(report.baseline.cpu,1000);
   assert.equal(report.tested,3);
-  assert.equal(measured,4);
+  assert.equal(measured,1+3*3); // baseline plus three samples per slow variant
   assert.equal(report.plan,0);
   assert.equal(winner,loaded);
 });
@@ -110,7 +110,14 @@ test("Flusso continuo, due conferme e applicazione senza sostituire le FIFO",asy
   assert.equal(receiver.entanglements.input[0].from.name,"Natural");
 });
 
-test("Il replay di M2 non contatta il Bridge e conserva la replica",async t=>{
+for (const spike of [false,true]) test("Il replay di M2 non contatta il Bridge e conserva la replica"+
+    (spike ? " con picchi CPU alternati" : ""),async t=>{
+  let samples=0;
+  // Charge the combined plan in alternating windows. Without confirmation
+  // the two consecutive decisions never agree.
+  if (spike) t.mock.method(process,"cpuUsage",start=>({
+    user:start && ++samples%8===4 ? 46875 : 0,system:0
+  }));
   const {Bridge}=await import("../src/cellc/bridge.mjs");
   const bridge=new Bridge();
   t.after(()=>bridge.close());
@@ -136,6 +143,7 @@ test("Il replay di M2 non contatta il Bridge e conserva la replica",async t=>{
   });
   assert.deepEqual(output,events.map(e=>String(e.value+10)));
   assert.equal(seen.length,1,JSON.stringify(result.liveFitness));
+  if (spike) assert.equal(samples,10);
   assert.equal(seen[0].plan,3);
   assert.ok(seen[0].remote>0);
   assert.equal(new Set(sent.map(row=>String(row[2]))).size,sent.length);

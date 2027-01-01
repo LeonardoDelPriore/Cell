@@ -1,5 +1,6 @@
 import {writeRecord,forgetRecord} from "./fitness-journal.mjs";
 import {capture,unpackExecution} from "./checkpoint.mjs";
+import {CPU_MARGIN_US,measureNetwork} from "./fitness-cpu.mjs";
 import {isDeepStrictEqual} from "node:util";
 import {createCell, runLiving} from "./cell.mjs";
 import {encodeValue} from "./cell1.mjs";
@@ -239,7 +240,7 @@ async function simulate(initial,prepare,budget,live) {
 
 function better(a,b) {
   return a.links<=b.links && a.waits<=b.waits && a.steps<=b.steps &&
-    a.peak<=b.peak && a.bytes<=b.bytes && a.cpu<=b.cpu+b.cpu/4+32000 &&
+    a.peak<=b.peak && a.bytes<=b.bytes && a.cpu<=b.cpu+b.cpu/4+CPU_MARGIN_US &&
     (a.links<b.links || a.waits<b.waits);
 }
 
@@ -251,7 +252,7 @@ export async function selectNetwork(initial,prepare,budget=10000,live) {
   if (relay<0 && !initial.cells.some(c=>c.kernels.some(k=>k.some((s,i)=>s.wait && k[i-1]?.wait))))
     return {winner,report};
   let base;
-  try { base=await simulate(initial,prepare,budget,live); } catch { return {winner,report}; }
+  try { base=await measureNetwork(()=>simulate(initial,prepare,budget,live)); } catch { return {winner,report}; }
   if (!base || (live && !isDeepStrictEqual(base.effects,live.effects)) || (live && !isDeepStrictEqual(base.state.map(({flows,...s})=>s),live.actual))) return {winner,report};
   report.baseline=report.best=base.metrics;
   for (const mask of [1,2,3]) {
@@ -261,7 +262,7 @@ export async function selectNetwork(initial,prepare,budget=10000,live) {
       if (mask&1) bypass(candidate,candidate.cells[relay]);
       if ((mask&2) && !joinWaits(candidate.cells)) continue;
       report.tested++;
-      const trial=await simulate(candidate,prepare,budget,live);
+      const trial=await measureNetwork(()=>simulate(candidate,prepare,budget,live));
       if (!trial || !isDeepStrictEqual(trial.effects,base.effects) ||
           !base.state.every((state,i)=>(mask&1) && i===relay
             ? isDeepStrictEqual(state.dream,trial.state[i].dream)

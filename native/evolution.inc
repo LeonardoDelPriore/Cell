@@ -1,6 +1,12 @@
 /* A trial executes only the register subset against private copies.
    Measure the compact working set, not allocator capacity or the host heap. */
 uint64_t fitness_cpu_us(void);
+#define CPU_MARGIN_US 32000u
+
+static uint64_t median_cpu(uint64_t a,uint64_t b,uint64_t c) {
+    if (a>b) { uint64_t tmp=a; a=b; b=tmp; }
+    return c<a ? a : c>b ? b : c;
+}
 typedef struct {
     uint64_t steps, cpu, memory, fifo, tested;
 } Trial;
@@ -53,7 +59,7 @@ static bool replay_sample(const V *code,const V *input,const V *expected,Trial *
     drop(local); drop(k); drop(f); drop(cell); drop(sandbox);
     return ok;
 }
-static bool evaluate_variant(V *parent,V *code,uint64_t waiting,Trial *cost) {
+static bool evaluate_once(V *parent,V *code,uint64_t waiting,Trial *cost) {
     if (!valid_kernel(code,parent) || !pure_code(code) || anomalous(code)) return false;
     V *rows=at(parent,DREAM);
     uint64_t bytes=packed_bytes(code);
@@ -73,6 +79,20 @@ static bool evaluate_variant(V *parent,V *code,uint64_t waiting,Trial *cost) {
     }
     cost->cpu=fitness_cpu_us()-start;
     return cost->tested>0;
+}
+static bool same_cost(Trial a,Trial b) {
+    return a.steps==b.steps && a.memory==b.memory && a.fifo==b.fifo && a.tested==b.tested;
+}
+
+static bool evaluate_variant(V *parent,V *code,uint64_t waiting,Trial *cost) {
+    if (!evaluate_once(parent,code,waiting,cost)) return false;
+    if (cost->cpu>CPU_MARGIN_US) {
+        Trial extra[2]={0};
+        for (int i=0;i<2;++i)
+            if (!evaluate_once(parent,code,waiting,&extra[i]) || !same_cost(*cost,extra[i])) return false;
+        cost->cpu=median_cpu(cost->cpu,extra[0].cpu,extra[1].cpu);
+    }
+    return true;
 }
 /* Compact straight-line register writes. A read or control-flow boundary
    ends the search. Keep every operation capable of generating anomalies. */
@@ -182,7 +202,7 @@ static V *product_variant(const V *code) {
    steps as the stable signal and veto substantial measured regressions. */
 static bool improves(Trial a,Trial b) {
     return a.steps<=b.steps && a.memory<=b.memory && a.fifo<=b.fifo &&
-        a.cpu<=b.cpu+b.cpu/4+32000 &&
+        a.cpu<=b.cpu+b.cpu/4+CPU_MARGIN_US &&
         (a.steps<b.steps || a.memory<b.memory || a.fifo<b.fifo);
 }
 static bool replay_lane(V *code,V *key,V *journal,Trial *cost,bool verify,uint64_t *barriers) {
@@ -226,7 +246,7 @@ static bool replay_lane(V *code,V *key,V *journal,Trial *cost,bool verify,uint64
     return ok;
 }
 
-static bool replay_network(V *ks,V *journals,Trial *cost,bool verify,uint64_t waiting,uint64_t *barriers) {
+static bool replay_once(V *ks,V *journals,Trial *cost,bool verify,uint64_t waiting,uint64_t *barriers) {
     for (size_t j=0;j<ks->n;++j) {
         size_t bytes=packed_bytes(VAL(ks,j));
         if (!bytes) return false;
@@ -243,6 +263,23 @@ static bool replay_network(V *ks,V *journals,Trial *cost,bool verify,uint64_t wa
     cost->cpu=fitness_cpu_us()-start;
     cost->fifo=waiting*cost->steps;
     return cost->tested>0;
+}
+
+static bool replay_network(V *ks,V *journals,Trial *cost,bool verify,uint64_t waiting,uint64_t *barriers) {
+    if (!replay_once(ks,journals,cost,verify,waiting,barriers)) return false;
+    if (cost->cpu>CPU_MARGIN_US) {
+        Trial extra[2]={0};
+        for (int i=0;i<2;++i) {
+            uint64_t seen=0;
+            V *log=verify ? journals : map(MAP);
+            bool ok=replay_once(ks,log,&extra[i],verify,waiting,&seen) &&
+                seen==*barriers && same_cost(*cost,extra[i]) && (verify || equal(log,journals,true));
+            if (!verify) drop(log);
+            if (!ok) return false;
+        }
+        cost->cpu=median_cpu(cost->cpu,extra[0].cpu,extra[1].cpu);
+    }
+    return true;
 }
 
 static void record_trial(V *parent,V *child,Trial before,Trial best,bool accepted,
