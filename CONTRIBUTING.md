@@ -2,7 +2,7 @@
 
 Cell has a working compiler, a standalone Cell Machine and a browser debugger. Reports and proposals are welcome in English or Italian. Start with the [English](README.md) or [Italian](README.it.md) guide. Follow the [code of conduct](CODE_OF_CONDUCT.md) and send sensitive reports through the [security process](SECURITY.md).
 
-For Cell 0.4.0-beta.2, update [syntax](docs!syntax.md), the [Kernel manual](docs/kernel.md) and the [programming guide](docs/guida.md) together when behavior changes. Add expected outputs for complete guide programs in [the documentation tests](tests/documentation.test.mjs).
+For Cell 0.4.0-beta.3, update [syntax](docs!syntax.md), the [Kernel manual](docs/kernel.md) and the [programming guide](docs/guida.md) together when behavior changes. Add expected outputs for complete guide programs in [the documentation tests](tests/documentation.test.mjs).
 
 ## Reproduce a problem
 

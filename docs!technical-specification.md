@@ -1,6 +1,6 @@
 # CELL-0.2 — Foundational Technical Specification
 
-Historical context. For Cell 0.4.0-beta.2 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
+Historical context. For Cell 0.4.0-beta.3 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
 
 **Status:** Draft for discussion. This document records the author's clarified concept and separates it from implementation choices still to be validated. It is not a transcription of `docs/Documentazione originale/`. The transcriptions are in `docs/Documentazione originale/trascrizioni/`.
 

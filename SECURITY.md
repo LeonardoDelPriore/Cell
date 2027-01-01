@@ -1,6 +1,6 @@
 # Reporting a security issue
 
-Cell 0.4.0-beta.2 is an experimental prerelease. Use local, trusted programs and peers. The project has no published security support window for older revisions.
+Cell 0.4.0-beta.3 is an experimental prerelease. Use local, trusted programs and peers. The project has no published security support window for older revisions.
 
 ## Report privately
 

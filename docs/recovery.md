@@ -1,6 +1,6 @@
 # Persistenza e recupero delle Cell Machine
 
-[Cell 0.4.0-beta.2](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
+[Cell 0.4.0-beta.3](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
 
 La Machine esegue il programma e salva il suo stato. Il Monitor può riavviare un gruppo di processi. Un nodo blockchain può custodire e replicare le immagini anche su un computer privo di Cell Machine in esecuzione. Le tre funzioni si configurano separatamente. Cell Studio può essere chiuso.
 

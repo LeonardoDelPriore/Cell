@@ -4,6 +4,10 @@ This file is the dated record of what the official line can do. The language mod
 
 Project page: [umainnovation.com/cell](https://www.umainnovation.com/cell.html).
 
+## Cell 0.4.0-beta.3 · Audio and cold starts
+
+The Node.js parser validates numeric operands separately. The [Audio comparison](scripts/check-sync.mjs) verifies finite and looping execution across both Machines.
+
 ## Cell 0.4.0-beta.2 · Fitness
 
 Both Machines confirm high CPU samples with isolated replays. The [release notes](docs/release-0.4.md) describe the effect on factorial optimization and M2 coordination.

@@ -1,6 +1,6 @@
 # Cell Monitor su più computer
 
-[Cell 0.4.0-beta.2](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
+[Cell 0.4.0-beta.3](../CHANGELOG.md) · [Programming guide](../docs/guida.md) · Optional service documentation. Multi-host HTTPS validation is pending.
 
 Cell Studio controlla un servizio di gestione per computer, avviato con `fleet.mjs`. Il servizio resta in ascolto anche quando il Monitor locale è fermo. Può avviare soltanto il gruppo locale, i nodi blockchain e i profili di recupero registrati dall'operatore. La chiusura del browser lascia attivi i servizi.
 

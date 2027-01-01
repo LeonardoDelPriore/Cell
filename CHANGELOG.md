@@ -1,8 +1,18 @@
 # Cell release notes
 
-## 0.4.0-beta.2 · Prerelease
+## 0.4.0-beta.3 · Prerelease
 
 [Downloads and upgrade notes](docs/release-0.4.md)
+
+The Node.js compiler now validates operands separately, reducing the cost of the first numeric instruction on a cold start. Commas inside casts and quoted symbols stay within their operand.
+
+The Audio tests now start their two-second timeout when the Machine is ready. This fixes the Windows Node.js 24 timeout reported in beta.2. The tests still detect stalled execution. The C and Node.js comparison now checks a complete finite run as well as two cycles of the looping example.
+
+Audio timing, the native scheduler and the CELL/1 format are unchanged. Review exact VERSION checks when upgrading from beta.2.
+
+## 0.4.0-beta.2 · Prerelease
+
+[Beta.2 release](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.4.0-beta.2)
 
 The C and Node.js Machines now confirm CPU measurements above 32 ms with two isolated replays and use the median of the three samples. A single spike could previously reject a valid factorial optimization or prevent two consecutive network plans from agreeing during M2 replay. Sustained CPU regressions still block a variant. Replays use recorded Bridge responses and never repeat live deliveries.
 
