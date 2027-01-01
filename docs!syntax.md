@@ -1,12 +1,14 @@
 # Sintassi di Cell
 
-**Versione 0.3.0** · [Manuale delle primitive](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md) · [Note di versione](CHANGELOG.md)
+**Versione 0.4.0-beta.1** · [Manuale delle primitive](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md) · [Note di versione](CHANGELOG.md)
 
 Questa è la sintassi corrente del linguaggio. Si aggiorna qui, nello stesso punto, quando il linguaggio cresce. Le fotografie in `docs/Documentazione originale/` restano l'archivio. Non si rileggono per ricostruire questa sintassi.
 
 Ciò che non è scritto qui non è ancora sintassi.
 
-## Profilo nativo 0.4 in sviluppo
+Le Machine C e Node.js dichiarano `0.4.0-beta.1` con `VERSION`. CELL/1 identifica il formato binario e CEL/3 il protocollo di rete. Una stessa versione non implica la disponibilità degli stessi driver. Consultare i [limiti della beta](docs/release-0.4.md#migration-and-limits).
+
+## Profilo nativo 0.4.0-beta.1
 
 La [specifica CELL/1](docs/genome-0.4.md) definisce la rappresentazione comune di Genome, dati, codice RNA e checkpoint. La [guida C17](native/README.md) elenca le forme eseguibili oggi. Le regole seguenti riguardano il profilo 0.4.
 
@@ -1218,7 +1220,7 @@ Dopo il distacco di H entrambi i tratti dinamici percorrono I → J → G. Il ra
 
 Con `[RETE](1..(2..3,4..5,+),6)` F riceve invece da C ed E su due ingressi indipendenti. Il ramo vuoto non crea un passaggio diretto A → F. Aggiungendo G si apre il percorso A → G → F sul terzo ingresso di F.
 
-Con Cell 0.4 in sviluppo, C e Node.js accettano anche `=+>()` per trasformare uno stimolo in una cellula e inserirla in testa. Le parentesi vuote distinguono la conversione di un dato dall'innesto di una cellula già dichiarata. La conversione consuma `NULL` senza creare un membro. Un dato ordinario viene copiato in `DREAM[0]` della nuova cellula, che lo restituisce a ogni attivazione.
+Con Cell 0.4.0-beta.1, C e Node.js accettano anche `=+>()` per trasformare uno stimolo in una cellula e inserirla in testa. Le parentesi vuote distinguono la conversione di un dato dall'innesto di una cellula già dichiarata. La conversione consuma `NULL` senza creare un membro. Un dato ordinario viene copiato in `DREAM[0]` della nuova cellula, che lo restituisce a ogni attivazione.
 
 ```cell
 [Generatore]({Kernel: OUTPUT = 10; OUTPUT = NULL; OUTPUT = 20; OUTPUT = 30; SLEEP;})
@@ -1360,7 +1362,7 @@ Un'operazione successiva conserva le cause degli operandi anche quando riesce. I
 
 #### Domini numerici nella Machine C17 e in Node.js
 
-Il profilo nativo 0.4 in sviluppo usa gli stessi nomi di dominio del compilatore Node.js. Gli esempi [numeri.cell](native/examples/numeri.cell) e [precisione.cell](native/examples/precisione.cell) verificano i due motori sullo stesso sorgente. Il tag 0.3.0 conserva il comportamento della versione pubblicata.
+Il profilo nativo 0.4.0-beta.1 usa gli stessi nomi di dominio del compilatore Node.js. Gli esempi [numeri.cell](native/examples/numeri.cell) e [precisione.cell](native/examples/precisione.cell) verificano i due motori sullo stesso sorgente. Il tag 0.3.0 conserva il comportamento della versione pubblicata.
 
 - `ADD SUB MUL DIV MOD` accettano la forma a tre operandi oppure la forma breve che legge anche la destinazione. `NEG NOT ABS REAL IMAG CONJ` possono operare sul posto. L'indice della destinazione viene risolto una sola volta prima degli operandi.
 - Senza dominio esplicito il calcolo conserva il valore esatto, anche oltre 64 bit. `DIV DREAM[1], 1, 3;` produce `1/3`. `MUL DREAM[1], 3;` torna a `1`. La conversione a un intero tronca verso zero prima del riporto.
@@ -1687,9 +1689,9 @@ IF VERSION == '123456' : ...
 
 Ogni Cell Machine assegna alle cellule identificativi interni validi nel proprio contesto di esecuzione. Il programma Cell accede alle cellule tramite i riferimenti del linguaggio, per esempio `(Audio)`. I Kernel non possono leggere gli identificativi interni delle cellule. `MACHINE` identifica la macchina ospitante.
 
-### Verifica nel bootstrap 0.3.0
+### Verifica della versione della Machine
 
-Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.3.0'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
+Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.4.0-beta.1'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
 
 Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel in `SLEEP`. Le attivazioni dello stesso Kernel si accodano, mentre Kernel diversi possono procedere insieme. Gli aggiornamenti del Dream e il prelievo dalla FIFO avvengono in sezioni sincrone senza sospensioni. Ogni uscita serializza le proprie trasmissioni. In una trama ordinata, il risultato di un Kernel che ha concluso il ciclo può raggiungere la cellula successiva mentre un altro Kernel della stessa cellula è ancora in `DELAY` o in `WAIT`. Gli ordinatori continuano a regolare l'accesso agli ingressi di destinazione.
 
@@ -1957,7 +1959,7 @@ Con `CELL_NETWORK_FITNESS=1` la Cell Machine può valutare gli stessi piani ment
 2. Sulla copia ripete l'evento con la rete originale. Controlla che uscite e stato osservato coincidano con l'esecuzione reale. Prova quindi le varianti su copie indipendenti, confrontando anche Dream, connettori, FIFO e costo di esecuzione.
 3. Per applicare una modifica occorrono due finestre valide consecutive che selezionino lo stesso piano sulla stessa topologia. In presenza di repliche almeno una deve aver coinvolto il Bridge. La Machine aggiorna i legami o le attese locali al confine tra eventi. Restano in uso le cellule, i Dream e le FIFO reali. Lo stato delle copie di prova viene scartato.
 
-**Repliche.** La simulazione riutilizza le risposte confermate dalla Machine remota per le richieste osservate, nello stesso ordine. Una richiesta diversa per destinazione, canale o stimolo invalida la prova. Le copie non inviano pacchetti e non azionano dispositivi. La Machine remota continua a eseguire il proprio codice. La scelta vale per la parte locale della rete e verifica solo i percorsi effettivamente osservati.
+**Repliche.** La simulazione riutilizza le risposte confermate dalla Machine remota per le richieste osservate, nello stesso ordine. Una richiesta diversa per destinazione, canale o stimolo invalida la prova. Le copie non inviano pacchetti e non azionano dispositivi. La Machine remota continua a eseguire il proprio codice. Il confronto verifica solo i percorsi effettivamente osservati. La modifica dei Kernel replicati richiede anche il consenso descritto nella sezione successiva.
 
 **Limiti.** Una FIFO ancora occupata, una risposta incompleta, un cambiamento di topologia o una simulazione fuori budget impediscono la sostituzione. Se la rete resta sempre occupata può continuare a lavorare senza adottare alcuna variante. Restano fuori dalla prova a caldo, tra gli altri, audio, dipendenze temporali, RNA e riscritture dei collegamenti tramite `ADDRESS`. Una clonazione che cambia la rete richiede nuove osservazioni a topologia stabile.
 
@@ -1974,6 +1976,68 @@ Remove-Item Env:CELL_NETWORK_FITNESS
 ```
 
 Il resoconto `Live Fitness` indica il piano adottato e le finestre di valutazione. I risultati del programma devono restare gli stessi anche quando la Machine mantiene il piano 0.
+
+#### Fitness coordinata tra Machine
+
+Quando il piano 2 o 3 riguarda una madre con repliche, la Machine che distribuisce gli stimoli coordina il cambio. L'unità di voto è la replica. Anche due repliche ospitate sulla stessa Machine hanno sessioni distinte. La scelta richiede l'unanimità dei partecipanti coinvolti.
+
+La prima trasformazione distribuita riguarda un gruppo con un solo Kernel per cellula, codice iniziale coincidente e due attese consecutive della forma `WAIT DREAM[n] != NULL`. Si applicano gli stessi controlli della Fitness a caldo. L'unico Kernel si trova a riposo e nessun altro Kernel della cellula può riscrivere il primo valore durante la seconda attesa. Il coordinatore confronta la rete candidata con quella originale usando le risposte osservate. Ciascuna replica ricostruisce localmente la fusione alla posizione concordata. Il Bridge trasmette la decisione senza trasportare codice eseguibile o sostituire il Dream.
+
+1. Prima del prossimo evento, il coordinatore chiede di preparare la variante. Una replica occupata o con un Kernel incompatibile può rifiutare.
+2. Durante la preparazione il Kernel corrente rimane invariato. Un veto annulla le preparazioni precedenti e lascia invariati anche i legami della rete locale.
+3. Con tutti i voti favorevoli il coordinatore invia la conferma, raccoglie le risposte e installa la variante locale prima di ammettere il prossimo evento. Le FIFO, gli indirizzi e i Dream restano indipendenti.
+
+La barriera vale per il flusso coordinato, senza richiedere orologi sincronizzati. Se una conferma manca anche dopo i tentativi del Bridge, il coordinatore sospende la propagazione. Il registro facoltativo consente di riprendere la stessa decisione dopo il riavvio.
+
+[fitness-distribuita.cell](examples/fitness-distribuita.cell) crea una replica su M2 quando il dispositivo invia zero. Avviare il worker e il coordinatore in due terminali sullo stesso computer.
+
+```powershell
+.\cell04.exe worker 7042 M2
+```
+
+```powershell
+$env:CELL_NETWORK_FITNESS = '1'
+.\cell04.exe compile examples/fitness-distribuita.cell rete.cellg .
+.\cell04.exe distributed rete.cellg M1 M2 7042 --input 0 --input 1 --input 2 --input 3 --input 4 --input 5 --input 6
+Remove-Item Env:CELL_NETWORK_FITNESS
+```
+
+Con Node.js dalla radice del progetto si può eseguire lo stesso programma con `node src/cellc/cli.mjs run examples/fitness-distribuita.cell --out build/fitness-distribuita --peer M2 --input 0 --input 1 --input 2 --input 3 --input 4 --input 5 --input 6` e la stessa variabile d'ambiente. L'uscita attesa va da 10 a 16. Il contatore `coordinated` indica quante repliche hanno confermato il cambio, `aborted` quante proposte sono state annullate. Non servono nuove istruzioni Cell.
+
+#### Recupero del commit distribuito
+
+La decisione di commit è definitiva dal momento in cui il coordinatore la registra, prima di inviarla alle repliche. Una conferma persa provoca un nuovo tentativo con la stessa transazione. Una replica che ha già confermato restituisce il risultato senza fondere nuovamente le attese. Un veto prima della decisione continua ad annullare la preparazione.
+
+Per sopravvivere al riavvio abilitare la persistenza **prima della prova**. Usare percorsi privati persistenti e un registro esclusivo per ogni esecuzione. Le directory devono già esistere.
+
+| Dove | Impostazione | Contenuto |
+| --- | --- | --- |
+| Coordinatore | `CELL_FITNESS_JOURNAL` | File della decisione, stato locale, posizione negli eventi, partecipanti e sessioni da riprendere |
+| Worker CEL/3 | `CELL_FITNESS_STORE` | Directory con la replica preparata o aggiornata e l'ultima richiesta con la risposta |
+| Node.js con worker interni | `fitnessJournal` di `runProgram` oppure `CELL_FITNESS_JOURNAL` | Il registro del coordinatore comprende anche le copie dei worker locali |
+
+Esempio Linux, nel terminale del worker di [fitness-distribuita.cell](examples/fitness-distribuita.cell) eseguire prima i comandi seguenti.
+
+```sh
+mkdir -p -m 700 "$HOME/cell-m2"
+CELL_FITNESS_STORE="$HOME/cell-m2" ./cell04 worker 7042 M2
+```
+
+Nel terminale del coordinatore compilare una volta e avviare il programma.
+
+```sh
+mkdir -p -m 700 "$HOME/cell-m1"
+./cell04 compile examples/fitness-distribuita.cell rete.cellg .
+export CELL_NETWORK_FITNESS=1
+export CELL_FITNESS_JOURNAL="$HOME/cell-m1/decision.cellg"
+./cell04 distributed rete.cellg M1 M2 7042 --input 0 --input 1 --input 2 --input 3 --input 4
+```
+
+Se il processo si arresta durante il commit, riavviare prima i worker necessari con le stesse directory e identità, poi rieseguire lo stesso comando del coordinatore con gli stessi parametri. Il coordinatore riconosce il registro, completa il commit, ripristina la rete locale e salta gli stimoli già elaborati. L'uscita precedente non viene ristampata. Un registro incompatibile o una conferma ancora mancante impediscono di riprendere gli eventi. Conservare il registro per il tentativo successivo.
+
+Il registro copre la finestra del commit e viene rimosso dopo l'applicazione locale. Prima della decisione e durante la successiva elaborazione ordinaria valgono i meccanismi di checkpoint della Machine. Per esempio, rilanciare il comando dopo un'esecuzione conclusa senza registro avvia una nuova esecuzione. Il recupero automatico del cursore richiede una sequenza riproducibile di eventi CLI o un array `events` di Node.js. Per ingressi fisici in diretta occorre gestire anche la ripresa della sorgente esterna.
+
+I formati di ripristino sono privati di ciascun runtime. I peer C e Node.js possono collaborare via CEL/3. Ogni processo va riavviato con lo stesso runtime e la stessa versione usati per il salvataggio. Usare solo registri locali fidati, che possono contenere dati del Dream e identificativi privati di sessione.
 
 #### Verifica del Dream numerico
 
@@ -2349,7 +2413,7 @@ La tabella seguente distingue i limiti attuali dalle funzionalità sperimentali 
 
 ## Stato delle regole
 
-Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine 0.3.0 eseguono oggi dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
+Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine di riferimento 0.4.0-beta.1 eseguono dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
 
 | Regola | Stato nel bootstrap |
 | --- | --- |

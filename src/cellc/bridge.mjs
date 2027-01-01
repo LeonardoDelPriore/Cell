@@ -121,6 +121,13 @@ export class Bridge extends EventEmitter {
     const replicas = new Map();
     return {
       has: id => this.has(id),
+      fitness:(...args)=>this.fitness(...args),
+      fitnessCut:cell=>this.fitnessCut(cell),
+      holdFitness:(cells,hold)=>this.holdFitness(cells,hold),
+      recoverCut:(cell,cut,receive)=>{
+        replicas.set(cell.runtime.address,cell.runtime.machine);
+        return this.recoverCut(cell,cut,receive);
+      },
       install: (id, cell, signal, receive, _trace, bindings) => {
         replicas.set(cell.runtime.address, id);
         return this.install(id, cell, signal, receive, trace && observing(id) && (event => {
@@ -132,7 +139,7 @@ export class Bridge extends EventEmitter {
       close: async () => {
         for (const address of replicas.keys()) this.streams.get(address)?.detach();
         await Promise.allSettled([...replicas].map(([address, id]) =>
-          this.peers.has(id) && this.send(id, {type:"release", address}, AbortSignal.timeout(1500))));
+          !this.held.has(address) && this.peers.has(id) && this.send(id, {type:"release", address}, AbortSignal.timeout(1500))));
         replicas.clear();
       },
     };
@@ -156,6 +163,32 @@ export class Bridge extends EventEmitter {
     }
   }
 
+  held=new Set();
+  holdFitness(cells,hold) {
+    for (const {runtime:{address}} of cells) {
+      if (hold) this.held.add(address);
+      else this.held.delete(address);
+    }
+  }
+  async fitnessCut(cell) {
+    const {machine:id,address}=cell.runtime, port=this.peers.get(id);
+    if (port?.fitnessCut) return port.fitnessCut(address);
+    if (!(port instanceof Worker)) throw Error("Checkpoint Fitness richiede un worker o CEL/3");
+    return this.send(id,{type:"fitnessCut",address},AbortSignal.timeout(5000));
+  }
+  async recoverCut(cell,cut,receive) {
+    const {machine:id,address}=cell.runtime, port=this.peers.get(id);
+    if (port?.recoverCut && cut.native) port.recoverCut(address,cut);
+    else if (port instanceof Worker && !cut.native)
+      await this.send(id,{type:"recoverCut",cut},AbortSignal.timeout(5000));
+    else throw Error("Replica diversa dal registro Fitness");
+    this.streams.set(address,{port,receive,detach:()=>this.streams.delete(address)});
+  }
+  async fitness(cell,phase,tx,pc) {
+    const {machine,address}=cell.runtime;
+    return await this.send(machine,{type:"fitness",address,phase,tx,pc},AbortSignal.timeout(5000))===true;
+  }
+
   async install(id, cell, signal, receive, trace, bindings) {
     const genome = codeValue(genomeOf(cell,true), bindings);
     const names = replicaNames(genome, bindings);
@@ -170,7 +203,7 @@ export class Bridge extends EventEmitter {
       };
       const stop = () => {
         detach();
-        if (this.peers.get(id) === port)
+        if (!this.held.has(address) && this.peers.get(id) === port)
           this.send(id,{type:"release",address},AbortSignal.timeout(1500)).catch(()=>{});
       };
       signal?.addEventListener("abort",stop,{once:true});

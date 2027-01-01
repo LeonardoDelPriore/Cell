@@ -22,4 +22,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: node --check src/editor/editor.mjs
-      - run: node --test
+      - run: node --test --test-concurrency=1

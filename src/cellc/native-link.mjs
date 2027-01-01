@@ -1,3 +1,5 @@
+import {readRecord,writeRecord,forgetRecord} from "./fitness-journal.mjs";
+import {join} from "node:path";
 import {EventEmitter} from "node:events";
 import {createServer,connect} from "node:net";
 import {randomBytes} from "node:crypto";
@@ -66,9 +68,17 @@ export function channelKey(key) {
 // the polling rate and of other programs using the same Bridge.
 function replicaClient(port,options,version) {
   const copies=new Map();
+  port.fitnessCut=address=>{
+    const r=copies.get(address);
+    return {native:true,keys:r.keys,cursor:r.link.cursor()};
+  };
+  port.recoverCut=(address,cut)=>{
+    copies.get(address)?.link.close();
+    copies.set(address,{link:nativePort(options,cut.cursor),keys:cut.keys,tail:Promise.resolve()});
+  };
   port.on("close",()=>{for(const r of copies.values())r.link.close();copies.clear();});
-  return ({seq,address,type,index=0,stimulus,genome,portKeys})=>{
-    if(!["install","deliver","release"].includes(type)) throw Error("Operazione replica sconosciuta");
+  return ({seq,address,type,index=0,stimulus,genome,portKeys,phase,tx,pc})=>{
+    if(!["install","deliver","release","fitness"].includes(type)) throw Error("Operazione replica sconosciuta");
     if(!address) throw Error("Indirizzo replica mancante");
     if(type==="install"){
       if(copies.has(address)) throw Error("Replica già installata");
@@ -102,6 +112,20 @@ function replicaClient(port,options,version) {
     };
     const fail=error=>event({type:"failure",error:error.message});
     r.tail=r.tail.then(async()=>{
+      if (type==="fitness") {
+        const cursor=r.link.cursor();
+        let reply;
+        try { reply=await request({1:String(phase),2:String(tx),3:String(pc)}); }
+        catch (error) {
+          r.link.close();
+          r.link=nativePort(options,cursor);
+          throw error;
+        }
+        const [ok,epoch]=reply;
+        if (epoch!==String(tx)) throw Error("Fitness transaction mismatch");
+        port.emit("message",{seq,result:ok==="1"});
+        return;
+      }
       clearTimeout(r.timer);
       if(type==="release"){
         try {await request({1:"4"});}
@@ -112,13 +136,15 @@ function replicaClient(port,options,version) {
           {1:"2",2:channelKey(r.keys.input[index]??String(index+1)),3:stimulus});
       }
       port.emit("message",{seq,result:type==="install"?version:{outputs:[]}});
-    }).catch(error=>{port.emit("message",{seq,error:error.message});fail(error);});
+    }).catch(error=>{port.emit("message",{seq,error:error.message});if(type!=="fitness") fail(error);});
   };
 }
 
-export function nativePort(options) {
+export function nativePort(options,cursor) {
   const port=new EventEmitter(), token=randomBytes(16);
   let position=0n,tail=Promise.resolve(),closed=false,last=0;
+  if (cursor) { token.set(cursor.token); position=cursor.position; last=performance.now(); }
+  port.cursor=()=>({token:Buffer.from(token),position});
   port.transport="CEL/3";
   port.close=()=>{if (!closed) {closed=true;port.emit("close");}};
   port.postMessage=job=>{
@@ -192,7 +218,19 @@ export function nativeServer(options,deliver) {
     if (!seq) return encodeValue([options.machine,options.version,...(options.replicas?["replica/1"]:[])],true);
     const now=performance.now();
     expire(now);
-    const key=token.toString("hex"), prior=sessions.get(key);
+    const key=token.toString("hex");
+    const dir=options.fitnessStore??process.env.CELL_FITNESS_STORE;
+    const file=options.replicas && dir && join(dir,"fitness-"+key+".node");
+    if (file && !sessions.has(key) && seq>1n && sessions.size<64) {
+      const record=readRecord(file);
+      if (record) {
+        if (record.machine!==options.machine || record.key!==key) throw Error("Sessione Fitness incompatibile");
+        options.restore(key,record.cut);
+        sessions.set(key,{...record.last,time:now});
+        used+=record.last.size;
+      }
+    }
+    const prior=sessions.get(key);
     if (prior?.seq===seq && prior.request.equals(body) && prior.reply) return prior.reply;
     if(!prior && sessions.size>=64 && options.replicas){
       for(const [id,item] of sessions)if(item.released){
@@ -213,7 +251,13 @@ export function nativeServer(options,deliver) {
     const reply=encodeValue(await deliver(value,key),true);
     next.released=options.replicas && value[1]==="4";
     used+=reply.length;
-    next.reply=reply; next.size=reply.length+body.length;
+    next.size=reply.length+body.length;
+    if (file) {
+      if (["5","6"].includes(value[1]) && decodeValue(reply,true)[0]==="1") {
+        writeRecord(file,{key,machine:options.machine,cut:options.checkpoint(key),last:{...next,reply}});
+      } else if (["2","3","4"].includes(value[1]) || (value[1]==="7" && decodeValue(reply,true)[0]==="1")) forgetRecord(file);
+    }
+    next.reply=reply;
     return reply;
   }
   const server=listen(options,request=>{

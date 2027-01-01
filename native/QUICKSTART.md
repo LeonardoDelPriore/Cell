@@ -1,10 +1,22 @@
-# Cell 0.4.0-dev · Native CLI
+# Cell 0.4.0-beta.1 · Native CLI
 
 [Cell on GitHub](https://github.com/LeonardoDelPriore/Cell) · [CELL 1.0](LICENSE)
 
-Extract the complete archive. Open a terminal in the folder containing the executable. Use only trusted programs and binaries. This preview includes a subset of Cell and a text output device. Node.js is unnecessary. Use [0.3.0](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) for Studio and interactive examples.
+Extract the complete archive and open a terminal in its directory. Run only trusted programs. This beta includes a C17 compiler and a native Machine for a subset of Cell. Use the source package with Node.js 22 or 24 for Studio, interactive debugging and the mTLS gateway.
 
-Estrai tutto l'archivio e apri il terminale nella cartella dell'eseguibile. Usa solo sorgenti e binari fidati. Questa anteprima comprende un sottoinsieme del linguaggio e l'uscita testuale. Funziona senza Node.js. Per Studio e gli esempi interattivi usa la 0.3.0.
+Estrai l’archivio e apri il terminale nella sua cartella. Esegui solo programmi fidati. Il compilatore C17 e la Machine nativa funzionano senza Node.js. Per Studio, debug interattivo e gateway mTLS usa i sorgenti della stessa beta con Node.js 22 o 24.
+
+## Distributed Fitness / Fitness distribuita
+
+Run `./cell04 worker 7042 M2` in a separate terminal. In the main terminal set `CELL_NETWORK_FITNESS=1`, compile `examples/fitness-distribuita.cell` to `rete.cellg` and run `./cell04 distributed rete.cellg M1 M2 7042 --input 0 --input 1 --input 2 --input 3 --input 4`. The expected values are 10 through 14. La prova usa due processi locali. Before startup, set `CELL_FITNESS_STORE` on the worker to an existing private directory and `CELL_FITNESS_JOURNAL` on the coordinator to a unique file path in a private directory. After an interrupted commit restart the worker and repeat the same coordinator command. Keep the same binary, Genome, inputs and paths. Recovery ends when the commit record is cleared.
+
+Per riprendere un commit interrotto, prima dell'avvio assegnare al worker una directory privata esistente con `CELL_FITNESS_STORE` e al coordinatore un percorso di file esclusivo con `CELL_FITNESS_JOURNAL`. Riavviare prima il worker, poi ripetere lo stesso comando con identici Genome, percorsi e ingressi. Il registro riguarda solo il commit e viene rimosso quando la decisione è applicata.
+
+## Compatibility / Compatibilità
+
+Check that `./cell04 --version` reports `0.4.0-beta.1`. Recompile development Genomes from their .cell sources. Keep your previous snapshots and test migration on copies.
+
+Verifica la versione con `./cell04 --version`. Ricompila i Genome di sviluppo dai sorgenti .cell. Conserva gli snapshot precedenti e prova la migrazione su copie.
 
 ## JSON
 
@@ -23,7 +35,7 @@ Run the following commands in the extracted directory, using the local executabl
 .\cell04.exe run rete.cellg
 ```
 
-## Linux x64
+## Linux x64 / ARM64
 
 ```sh
 ./cell04 --version

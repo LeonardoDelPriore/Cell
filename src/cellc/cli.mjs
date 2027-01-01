@@ -313,7 +313,7 @@ try {
         });
         if (result.liveFitness) {
           const {plan,windows,remote}=result.liveFitness;
-          console.error(`Live Fitness plan=${plan} windows=${windows} remote=${remote}`);
+          console.error(`Live Fitness plan=${plan} windows=${windows} remote=${remote} coordinated=${result.liveFitness.coordinated} aborted=${result.liveFitness.aborted} recovered=${result.liveFitness.recovered??0}`);
         }
         if (result.networkFitness) {
           const {plan,tested,baseline:a,best:b}=result.networkFitness;

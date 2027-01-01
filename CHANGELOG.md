@@ -1,6 +1,12 @@
 # Cell release notes
 
-## Unreleased · Cell 0.4
+## 0.4.0-beta.1 · Prerelease
+
+[Downloads, first run and migration](docs/release-0.4.md) · [Native profile](native/README.md) · [Language reference](docs!syntax.md)
+
+The C and Node.js Machines share the same VERSION. Recompile development Genomes and review comparisons against 0.3.0. The stable 0.3.0 tag remains available.
+
+- Added opt-in live network Fitness and coordinated WAIT fusion across C and Node.js replicas. A veto cancels preparation. A private, opt-in decision journal can resume interrupted commits after coordinator and CEL/3 replica restarts. See [recovery](docs!syntax.md#recupero-del-commit-distribuito). See [distributed Fitness](docs!syntax.md#fitness-coordinata-tra-machine).
 
 - Compiled symbol sequences with shared cell references, keyboard-driven insertion and removal, and parallel n-1=n collectors in C. Added cross-engine tests for repeated positions and custom receivers.
 - Added multi-criterion Kernel ORDER in C and portable CELL/1, including nested fields, projections and per-group MIDDLE traversal. Recompile development Genomes that used the earlier scalar ORDER encoding.

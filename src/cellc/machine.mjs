@@ -594,7 +594,7 @@ export class Machine {
         rows.push(row);
       }
       Object.assign(row,{output,memoria:true,fissato:false});
-      row.frequenza++;
+      row.frequenza=(row.frequenza ?? 0)+1;
     }
     for (const input of pending.keys()) this.notify(cell,"DREAM[" + input + "]");
     this.notify(cell,"DREAM");

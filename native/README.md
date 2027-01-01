@@ -1,4 +1,4 @@
-# Cell 0.4 · Profilo nativo sperimentale
+# Cell 0.4.0-beta.1 · Profilo nativo C17
 
 [Specifica del Genome binario](../docs/genome-0.4.md) · [Sintassi](../docs!syntax.md) · [Esempio completo](examples/condivisa.cell)
 
@@ -6,7 +6,7 @@
 
 [risveglio.cell](../examples/risveglio.cell) coordina due Kernel tramite `WAIT STATE(KERNEL[1]) == SLEEP` e `WAKE KERNEL[1]`. [sospensione.cell](../examples/sospensione.cell) interrompe un `DELAY` e mostra 10. Lo scheduler C esegue a turno un'istruzione per Kernel pronto e conserva i contesti nei checkpoint.
 
-Il compilatore e l'interprete usano C17 e i moduli per interi e razionali di [imath](imath/README.md), inclusi nei sorgenti. L'eseguibile `cell04` compila il sorgente, salva il programma in formato CELL/1, lo carica e ne esegue i Kernel senza Node.js. Questo è un primo profilo di sviluppo. Per le funzioni non ancora migrate resta disponibile la [0.3.0](../README.it.md).
+Il compilatore e l'interprete usano C17 e i moduli per interi e razionali di [imath](imath/README.md), inclusi nei sorgenti. L'eseguibile `cell04` compila il sorgente, salva il programma in formato CELL/1, lo carica e ne esegue i Kernel senza Node.js. Per Studio e le funzioni non ancora migrate usa la [versione Node.js della beta](../README.it.md). I [pacchetti](../docs/release-0.4.md) includono le librerie necessarie alla CLI.
 
 ## Politiche del ciclo vitale
 
@@ -59,7 +59,7 @@ node scripts/compare-native.mjs build/local04/cell04
 
 Su Windows aggiungi `.exe` al percorso del secondo comando. La directory include [istruzioni di avvio](QUICKSTART.md), logo, licenza, librerie, device e sorgenti di esempio. Per eseguire il pacchetto nativo basta un terminale. Node.js serve per il confronto.
 
-Lo script esegue entrambi i motori sugli stessi [esempi di riferimento](examples.txt) e sui [nuovi esempi](expected.json). Confronta testi e ordine dei fotogrammi VIDEO, compreso il caso senza output. Un esito positivo non implica che i due motori condividano lo stesso formato binario, lo scheduler o tutti i device. Qualsiasi nuova funzionalità comune deve avere una prova di confronto prima della beta.
+Lo script esegue entrambi i motori sugli stessi [esempi di riferimento](examples.txt) e sui [nuovi esempi](expected.json). Confronta testi e ordine dei fotogrammi VIDEO, compreso il caso senza output. Un esito positivo non implica che i due motori condividano lo stesso formato binario, lo scheduler o tutti i device. Qualsiasi nuova funzionalità comune deve avere una prova di confronto prima di essere integrata.
 
 ## Prima esecuzione
 
@@ -157,6 +157,10 @@ La destinazione deve essere nuova. Per confrontare i due motori eseguire `node s
 ## Simulazione della rete
 
 Con `CELL_NETWORK_FITNESS=1`, `cell04 events` e `cell04 distributed` valutano anche le [reti in esecuzione](../docs!syntax.md#fitness-a-caldo). Le copie riutilizzano le risposte del Bridge. Dopo due prove concordi a rete stabile la Machine può aggiornare i legami e le attese locali. Esempio in [fitness-live.cell](../examples/fitness-live.cell).
+
+Con [fitness-distribuita.cell](../examples/fitness-distribuita.cell) la madre e le repliche concordano anche la fusione di due attese. Un veto lascia attivo il codice precedente. Un commit incerto ferma il flusso. Con `CELL_FITNESS_JOURNAL` e `CELL_FITNESS_STORE` si può [riprendere la decisione dopo un arresto](../docs!syntax.md#recupero-del-commit-distribuito). Vedere [protocollo del Bridge](../docs/bridge-0.4.md#voto-della-fitness) e [prova con due Machine](../docs!syntax.md#fitness-coordinata-tra-machine).
+
+Per verificare il contenuto della distribuzione dopo `cmake --install build/native --prefix build/preview04`, eseguire `node scripts/check-preview.mjs build/preview04`. Il controllo copia la distribuzione in una cartella temporanea, compila ogni esempio incluso ed esegue due prove. Le verifiche richiedono Node.js, l'eseguibile nativo funziona autonomamente.
 
 Con `CELL_NETWORK_FITNESS=1`, `cell04 run` valuta la rete prima dell'avvio. [network-fitness.inc](network-fitness.inc) esegue le copie con lo scheduler ordinario, intercetta le uscite e confronta i flussi prima di scegliere un collegamento diretto o una sincronizzazione congiunta. [Sintassi, condizioni e prova con fitness-rete.cell](../docs!syntax.md#fitness-della-rete-completa).
 

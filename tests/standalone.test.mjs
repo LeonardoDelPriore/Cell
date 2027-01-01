@@ -119,7 +119,7 @@ test("l'indirizzo pubblico espone solo identità e versione", async t => {
   t.after(machine.close);
   const directory = await machine.address();
   assert.equal((await fetch(machine.url + "/api/machines")).status, 401);
-  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.3.0"}]});
+  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.4.0-beta.1"}]});
   assert.equal((await fetch(directory + "/api/studio/run", {method:"POST"})).status, 404);
 });
 
@@ -132,6 +132,11 @@ test("esempi reali sulla Cell Machine indipendente", {timeout:60000}, async t =>
     "keyboard-video": ["a","b"],
     "dispositivi": ["a","a","b","b","10,20"],
     "fattoriale": ["120"],
+    "fitness": ["60"],
+    "fitness-concorrente": ["42"],
+    "fitness-rete": ["42"],
+    "fitness-live": ["15"],
+    "fitness-distribuita": ["15"],
     ...JSON.parse(await readFile(path.join(root,"tests/fixtures/core-0.3.json"),"utf8")),
     "hello-cell": ["Hello","Helloa","Hello"],
     "ciclo-continuo": ["42","42","42","42","42"],

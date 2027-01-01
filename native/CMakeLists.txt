@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.19)
 project(CellGenome VERSION 0.4.0 LANGUAGES C)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cell.h" version_line REGEX "^#define CELL_VERSION ")
+string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+[-.a-zA-Z0-9]*" CELL_RELEASE "${version_line}")
+if(NOT CELL_RELEASE MATCHES "^${PROJECT_VERSION}(-|$)")
+  message(FATAL_ERROR "CELL_VERSION and project version disagree")
+endif()
+message(STATUS "Cell ${CELL_RELEASE}")
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -40,6 +46,8 @@ install(FILES "${root}/examples/json-storage.cell" "${root}/examples/json-storag
 install(DIRECTORY examples/ DESTINATION examples FILES_MATCHING PATTERN "*.cell")
 install(FILES "${root}/examples/contatore.cell" "${root}/examples/fattoriale.cell"
               "${root}/examples/orologio.cell" "${root}/examples/rna.cell" DESTINATION examples)
+install(FILES "${root}/examples/fitness-rete.cell" "${root}/examples/fitness-live.cell"
+              "${root}/examples/fitness-distribuita.cell" DESTINATION examples)
 install(FILES "${root}/examples/brilla.cell" "${root}/examples/bridge.cell"
               "${root}/examples/clone-dream.cell" "${root}/examples/clone-input.cell"
               "${root}/examples/cicli-remoti.cell" "${root}/examples/kernel-remoti.cell" DESTINATION examples)

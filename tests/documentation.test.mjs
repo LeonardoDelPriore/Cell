@@ -26,7 +26,7 @@ test("the English and Italian introductions run the same Hello program", async t
 });
 
 test("local links in the public guides resolve with exact spelling", () => {
-  for (const file of [...guides, "CHANGELOG.md", "docs/guida.md", "docs/kernel.md", "docs/genome-0.4.md", "docs/bridge-0.4.md", "native/README.md", "docs/monitor.md", "docs/recovery.md", "public-monitor/README.md", "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
+  for (const file of [...guides, "CHANGELOG.md", "docs/guida.md", "docs/kernel.md", "docs/genome-0.4.md", "docs/bridge-0.4.md", "docs/device-0.4.md", "docs/release-0.4.md", "native/README.md", "docs/monitor.md", "docs/recovery.md", "public-monitor/README.md", "docs/runtime.md", "CONTRIBUTING.md", "SECURITY.md"]) {
     const markdown = read(file).replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
     for (const [, href] of markdown.matchAll(/(?:\]\(|src=")([^)"\s]+)/g)) {
       if (/^(https?:|#)/.test(href)) continue;
@@ -41,9 +41,11 @@ test("local links in the public guides resolve with exact spelling", () => {
 });
 
 test("source release metadata agrees with the Machine", () => {
-  assert.equal(MACHINE_VERSION, "0.3.0");
+  assert.equal(MACHINE_VERSION, "0.4.0-beta.1");
+  assert.ok(read("native/cell.h").includes('#define CELL_VERSION "' + MACHINE_VERSION + '"'));
+  assert.ok(read("native/QUICKSTART.md").includes(MACHINE_VERSION));
   assert.ok(read("CITATION.cff").split("\n").includes('version: "' + MACHINE_VERSION + '"'));
-  for (const file of [...guides, "CHANGELOG.md", "docs!syntax.md", "docs/kernel.md", "docs/guida.md"]) {
+  for (const file of [...guides, "CHANGELOG.md", "docs/release-0.4.md", "docs!syntax.md", "docs/kernel.md", "docs/guida.md"]) {
     assert.ok(read(file).includes(MACHINE_VERSION), file);
   }
 });

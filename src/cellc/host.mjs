@@ -1,11 +1,13 @@
+import { parentPort as workerPort } from "node:worker_threads";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { executableCode } from "./cell1.mjs";
 import { Machine } from "./machine.mjs";
 import { setTimeout } from "node:timers/promises";
 import { createCell, debugDream, openThreads } from "./cell.mjs";
+import { fitnessVote } from "./network-fitness.mjs";
 import { prepareExecution } from "./run.mjs";
 
-import { unpackExecution } from "./checkpoint.mjs";
+import { capture,unpackExecution } from "./checkpoint.mjs";
 import { acceptLink, BridgeLink } from "./link.mjs";
 
 // Only an operator can configure the network listener and its trust roots.
@@ -104,6 +106,27 @@ export function hostMachine(parentPort, workerData, saved = []) {
     return machine.version;
   }
 
+  function fitnessCut(address) {
+    const r=replicas.get(address);
+    if (!r || freezing) throw Error("Replica non disponibile per il recupero");
+    const {origin,debug,streaming}=r.request;
+    return {request:{address,origin,debug,streaming},
+      snapshot:capture(r.execution.machine,[r.cell],true),done:r.done,
+      vote:r.vote && {tx:r.vote.tx,pc:r.vote.pc}};
+  }
+  function recoverCut(cut) {
+    const {request,snapshot,done,vote}=cut;
+    if (snapshot.machine!==identity.id) throw Error("Machine Fitness diversa");
+    if (replicas.has(request.address)) return true;
+    install(request,snapshot);
+    const r=replicas.get(request.address);
+    r.done=done;
+    if (vote && !fitnessVote(r,{...vote,phase:5})) throw Error("Impossibile ripristinare il voto");
+    return true;
+  }
+  parentPort.fitnessCut=fitnessCut;
+  parentPort.recoverCut=recoverCut;
+
   async function deliver({address, index, stimulus, minimal}) {
     const replica = replicas.get(address);
     if (!replica) throw new Error("Replica assente");
@@ -131,11 +154,20 @@ export function hostMachine(parentPort, workerData, saved = []) {
           result = {machine:identity.id, version:identity.version, states:identity.states, cells:replicas.size, ...workerData.services?.()};
           break;
         case "install": result = install(request); break;
+        case "fitnessCut":
+        case "recoverCut":
+          if (parentPort!==workerPort) throw Error("Checkpoint riservato ai worker locali");
+          result=request.type==="fitnessCut"?fitnessCut(request.address):recoverCut(request.cut);
+          break;
+        case "fitness":
+          result=!freezing && fitnessVote(replicas.get(request.address),request);
+          break;
         case "release":
           replicas.get(request.address)?.lifetime.abort();
           result = replicas.delete(request.address);
           break;
         case "deliver":
+          if (replicas.get(request.address)?.vote) throw Error("Replica in votazione");
           try { result = await delivery.run(request, () => deliver(request)); }
           finally { request.completed = true; }
           break;
@@ -157,6 +189,7 @@ export function hostMachine(parentPort, workerData, saved = []) {
     for (const {execution} of replicas.values()) execution.thaw();
   };
   parentPort.freezeReplicas = async () => {
+    if ([...replicas.values()].some(r=>r.vote)) throw Error("Fitness in corso");
     freezing = true;
     return Promise.all([...replicas.values()].map(async ({request,execution})=>({
       request:{address:request.address,origin:request.origin,seq:request.seq,

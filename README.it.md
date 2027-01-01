@@ -6,12 +6,12 @@
 
 | Versione | Per chi | Come iniziare |
 | --- | --- | --- |
+| 0.4.0-beta.1 · beta | CLI nativa Windows x64, Linux x64 e ARM64. Studio e Machine di riferimento nei sorgenti | [Pacchetti e compatibilità](docs/release-0.4.md) · [Guida C17](native/README.md) |
 | [0.3.0 · pubblicata](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) | Studio, debug, device interattivi ed esempi in Node.js | [Scarica i sorgenti](https://github.com/LeonardoDelPriore/Cell/archive/refs/tags/v0.3.0.zip) ed esegui `node scripts/start.mjs` |
-| 0.4.0-dev · sviluppo locale | Compilatore C17 e Machine nativa da terminale, con un sottoinsieme del linguaggio | [Compila dai sorgenti locali](native/README.md) · [Formato CELL/1](docs/genome-0.4.md) |
 
-La prima distribuzione pubblica della 0.4 è prevista per la beta. La linea Node.js resta il riferimento per i test di compatibilità. Le modifiche locali al compilatore Node non alterano il tag 0.3.0.
+Scarica il pacchetto della tua piattaforma dalla [pagina delle release](https://github.com/LeonardoDelPriore/Cell/releases) e verifica il digest in `SHA256SUMS`. La CLI nativa funziona senza Node.js. Per Studio e il gateway mTLS usa i sorgenti della beta con Node.js 22 o 24.
 
-**0.3.0** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
+**0.4.0-beta.1** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
 
 [English](README.md) · **Italiano** · [Sintassi](docs!syntax.md) · [Esempi](examples/) · [Contribuire](CONTRIBUTING.md)
 
@@ -27,17 +27,27 @@ Una domanda guida lo sviluppo di Cell. Quando una cellula ha già risolto un pro
 = [HELLO] = [VIDEO-TEXT]
 ```
 
-1. `[HELLO]` contiene cinque cellule simbolo. Le due `l` occupano posti distinti.
+1. `[HELLO]` contiene cinque posizioni e quattro cellule simbolo. Le due posizioni della `l` fanno riferimento alla stessa cellula.
 2. `[VIDEO-TEXT]` usa la cellula [RasterizeText](library/RasterizeText.cell) per convertire il testo in pixel. L'ordinatore `1..n` collega i posti in sequenza.
 3. Il primo `=` invia uno stimolo nullo a `[HELLO]`. Il testo raggiunge `[VIDEO-TEXT]`.
 
 La [versione interattiva](examples/hello-cell.cell) aggiunge due filtri per la tastiera. Digitando aggiungi un simbolo. Con Backspace scolleghi l'ultimo posto.
 
-## Prova Cell 0.3.0
+## Prova la Machine nativa
+
+Estrai tutto il pacchetto e apri un terminale nella sua cartella. In PowerShell sostituisci `./cell04` con `.\cell04.exe`. Il programma produce `42`.
+
+```sh
+./cell04 --version
+./cell04 compile examples/condivisa.cell rete.cellg .
+./cell04 run rete.cellg
+```
+
+## Prova Studio dai sorgenti
 
 Clona il repository o scarica i sorgenti da GitHub. La versione sperimentale include il [set minimo del Kernel](docs!syntax.md#kernel-03). Per provare Studio e la Machine insieme esegui `node scripts/start.mjs` dalla radice e apri [Cell Studio](http://127.0.0.1:4174/). Seleziona `kernel-base.cell` e premi **Esegui**. I cinque valori attesi sono 42, 0, 256, 3 e 1. Ctrl+C arresta i due servizi.
 
-Usa Node.js 20.20.1 o una versione successiva compatibile. Esegui i comandi dalla cartella principale del progetto. Compilatore, runtime, editor e test usano i moduli inclusi in Node.js.
+Usa Node.js 22 o 24. Esegui i comandi dalla cartella principale del progetto. Compilatore, runtime, editor e test usano i moduli inclusi in Node.js.
 
 ### Da terminale
 

@@ -59,7 +59,25 @@ test("Una WAIT che non termina non è un risultato valido",async t=>{
 
 const liveSource=fs.readFileSync(new URL("../examples/fitness-live.cell",import.meta.url),"utf8");
 
+test("La Fitness conserva la rete se le tre varianti costano troppa CPU",async t=>{
+  const loaded=loadProgram(source,directory(t));
+  let measured=0;
+  t.mock.method(process,"cpuUsage",start=>{
+    if (!start) return {user:0,system:0};
+    return {user:++measured===1 ? 1000 : 100000,system:0};
+  });
+  const {winner,report}=await selectNetwork(loaded,prepareExecution);
+  assert.equal(report.baseline.cpu,1000);
+  assert.equal(report.tested,3);
+  assert.equal(measured,4);
+  assert.equal(report.plan,0);
+  assert.equal(winner,loaded);
+});
+
 test("Flusso continuo, due conferme e applicazione senza sostituire le FIFO",async t=>{
+  // Qui si verificano due voti concordi. Il carico dell'host può altrimenti
+  // far scartare una finestra correttamente, anche con le stesse FIFO.
+  t.mock.method(process,"cpuUsage",start=>({user:start ? 1000 : 0,system:0}));
   const output=[], actions=[];
   let graph, input, receiver, execution;
   async function* events() {
@@ -133,4 +151,119 @@ test("Una FIFO ancora piena rinvia la Fitness senza perdere dati",async t=>{
   assert.equal(result.liveFitness.plan,0);
   const cell=result.cells.find(c=>c.name==="Calcolo");
   assert.deepEqual(result.machine.fifoData(cell.runtime.output.find(c=>c.key==="5")),["1","2","3"]);
+});
+
+
+const distributedSource=fs.readFileSync(new URL("../examples/fitness-distribuita.cell",import.meta.url),"utf8");
+async function groupRun(t,mode) {
+  const {Bridge}=await import("../src/cellc/bridge.mjs");
+  const bridge=new Bridge(), votes=[], output=[];
+  t.after(()=>bridge.close());
+  for (const id of ["M2","M3"]) bridge.spawn(id);
+  const vote=bridge.fitness.bind(bridge);
+  bridge.fitness=async (cell,phase,tx,pc)=>{
+    const peer=cell.runtime.machine;
+    votes.push([peer,phase,tx]);
+    if (peer==="M3" && phase===5 && mode==="veto") return false;
+    const ok=await vote(cell,phase,tx,pc);
+    if (phase===6 && mode==="lost") throw Error("ACK perso");
+    return ok;
+  };
+  let execution;
+  async function* events() {
+    for (let value=0;value<9;value++) {
+      yield {type:"NATURAL",value};
+      await execution.drain();
+    }
+  }
+  const result=await runProgram(distributedSource.replace("CLONE 'M2';","CLONE 'M2';\n  IF DREAM[1] == 0 : CLONE 'M3';"),directory(t),undefined,{
+    machine:{bridge},networkFitness:true,events:events(),onExecution:e=>{execution=e;},
+    output:(_,line,frame)=>output.push(frame.text)
+  });
+  assert.deepEqual(output,Array.from({length:9},(_,i)=>String(10+i)));
+  const group=result.cells.filter(c=>c.name==="Calcolo" || c.replicaOf==="Calcolo");
+  assert.equal(group.length,3,JSON.stringify(votes));
+  for (const cell of group) {
+    assert.equal(cell.genotype.filter(s=>s.startsWith("WAIT ")).length,mode==="veto"?2:1);
+    assert.ok(cell.areas.Dream.every(row=>!Number.isNaN(row.frequenza)));
+  }
+  return {votes,stats:result.liveFitness};
+}
+test("M1, M2 e M3 installano insieme la stessa fusione delle WAIT",async t=>{
+  const {votes,stats}=await groupRun(t,"commit");
+  assert.equal(stats.coordinated,2);
+  assert.deepEqual(votes.map(x=>x[1]),[5,5,6,6]);
+});
+test("Il veto di M3 annulla anche la preparazione di M2",async t=>{
+  const {votes,stats}=await groupRun(t,"veto");
+  assert.ok(stats.aborted>0);
+  assert.equal(stats.plan,0);
+  assert.deepEqual(votes.slice(0,3).map(x=>x[1]),[5,5,7]);
+  assert.ok(!votes.some(x=>x[1]===6));
+});
+test("Un ACK di commit incerto interrompe il flusso",async t=>{
+  await assert.rejects(groupRun(t,"lost"),/Fitness distribuita incerta/);
+});
+
+
+test("Conferma persa e riavvio del coordinatore riprendono dal primo evento non emesso",async t=>{
+  const {Bridge}=await import("../src/cellc/bridge.mjs");
+  const dir=directory(t),file=path.join(dir,"decision.bin");
+  const output=[],events=Array.from({length:9},(_,value)=>({type:"NATURAL",value}));
+  async function attempt(fault,source=distributedSource) {
+    const bridge=new Bridge();
+    bridge.spawn("M2");
+    const deliver=bridge.fitness.bind(bridge);
+    let replies=0;
+    bridge.fitness=async (...args)=>{
+      const result=await deliver(...args);
+      if (args[1]===6) {
+        assert.equal(result,true);
+        replies++;
+        if (fault==="lost" || (fault==="once" && replies===1)) throw Error("ACK perso");
+      }
+      return result;
+    };
+    try {
+      return await runProgram(source,dir,undefined,{fitnessJournal:file,
+        machine:{bridge},networkFitness:true,events,output:(_,line,f)=>output.push(f.text)});
+    } finally { await bridge.close(); }
+  }
+  await assert.rejects(attempt("lost"),/Fitness distribuita incerta/);
+  assert.ok(fs.existsSync(file));
+  await assert.rejects(attempt(null,distributedSource+"\n"),/incompatibile/);
+  const resumed=await attempt("once");
+  assert.ok(resumed.liveFitness.recovered);
+  assert.equal(fs.existsSync(file),false);
+  assert.deepEqual(output,events.map(e=>String(10+e.value)));
+});
+
+
+test("Dopo un commit parziale M2 conferma e M3 completa senza ripetere gli eventi",async t=>{
+  const {Bridge}=await import("../src/cellc/bridge.mjs");
+  const dir=directory(t),file=path.join(dir,"partial.bin"),output=[];
+  const source=distributedSource.replace("CLONE 'M2';","CLONE 'M2';\n  IF DREAM[1] == 0 : CLONE 'M3';");
+  const events=Array.from({length:10},(_,value)=>({type:"NATURAL",value}));
+  const bridge=new Bridge(),applied=[];
+  t.after(()=>bridge.close());
+  bridge.spawn("M2"); bridge.spawn("M3");
+  const send=bridge.fitness.bind(bridge);
+  let split=true;
+  bridge.fitness=async (cell,phase,...args)=>{
+    const peer=cell.runtime.machine;
+    if (split && phase===6 && peer==="M3") throw Error("M3 irraggiungibile");
+    const result=await send(cell,phase,...args);
+    if (phase===6 && result) applied.push(peer);
+    return result;
+  };
+  const run=()=>runProgram(source,dir,undefined,{fitnessJournal:file,
+    machine:{bridge},networkFitness:true,events,output:(_,line,f)=>output.push(f.text)});
+  await assert.rejects(run(),/Fitness distribuita incerta/);
+  assert.deepEqual(applied,["M2"]);
+  split=false;
+  const result=await run();
+  assert.ok(result.liveFitness.recovered);
+  assert.deepEqual(applied.slice(1).sort(),["M2","M3"]);
+  assert.deepEqual(output,events.map(e=>String(e.value+10)));
+  assert.equal(fs.existsSync(file),false);
 });

@@ -1,1 +1,1 @@
-export const MACHINE_VERSION = "0.3.0";
+export const MACHINE_VERSION = "0.4.0-beta.1";

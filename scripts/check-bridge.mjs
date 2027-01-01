@@ -2,6 +2,7 @@ import {stream} from "../src/cellc/numbers.mjs";
 import {createServer,connect} from "node:net";
 import {existsSync,readFileSync,writeFileSync} from "node:fs";
 import {serveProgram} from "../src/cellc/native-bridge.mjs";
+import {replicaServer} from "../src/cellc/native-replicas.mjs";
 import {nativeRelay} from "../src/cellc/native-link.mjs";
 import {spawn,execFileSync} from "node:child_process";
 import {once} from "node:events";
@@ -209,6 +210,18 @@ try {
   assert.deepEqual(active.stdout.trim().split(/\r?\n/),liveValues.map(n=>String(10+n)));
   assert.match(active.stderr,/Live Fitness plan=3 windows=\d+ remote=[1-9]/);
   console.log("CEL/3 live network Fitness over mTLS OK");
+  const ballot=join(temp,"ballot.cellg");
+  execFileSync(cli,["compile","examples/fitness-distribuita.cell",ballot,"."],options);
+  const partner=replicaServer({machine:"M2",port:0});
+  servers.push(partner);
+  await once(partner,"listening");
+  for (const [kind,peer] of [["C",route],["Node",partner]]) {
+    const run=await promisify(execFile)(cli,["distributed",ballot,"M1","M2",String(peer.address().port),
+      ...liveValues.flatMap(n=>["--input",String(n)])],{...options,env:{...process.env,CELL_NETWORK_FITNESS:"1"}});
+    assert.deepEqual(run.stdout.trim().split(/\r?\n/),liveValues.map(n=>String(10+n)));
+    assert.match(run.stderr,/Fitness coordinated=1 aborted=0/);
+    console.log("C -> "+kind+" coordinated Fitness OK");
+  }
   const mixed=new Bridge(), delivered=[], rendered=[];
   try {
     await mixed.connectNative("M2",{port:route.address().port});
@@ -223,14 +236,15 @@ try {
         await new Promise(resolve=>setTimeout(resolve,80));
       }
     }
-    const result=await runProgram(readFileSync("examples/fitness-live.cell","utf8"),join(temp,"mixed"),undefined,{
+    const result=await runProgram(readFileSync("examples/fitness-distribuita.cell","utf8"),join(temp,"mixed"),undefined,{
       machine:{id:"M1",bridge:mixed},networkFitness:true,events:streamInputs(),
       output:(_,line,frame)=>rendered.push(frame.text)
     });
     assert.deepEqual(rendered,liveValues.map(n=>String(10+n)));
     assert.equal(new Set(delivered).size,delivered.length);
     assert.ok(result.liveFitness.remote>0 && result.liveFitness.plan===3,JSON.stringify(result.liveFitness));
-    console.log("Node -> C live network Fitness over mTLS OK");
+    assert.equal(result.liveFitness.coordinated,1,JSON.stringify(result.liveFitness));
+    console.log("Node -> C coordinated Fitness over mTLS OK");
   } finally { await mixed.close(); }
 } finally {
   for (const server of servers) server.close();

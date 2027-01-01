@@ -182,8 +182,16 @@ static V *replica_command(Session *slot,V **trial,V *msg,const char *name,int *a
     } else if (action==4) {
         drop(*trial); *trial=NULL; *active=0;
         V *ack=map(MAP); append(ack,index_key(0)); return ack;
-    } else if (!*trial || (action!=2 && action!=3)) return NULL;
+    } else if (!*trial || (action!=2 && action!=3 && (action<5 || action>7))) return NULL;
     V *cell=at(at(*trial,INSTANCES),1);
+    if (action>=5 && action<=7) {
+        uint64_t tx=number(at(msg,2));
+        bool ok=(action!=5 || !*active) && network_vote(*trial,action,tx,number(at(msg,3)));
+        V *answer=map(MAP);
+        append(answer,index_key(ok)); append(answer,index_key(tx));
+        return answer;
+    }
+    if (at(*trial,FITNESS_TX)) return NULL;
     if (action==2) {
         if (!send_input(cell,at(msg,2),at(msg,3))) return NULL;
         *active=1;
@@ -205,6 +213,7 @@ static V *replica_command(Session *slot,V **trial,V *msg,const char *name,int *a
 static void clear_session(Session *s) {
     drop(s->image); free(s->input.data); free(s->reply.data); memset(s,0,sizeof *s);
 }
+#include "fitness-journal.inc"
 static void request(Socket fd, Session *sessions,V **state,const char *name,
                     uint64_t in,uint64_t out,uint64_t input,uint64_t output,Hooks hooks) {
     Byte h[HEADER];
@@ -241,6 +250,12 @@ static void request(Socket fd, Session *sessions,V **state,const char *name,
         session=released;
     }
     if (!session) goto end;
+    char path[4096]={0};
+    if (!state && !replica_path(path,h+8)) goto end;
+    if (*path && !session->seq && seq>1) {
+        if (!restore_vote(session,path,h+8,name)) goto end;
+        used+=session->input.len+session->reply.len;
+    }
     if (session->seq==seq) {
         if (session->input.len==raw.len && !memcmp(session->input.data,raw.data,raw.len))
             send_frame(fd,h,session->reply);
@@ -257,6 +272,13 @@ static void request(Socket fd, Session *sessions,V **state,const char *name,
                  : replica_command(session,&trial,value,name,&active);
     if (writes.failed || !result || !encode(result,false,&response) ||
         used-session->input.len-session->reply.len+raw.len+response.len>4*CELL_LIMIT) goto end;
+    if (*path) {
+        unsigned action=(unsigned)number(at(value,1));
+        if ((action==5 || action==6) && number(at(result,1))) {
+            if (!save_vote(path,trial,seq,value,result)) goto end;
+        } else if (action>=2 && action<=4 && !forget_record(path)) goto end;
+        else if (action==7 && number(at(result,1)) && !forget_record(path)) goto end;
+    }
     if (state) { drop(*state); *state=trial; }
     else { drop(session->image); session->image=trial; session->active=active; }
     trial=NULL;
@@ -385,6 +407,110 @@ static V *rpc(Link *link,V *msg) {
     drop(msg);
     return reply;
 }
+typedef struct { Link *links; uint64_t epoch,events; unsigned changed,aborted; const char *journal; V *args; bool logged; } Council;
+
+static int vote_call(Link *link,unsigned action,uint64_t tx,uint64_t pc) {
+    V *msg=map(MAP);
+    append(msg,index_key(action)); append(msg,index_key(tx)); append(msg,index_key(pc));
+    V *reply=rpc(link,copy(msg));
+    for (unsigned retry=0;!reply && retry<4;++retry) {
+        pause_ms(100u<<retry);
+        reply=exchange(link->port,link->header,msg);
+    }
+    drop(msg);
+    int ok=at(reply,1) && number(at(reply,2))==tx ? (number(at(reply,1))==1) : -1;
+    drop(reply);
+    return ok;
+}
+static V *arguments_image(int argc,char **argv) {
+    V *args=map(MAP);
+    for (int j=3;j<argc;++j) append(args,blob(BRIDGE_TEXT,argv[j],strlen(argv[j])));
+    return args;
+}
+static bool log_commit(Council *c,V *cut,Link **ready,unsigned count) {
+    if (!c->journal) return true;
+    V *rec=map(MAP), *rows=map(MAP);
+    set(rec,1,copy(cut)); set(rec,2,copy(c->args)); set(rec,3,index_key(c->epoch));
+    set(rec,4,index_key(c->events)); set(rec,5,rows);
+    for (int i=0;i<CLIENTS && c->links[i].id;++i) {
+        Link *link=c->links+i;
+        V *row=map(MAP); append(rows,row);
+        set(row,1,index_key(link->id)); set(row,2,index_key(link->seq));
+        for (int j=0;j<4;++j) set(row,3+j,index_key(read_be(link->header+8+4*j,4)));
+        for (unsigned j=0;j<count;++j) if (link==ready[j]) set(row,7,index_key(1));
+    }
+    bool ok=write_record(c->journal,rec);
+    drop(rec);
+    if (ok) c->logged=true;
+    return ok;
+}
+/* Replay the exact original CEL/3 sequence for every participant, including
+   peers whose ACK may have been lost. The worker caches the reply. */
+static int recover_commit(Council *c,V **state) {
+    if (!c->journal) return 0;
+    FILE *f=fopen(c->journal,"rb");
+    if (!f) return errno==ENOENT ? 0 : -1;
+    fclose(f);
+    V *rec=load_binary(c->journal), *cut=at(rec,1), *rows=at(rec,5);
+    int status=-1;
+    if (!network_image_valid(cut) || !equal(at(rec,2),c->args,true) ||
+        !equal(at(cut,PROGRAM_IMAGE),at(*state,PROGRAM_IMAGE),true) ||
+        !equal(at(cut,PEERS),at(*state,PEERS),true) || !COUNT(rows) || COUNT(rows)>CLIENTS) goto done;
+    c->epoch=number(at(rec,3)); c->events=number(at(rec,4));
+    for (size_t i=0;i<COUNT(rows);++i) {
+        V *row=VAL(rows,i);
+        Link *link=c->links+i;
+        link->id=number(at(row,1)); link->seq=number(at(row,2));
+        V *cell=get(at(cut,INSTANCES),at(row,1));
+        if (!link->id || !link->seq || !at(cell,REMOTE_TO)) goto done;
+        link->port=(unsigned)number(get(at(cut,PEERS),at(cell,REMOTE_TO)));
+        if (!link->port) goto done;
+        memcpy(link->header,"CEL\003",4);
+        for (int j=0;j<4;++j) put_be(link->header+8+4*j,number(at(row,3+j)),4);
+        if (at(row,7)) {
+            if (vote_call(link,6,c->epoch,number(at(cut,FITNESS_PC)))!=1) goto done;
+            ++c->changed;
+        }
+    }
+    if (!c->changed || !forget_record(c->journal)) goto done;
+    drop(*state); *state=copy(cut);
+    fprintf(stderr,"Fitness recovered=%u\n",c->changed);
+    status=1;
+done:
+    drop(rec);
+    return status;
+}
+static int coordinate(V *s,V *candidate,void *context) {
+    Council *c=context;
+    uint64_t epoch=++c->epoch, pc=number(at(candidate,FITNESS_PC));
+    Link *ready[CLIENTS];
+    unsigned count=0;
+    int decision=1;
+    V *cells=at(s,INSTANCES);
+    for (size_t j=0;j<COUNT(cells);++j) {
+        V *cell=VAL(cells,j), *winner=get(at(candidate,INSTANCES),KEY(cells,j));
+        if (!at(cell,REMOTE_TO) || equal(at(cell,KERNELS),at(winner,KERNELS),true)) continue;
+        Link *peer=NULL;
+        for (int i=0;i<CLIENTS;++i)
+            if (c->links[i].id==number(at(cell,ID))) peer=c->links+i;
+        if (!peer || peer->active || count==CLIENTS) { decision=0; break; }
+        decision=vote_call(peer,5,epoch,pc);
+        if (decision!=1) break;
+        ready[count++]=peer;
+    }
+    /* After deciding, finish the same phase on every reachable participant.
+       Never resume delivery with an uncertain commit. */
+    if (decision==1 && !log_commit(c,candidate,ready,count)) {
+        fputs("Fitness journal write failed, delivery stopped\n",stderr);
+        return -1;
+    }
+    unsigned phase=decision==1 ? 6 : 7;
+    for (unsigned j=0;j<count;++j)
+        if (vote_call(ready[j],phase,epoch,pc)!=1) decision=-1;
+    if (decision==1) c->changed+=count;
+    else ++c->aborted;
+    return decision;
+}
 static bool check_peer(unsigned port,const char *name) {
     Byte h[HEADER]={'C','E','L',3};
     V *empty=null_value(), *answer=exchange(port,h,empty);
@@ -454,6 +580,8 @@ static int distributed(int argc,char **argv,V *program,Hooks hooks) {
     if (argc<6 || argc%2) return 2;
     V *s=birth(program), *one=index_key(1);
     Link links[CLIENTS]={0};
+    Council council={.links=links,.journal=getenv("CELL_FITNESS_JOURNAL"),.args=arguments_image(argc,argv)};
+    if (council.journal && !*council.journal) council.journal=NULL;
     int result=1;
     if (!machine_identity(s,argv[3])) goto end;
     V *peers=map(MAP); set(s,PEERS,peers);
@@ -469,7 +597,11 @@ static int distributed(int argc,char **argv,V *program,Hooks hooks) {
         }
         put(peers,name,index_key(port));
     }
-    if (!COUNT(peers) || !drive(s,links,hooks,NULL)) goto end;
+    if (!COUNT(peers)) goto end;
+    int recovered=recover_commit(&council,&s);
+    if (recovered<0) { fputs("Fitness journal unresolved or incompatible\n",stderr); goto end; }
+    if (!recovered && !drive(s,links,hooks,NULL)) goto end;
+    uint64_t skip=council.events;
     for (;i<argc;i+=2) {
         const unsigned char *p=(const unsigned char *)argv[i+1];
         const char *device=!strcmp(argv[i],"--keyboard") ? "KEYBOARD" :
@@ -484,16 +616,23 @@ static int distributed(int argc,char **argv,V *program,Hooks hooks) {
                 p+=strlen((const char *)p);
             }
             if (!value) goto end;
+            if (skip) { --skip; drop(value); continue; }
+            ++council.events;
             size_t count=device_push(s,device,one,value); drop(value);
             V *sample=count && network_enabled() ? network_begin(s) : NULL;
             if (!count || !drive(s,links,hooks,sample)) { drop(sample); goto end; }
-            network_finish(s,sample);
+            if (network_coordinate(s,sample,coordinate,&council)<0) {
+                fprintf(stderr,"Fitness transaction uncertain, delivery stopped\n"); goto end;
+            }
+            if (council.logged && !forget_record(council.journal)) goto end;
+            council.logged=false;
         }
     }
     result=0;
 end:
     if (!result && at(s,LIVE_FITNESS)) {
         V *live=at(s,LIVE_FITNESS);
+        if (council.epoch) fprintf(stderr,"Fitness coordinated=%u aborted=%u\n",council.changed,council.aborted);
         fprintf(stderr,"Live Fitness plan=%llu windows=%llu remote=%llu\n",
             (unsigned long long)number(at(live,9)),(unsigned long long)number(at(live,10)),
             (unsigned long long)number(at(live,8)));
@@ -501,7 +640,7 @@ end:
     if (!result) for (int j=0;j<CLIENTS && links[j].id;++j) {
         V *msg=map(MAP); append(msg,index_key(4)); drop(rpc(links+j,msg));
     }
-    drop(one); drop(s);
+    drop(council.args); drop(one); drop(s);
     return result;
 }
 int replica_cli(int argc,char **argv,V *program,Hooks hooks) {

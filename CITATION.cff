@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use Cell in your research, please cite this software and include the revision you tested."
 title: "Cell — Cellular Evolutionary Language"
 type: software
-version: "0.3.0"
+version: "0.4.0-beta.1"
 authors:
   - family-names: "Del Priore"
     given-names: "Leonardo"

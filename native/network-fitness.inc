@@ -203,9 +203,13 @@ static bool live_allowed(const V *s,bool injected) {
 }
 /* One in-flight ballot per CEL/3 replica session. A provisional genome
    never replaces Dream, execution frames or ports. */
+bool network_image_valid(const V *s) { return valid_image(s); }
 bool network_vote(V *s,unsigned action,uint64_t tx,uint64_t pc) {
     if (!s || !tx) return false;
     V *pending_vote=at(s,FITNESS_TX), *c=at(at(s,INSTANCES),1);
+    V *done=at(s,FITNESS_DONE);
+    if (done && tx<=number(at(done,1)))
+        return tx==number(at(done,1)) && action==number(at(done,2)) && pc==number(at(done,3));
     if (pending_vote && number(at(pending_vote,1))!=tx) return false;
     if (action==5) {
         if (pending_vote) return number(at(pending_vote,2))==pc;
@@ -221,10 +225,13 @@ bool network_vote(V *s,unsigned action,uint64_t tx,uint64_t pc) {
         return true;
     }
     if (action==6) {
-        if (!pending_vote || !c) return false;
+        if (!pending_vote || number(at(pending_vote,2))!=pc || !c) return false;
         set(c,KERNELS,copy(at(pending_vote,3)));
         set(c,ANCESTRY,copy(at(pending_vote,4)));
     } else if (action!=7) return false;
+    V *receipt=map(MAP);
+    append(receipt,index_key(tx)); append(receipt,index_key(action)); append(receipt,index_key(pc));
+    set(s,FITNESS_DONE,receipt);
     V *key=index_key(FITNESS_TX); erase(s,key); drop(key);
     return true;
 }
@@ -464,7 +471,25 @@ int network_coordinate(V *s,V *sample,NetworkBallot ballot,void *context) {
                     coordinated=true;
             }
             if (coordinated) {
-                vote=ballot ? ballot(s,candidate,context) : 0;
+                /* Build the post-decision checkpoint from the live state.
+                   Only the approved definitions and edges cross from the trial. */
+                V *cut=copy(s);
+                for (size_t j=0;j<members->n;++j) {
+                    V *dst=VAL(at(cut,INSTANCES),j), *next=get(at(candidate,INSTANCES),KEY(members,j));
+                    if (!equal(at(dst,KERNELS),at(next,KERNELS),true)) {
+                        set(dst,KERNELS,copy(at(next,KERNELS)));
+                        set(dst,ANCESTRY,copy(at(next,ANCESTRY)));
+                    }
+                }
+                if (plan&1) bypass_relay(cut);
+                set(cut,FITNESS_PC,copy(at(candidate,FITNESS_PC)));
+                V *stats=copy(report);
+                set(stats,5,index_key(plan)); set(stats,9,index_key(plan));
+                set(stats,8,index_key(number(at(prior,8))+COUNT(log)));
+                set(stats,10,index_key(number(at(prior,10))+1));
+                set(cut,LIVE_FITNESS,stats);
+                vote=ballot ? ballot(s,cut,context) : 0;
+                drop(cut);
                 commit=vote>0;
             }
         }

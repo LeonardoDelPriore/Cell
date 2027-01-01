@@ -1,5 +1,7 @@
 # Bridge CEL/3 tra Cell Machine C e Node.js
 
+[Cell 0.4.0-beta.1](release-0.4.md) · [Sintassi](../docs!syntax.md)
+
 Il Bridge collega una FIFO di uscita a un programma già caricato. Il ricevente conserva il proprio Dream fra le richieste. Ogni richiesta può produrre zero, uno o più stimoli di risposta. Il Kernel legge `INPUT` e scrive `OUTPUT` come in locale. Indirizzi, porte e ritrasmissioni sono responsabilità della Machine.
 
 Questo è il profilo sperimentale di Cell 0.4. CEL/3 usa una porta dedicata, distinta dal server HTTP di Studio e da CEL/1 e CEL/2 per le repliche Node.js. Un listener `worker` espone la capacità `replica/1` per installare una cellula ed eseguirne i Kernel. Il debug remoto completo resta sul protocollo Node.js.
@@ -183,11 +185,24 @@ Il mittente attende la risposta prima di inviare la voce seguente. Dopo una disc
 
 Il meccanismo è in memoria. Dopo il riavvio di un processo o la scadenza della sessione non è garantita la deduplicazione. Un errore dopo l'ultimo tentativo lascia incerto l'esito remoto. Il comando forward termina senza salvare la FIFO su disco. Questo profilo è pensato per programmi reattivi che terminano un'attivazione in tempi brevi. Il server C ammette fino a 10.000 turni per richiesta. Il timeout di lettura è di 5 secondi.
 
+## Voto della Fitness
+
+Il protocollo delle repliche usa tre azioni aggiuntive nella Dictionary CEL/3. La chiave 1 contiene la fase, la 2 il progressivo della proposta nella sessione e la 3 la posizione della prima WAIT a partire da 1. La risposta contiene il voto numerico (1 o 0) e il progressivo ricevuto. La sequenza CEL/3 di trasporto rimane indipendente e riconosce le ritrasmissioni dello stesso pacchetto.
+
+| Azione | Operazione |
+| --- | --- |
+| 5 | Prepara la fusione delle WAIT nella replica inattiva |
+| 6 | Installa il Kernel preparato per la proposta indicata |
+| 7 | Scarta la preparazione senza modificare il Kernel corrente |
+
+Usare peer aggiornati su entrambi i lati. Il voto è idempotente per sessione e transazione. Il coordinatore ritrasmette la stessa decisione se perde la risposta. Con il [registro di recupero](../docs!syntax.md#recupero-del-commit-distribuito) attivo, prima del primo COMMIT salva lo stato e i progressivi CEL/3. Prima della risposta positiva a PREPARE o COMMIT il worker salva la propria copia e la risposta. Al riavvio il token e il progressivo permettono di ritrovare la sessione sullo stesso endpoint. Il worker elimina la copia temporanea alla ripresa delle normali richieste o al rilascio. Le repliche estranee alla votazione richiedono la loro sessione ordinaria se non sono comprese nel checkpoint dei worker interni. Questa opzione non estende la persistenza a `forward` o ai collegamenti Studio CEL/1 e CEL/2. Vedere [Fitness coordinata](../docs!syntax.md#fitness-coordinata-tra-machine) per requisiti, limiti ed esempio.
+
 ## Verifica riproducibile
 
 ```sh
 node --test tests/native-bridge.test.mjs
 node scripts/check-bridge.mjs build/native/cell04
+node scripts/check-fitness-recovery.mjs build/native/cell04
 ```
 
-Per il secondo comando indicare il percorso dell'eseguibile locale. Il test usa OpenSSL per certificati temporanei. Copre le due direzioni, il calcolo sulla destinazione, il ritorno di reti annidate, una risposta persa, un'intestazione frammentata e la verifica dei certificati su loopback.
+Per gli ultimi due comandi indicare il percorso dell'eseguibile locale. La prova di recupero arresta e riavvia entrambi i processi prima e dopo la consegna di COMMIT e controlla che i nove valori siano prodotti una sola volta. Il test del Bridge usa OpenSSL per certificati temporanei. Copre le due direzioni, il calcolo sulla destinazione, il ritorno di reti annidate, una risposta persa, un'intestazione frammentata e la verifica dei certificati su loopback.

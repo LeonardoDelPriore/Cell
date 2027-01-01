@@ -6,12 +6,12 @@
 
 | Version | Use it for | Get started |
 | --- | --- | --- |
+| 0.4.0-beta.1 · beta | Native CLI for Windows x64, Linux x64 and Linux ARM64. Source includes Studio and the reference Machine | [Packages and migration](docs/release-0.4.md) · [C17 guide (IT)](native/README.md) |
 | [0.3.0 · published](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) | Studio, debugging, interactive devices and the Node.js examples | [Download source](https://github.com/LeonardoDelPriore/Cell/archive/refs/tags/v0.3.0.zip) and run `node scripts/start.mjs` |
-| 0.4.0-dev · local development | C17 compiler and native CLI for a subset of Cell | [Build from local source (IT)](native/README.md) · [CELL/1 format (IT)](docs/genome-0.4.md) |
 
-The first public 0.4 build is planned for beta. The Node.js implementation remains the compatibility reference. Local compiler changes leave the 0.3.0 tag intact.
+Choose an archive from [GitHub Releases](https://github.com/LeonardoDelPriore/Cell/releases) and verify its digest against `SHA256SUMS`. The native CLI runs without Node.js. For Studio and the mTLS gateway use the beta sources with Node.js 22 or 24.
 
-**0.3.0** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
+**0.4.0-beta.1** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
 
 **English** · [Italiano](README.it.md) · [Language reference](docs!syntax.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 
@@ -27,17 +27,27 @@ The question behind Cell is practical. When a cell has already solved a problem,
 = [HELLO] = [VIDEO-TEXT]
 ```
 
-1. `[HELLO]` holds five symbol cells. The two occurrences of `l` occupy different positions.
+1. `[HELLO]` has five positions and four symbol cells. Both positions for `l` refer to the same cell.
 2. `[VIDEO-TEXT]` uses the [RasterizeText cell](library/RasterizeText.cell) to turn symbols into pixels. The ordering `1..n` connects positions in sequence.
 3. The leading `=` sends a null stimulus to `[HELLO]`. The resulting text travels to `[VIDEO-TEXT]`.
 
 The [interactive version](examples/hello-cell.cell) adds two keyboard filters. Typing appends a symbol. Backspace detaches the last position.
 
-## Run Cell 0.3.0
+## Try the native Machine
+
+Extract the whole package and open a terminal in its directory. In PowerShell replace `./cell04` with `.\cell04.exe`. The program prints `42`.
+
+```sh
+./cell04 --version
+./cell04 compile examples/condivisa.cell rete.cellg .
+./cell04 run rete.cellg
+```
+
+## Run Studio from source
 
 Clone the repository or download its source from GitHub. The [Kernel instruction set](docs!syntax.md#kernel-03) is available in this experimental source release. Run `node scripts/start.mjs` from the repository root and open [Cell Studio](http://127.0.0.1:4174/). Run `kernel-base.cell` and check for 42, 0, 256, 3 and 1 in order. Ctrl+C stops both services.
 
-Use Node.js 20.20.1 or a compatible newer version. Run the commands from the repository root. The compiler, runtime, editor and test suite use Node's built-in modules.
+Use Node.js 22 or 24. Run the commands from the repository root. The compiler, runtime, editor and test suite use Node's built-in modules.
 
 ### Try the command line
 

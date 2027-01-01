@@ -4,6 +4,10 @@ This file is the dated record of what the official line can do. The language mod
 
 Project page: [umainnovation.com/cell](https://www.umainnovation.com/cell.html).
 
+## Cell 0.4.0-beta.1 · candidate freeze
+
+The [native CLI](native/README.md) and Node.js Machine use the same release version. See the [package guide](docs/release-0.4.md) for supported targets, CEL/3 recovery and migration.
+
 ## Cell 0.3.0 — source freeze
 
 The compiler, standalone Machine and Studio share a source baseline with domain-aware channels, dynamic orderings, cyclic Kernels, programmable FIFO forwarding and optional recovery services. The [release notes](CHANGELOG.md) describe scope and migration. Documentation tests run the [manual](docs/kernel.md) and [programming guide](docs/guida.md) examples. Earlier entries below preserve their original dates.
@@ -12,33 +16,17 @@ The compiler, standalone Machine and Studio share a source baseline with domain-
 
 Each anonymous string occurrence creates its own sequential tissue with a compiler-assigned numeric identifier. A named declaration binds the string tissue to the source label for later stimulation.
 
-## Cell 0.3.0 — source freeze
-
-The compiler, standalone Machine and Studio share a source baseline with domain-aware channels, dynamic orderings, cyclic Kernels, programmable FIFO forwarding and optional recovery services. The [release notes](CHANGELOG.md) describe scope and migration. Documentation tests run the [manual](docs/kernel.md) and [programming guide](docs/guida.md) examples. Earlier entries below preserve their original dates.
-
 ## 7 December 2026 — device source files
 
 Video, Audio, Printer, Keyboard and Mouse have their own `.cell` files under `devices/`. The text-to-pixel cell is `library/RasterizeText.cell`. Parenthesized names load files and bracketed names reuse existing declarations when composing tissues.
-
-## Cell 0.3.0 — source freeze
-
-The compiler, standalone Machine and Studio share a source baseline with domain-aware channels, dynamic orderings, cyclic Kernels, programmable FIFO forwarding and optional recovery services. The [release notes](CHANGELOG.md) describe scope and migration. Documentation tests run the [manual](docs/kernel.md) and [programming guide](docs/guida.md) examples. Earlier entries below preserve their original dates.
 
 ## 7 December 2026 — text rendering
 
 The `VIDEO-TEXT` tissue receives the ordered text stimulus. `RasterizeText` builds a monochrome frame from elementary Kernel operations and sends it to `Video`. Device metadata is declared outside the Kernel. `hello-cell`, `contatore` and `dispositivi` use this path. Cell Studio shows the frame on the transfer and at the video device.
 
-## Cell 0.3.0 — source freeze
-
-The compiler, standalone Machine and Studio share a source baseline with domain-aware channels, dynamic orderings, cyclic Kernels, programmable FIFO forwarding and optional recovery services. The [release notes](CHANGELOG.md) describe scope and migration. Documentation tests run the [manual](docs/kernel.md) and [programming guide](docs/guida.md) examples. Earlier entries below preserve their original dates.
-
 ## 7 December 2026 — local editor
 
 Cell Studio runs locally with `node src/editor/server.mjs`. It opens editable examples and records a run from the compiler and runtime. The trace shows values on bonds and sends, cell activations and output. The inspector follows the selected event through Dream, Kernel, Fitness and Cuore.
-
-## Cell 0.3.0 — source freeze
-
-The compiler, standalone Machine and Studio share a source baseline with domain-aware channels, dynamic orderings, cyclic Kernels, programmable FIFO forwarding and optional recovery services. The [release notes](CHANGELOG.md) describe scope and migration. Documentation tests run the [manual](docs/kernel.md) and [programming guide](docs/guida.md) examples. Earlier entries below preserve their original dates.
 
 ## 7 December 2026 — device tissues
 

@@ -99,7 +99,7 @@ static void alarm_event(const V *c, const V *k, const V *v, void *ctx) {
 }
 int main(int argc, char **argv) {
     if (argc==2 && !strcmp(argv[1],"--version")) {
-        puts("Cell 0.4.0-dev (C17, CELL/1)");
+        puts("Cell " CELL_VERSION " (C17, CELL/1)");
         return 0;
     }
     if (argc<3) {

@@ -50,7 +50,7 @@ async function test(cmd,args,label){
     const [line]=await once(child.stdout,"data",{signal:AbortSignal.timeout(10000)});
     const port=/:(\d+)/.exec(String(line))[1];
     await checkPeers(port);
-    for(const [name,events,want] of [...cases,["identity",[],["M2",label==="C"?"0.4.0-dev":MACHINE_VERSION,"77"]]]){
+    for(const [name,events,want] of [...cases,["identity",[],["M2",MACHINE_VERSION,"77"]]]){
       const source=name==="identity"?identity:"examples/"+name+".cell";
       const file=join(temp,name+".cellg");
       run("compile",source,file,".");

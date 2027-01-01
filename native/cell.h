@@ -25,7 +25,7 @@ enum Field {
     SCHEMA=40, FIXED, PERMUTATIONS, BRANCHES, SLOT, RELATIVE, FEEDBACK, ANCHOR,
     LIVE_TISSUES, ACTION, SELECTED, MATERIAL, GAPS, EXPORT_GRAPH, WRAP, ROOT_REF, FORMAT, IMPORTED,
     WATCHES=100, TRACKS, PASSAGES, TURN, EMITTED, LISTEN_SCOPE, TEMPLATE_ID, DIRECT, DESTINATIONS, KEY_BOOK, SYMBOL, OVERRIDES, REWIRED, PRIOR_STATUS, ARRIVALS, DISABLED, REQUESTS, PROPOSED, RETIRED, IDLE_SINCE, FITNESS_RUNS, STARTED, REPLICA_OF, REPLICAS, NEXT_REPLICA, HOST_NAME, HOST_VERSION, PEERS, CLONE_TO, REMOTE_TO, LOOPS, LEARNING, WEIGHTS,
-    DREAM_MODEL=140, DREAM_TOLERANCE, ASSESSMENT, LAST_LOAD, EVOLUTION, FLOW_IN, FLOW_OUT, TRANSIT, LIVE_FITNESS, FITNESS_TX, FITNESS_PC
+    DREAM_MODEL=140, DREAM_TOLERANCE, ASSESSMENT, LAST_LOAD, EVOLUTION, FLOW_IN, FLOW_OUT, TRANSIT, LIVE_FITNESS, FITNESS_TX, FITNESS_PC, FITNESS_DONE
 };
 enum DreamField { DREAM_CHECKS=1, DREAM_CORRECT, DREAM_ANTICIPATED, DREAM_HITS,
                   DREAM_COMPUTED, DREAM_LAST };
@@ -104,8 +104,9 @@ void network_receipt(V *sample,const V *cell,const V *port,const V *input,const 
 unsigned network_finish(V *image,V *sample);
 typedef int (*NetworkBallot)(V *image,V *candidate,void *context);
 int network_coordinate(V *image,V *sample,NetworkBallot ballot,void *context);
+bool network_image_valid(const V *s);
 bool network_vote(V *image,unsigned action,uint64_t tx,uint64_t pc);
-#define CELL_VERSION "0.4.0-dev"
+#define CELL_VERSION "0.4.0-beta.1"
 bool machine_identity(V *s,const char *name);
 V *machine_string(const char *text);
 V *cell_time(long long unix_ms);

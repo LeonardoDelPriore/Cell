@@ -3,7 +3,9 @@ import { Book } from "./book.mjs";
 import { isStream, anomalous, clearAnomaly, arithmetic, compare, comparisons, display, spelling, isCellCode } from "./numbers.mjs";
 import { compileCycle } from "./opcode.mjs";
 import { Machine, kernelRuntime } from "./machine.mjs";
-import { selectNetwork, liveFitness } from "./network-fitness.mjs";
+import {readRecord} from "./fitness-journal.mjs";
+import {createHash} from "node:crypto";
+import { selectNetwork, liveFitness, recoverFitness } from "./network-fitness.mjs";
 import { evolveKernel } from "./evolution.mjs";
 import { learn, predict } from "./dream.mjs";
 import { EventEmitter, once } from "node:events";
@@ -413,12 +415,14 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
   }
 
   // Keep the program alive between remote cycles, independently of debug clients.
+  const activePeers=new Set();
   function replicaReceiver(cell) {
     let finish;
     return event => {
       if (active.aborted) return;
       live?.receive(cell,event);
       if (event.type === "busy") {
+        activePeers.add(cell);
         if (!finish) schedule(new Promise(resolve=>{
           finish = resolve;
           active.addEventListener("abort",resolve,{once:true});
@@ -426,6 +430,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
         return;
       }
       if (event.type === "idle" || event.type === "failure") {
+        activePeers.delete(cell);
         if (finish) {
           active.removeEventListener("abort",finish);
           finish();
@@ -1231,6 +1236,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
     if (bond.downstream || tissue.exports) await runStimulatedCell(tissue,null,deliver,traceBond);
   }
 
+  let eventsProcessed=0;
   async function receiveEvents() {
     if (Array.isArray(events) && !events.length) return;
     await setImmediate();
@@ -1241,6 +1247,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
       const stimuli = type === "KEYBOARD" ? String(value ?? "") : [type === "NATURAL" ? String(Number(value)) : value];
       for (const stimulus of stimuli) {
+        if (++eventsProcessed <= (loaded.restart?.eventsProcessed??0)) continue;
         live?.begin({type,value:stimulus});
         for (const cell of devices) {
           if (type === "KEYBOARD") cell.lastKey = stimulus;
@@ -1262,7 +1269,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
           if (background.size) await setImmediate();
           // A native replica may ACK its input before the final output poll.
           // Bound the observation so an unrelated WAIT cannot stop the stream.
-          if (background.size && live && (live.awaitingPeer() ||
+          if (background.size && live && (activePeers.size || live.awaitingPeer() ||
               loaded.cells.some(c=>c.runtime.preparing && !c.runtime.retired))) {
             await new Promise(resolve=>{
               const done=()=>{
@@ -1274,7 +1281,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
               idleObservers.add(done);
             });
           }
-          await live?.finish();
+          await live?.finish(eventsProcessed);
         }
       }
     }
@@ -1424,7 +1431,7 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       }
     }
   }
-  return {machine, deliver, receiveEvents, setNetworkFitness, replayOutput:(cell,event)=>replicaReceiver(cell)(event), active, reportFailure, drain, freeze, thaw,
+  return {machine, replicaReceiver, deliver, receiveEvents, setNetworkFitness, replayOutput:(cell,event)=>replicaReceiver(cell)(event), active, reportFailure, drain, freeze, thaw,
     reconnect:(selection,addresses)=>reconnectGroup(machine,selectGroup(machine,selection),addresses),
     snapshot:selection=>capture(machine,selectGroup(machine,selection))};
 }
@@ -1444,12 +1451,25 @@ export async function runProgram(source, dir, execute, options = {}) {
     loaded=winner;
     loaded.networkFitness=report;
   }
+  const file=options.fitnessJournal??process.env.CELL_FITNESS_JOURNAL;
+  if (file && ((network && options.events) || fs.existsSync(file))) {
+    if (!Array.isArray(options.events)) throw Error("Registro Fitness richiesto senza sequenza di eventi riproducibile");
+    const identity=createHash("sha256").update(JSON.stringify([source,options.machine?.id,options.events,
+      loaded.cells.map(c=>[c.name,c.genotype])])).digest("hex");
+    const restart=readRecord(file);
+    if (restart) {
+      if (!network || restart.identity!==identity) throw Error("Registro Fitness incompatibile con questa esecuzione");
+      loaded={...unpackExecution(restart.snapshot),restart};
+    }
+    loaded.journal={file,identity};
+  }
   const execution = prepareExecution(loaded, execute, {...options,autonomous:true});
+  if (loaded.restart) await recoverFitness(loaded.restart,loaded,execution,file);
   const {deliver, receiveEvents, active, reportFailure, drain} = execution;
   options.onExecution?.(execution);
   const traceBond = options.trace && ((bond, stimulus) => options.trace({kind:"bond", bond, stimulus}));
   const [startup, input] = await Promise.allSettled([
-    runLiving(loaded.cells, null, deliver, loaded.entry, traceBond).catch(reportFailure),
+    loaded.restart ? Promise.resolve([]) : runLiving(loaded.cells, null, deliver, loaded.entry, traceBond).catch(reportFailure),
     receiveEvents().catch(reportFailure),
   ]);
   if (active.aborted) throw active.reason;
@@ -1457,6 +1477,9 @@ export async function runProgram(source, dir, execute, options = {}) {
   if (input.status === "rejected") throw input.reason;
   await drain();
   const chain = startup.value;
+  delete loaded.fitnessEpoch;
+  delete loaded.restart;
+  delete loaded.journal;
   persistCount(loaded.cells, dir);
   return {
     ...loaded,

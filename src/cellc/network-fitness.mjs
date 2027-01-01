@@ -1,3 +1,4 @@
+import {writeRecord,forgetRecord} from "./fitness-journal.mjs";
 import {capture,unpackExecution} from "./checkpoint.mjs";
 import {isDeepStrictEqual} from "node:util";
 import {createCell, runLiving} from "./cell.mjs";
@@ -42,24 +43,124 @@ function bypass(loaded,relay) {
   if (Array.isArray(loaded.entry) && loaded.entry.every(Array.isArray)) loaded.entry=loaded.entry.map(group=>group.filter(name=>name!==relay.name)).filter(g=>g.length);
 }
 
+const waitPair=/^WAIT DREAM\[\d+\] != NULL$/;
+function pairIndex(lines) {
+  return lines.findIndex((line,i)=>i && waitPair.test(line) && waitPair.test(lines[i-1]));
+}
+function fused(cell,pc) {
+  const opcode=cell.genotype.slice();
+  opcode.splice(pc-1,2,opcode[pc-1]+" AND "+opcode[pc].slice(5));
+  return createCell({name:cell.name,opcode});
+}
+function adopt(cell,chosen) {
+  cell.kernelAncestor=cell.genotype;
+  cell.genotype=chosen.genotype;
+  cell.kernels=chosen.kernels;
+  cell.cycleModes=chosen.cycleModes;
+  cell.areas.Kernel=chosen.areas.Kernel;
+  if (cell.kernelImages) cell.kernelImages=chosen.kernelImages;
+}
 function joinWaits(cells) {
-  const match=/^WAIT DREAM\[\d+\] != NULL$/;
   for (const cell of cells) {
-    if (cell.replicaOf || cell.replicaGroup || cell.kernelImages?.some(Boolean)) continue;
-    const lines=cell.genotype;
-    const i=lines.findIndex((line,i)=>i && match.test(line) && match.test(lines[i-1]));
-    if (i<0) continue;
-    const opcode=lines.slice();
-    opcode.splice(i-1,2,lines[i-1]+" AND "+lines[i].slice(5));
-    const updated=createCell({name:cell.name,opcode});
-    cell.kernelAncestor=lines;
-    cell.genotype=opcode;
-    cell.kernels=updated.kernels;
-    cell.cycleModes=updated.cycleModes;
-    cell.areas.Kernel=updated.areas.Kernel;
+    if (cell.replicaOf || cell.kernelImages?.some(Boolean)) continue;
+    const pc=pairIndex(cell.genotype);
+    if (pc<1) continue;
+    const group=[cell,...cells.filter(c=>c.replicaOf===cell.name)];
+    if (group.length>1 && group.some(c=>c.kernels.length!==1 ||
+        !isDeepStrictEqual(c.genotype,cell.genotype))) continue;
+    for (const member of group) adopt(member,fused(member,pc));
     return true;
   }
   return false;
+}
+
+// Only the owner of the actual replica compiles its replacement. No
+// executable code is accepted in a control packet.
+export function fitnessVote(replica,{phase,tx,pc}) {
+  if (!replica || !Number.isSafeInteger(tx) || tx<1) return false;
+  const {cell,vote}=replica;
+  const done=replica.done;
+  if (done && tx<=done.tx) return tx===done.tx && phase===done.phase && pc===done.pc;
+  if (vote && vote.tx!==tx) return false;
+  if (phase===5) {
+    if (vote) return vote.pc===pc;
+    if (!Number.isSafeInteger(pc) || pc<1 || !quiescent([cell]) ||
+        cell.kernels.length!==1 || pairIndex(cell.genotype)!==pc ||
+        cell.genotype.at(-1)!=="SLEEP") return false;
+    replica.vote={tx,pc,next:fused(cell,pc)};
+    return true;
+  }
+  if (phase===6) {
+    if (!vote || vote.pc!==pc) return false;
+    adopt(cell,vote.next);
+  } else if (phase!==7) return false;
+  replica.done={tx,phase,pc};
+  delete replica.vote;
+  return true;
+}
+
+class UncertainVote extends Error {}
+async function sendVote(bridge,{cell,pc},phase,tx) {
+  for (let attempt=0;;attempt++) {
+    try { return await bridge.fitness(cell,phase,tx,pc); }
+    catch (error) {
+      if (attempt===3) throw error;
+      await new Promise(resolve=>setTimeout(resolve,100<<attempt));
+    }
+  }
+}
+async function coordinate(bridge,targets,tx,valid,journal) {
+  const prepared=[];
+  let commit=false,uncertain=false;
+  try {
+    for (const target of targets) {
+      if (!valid() || !await sendVote(bridge,target,5,tx)) break;
+      prepared.push(target);
+    }
+    commit=prepared.length===targets.length && valid();
+    if (commit && journal) {
+      const {file,cells,record}=journal;
+      record.peers=await Promise.all(cells.map(cell=>bridge.fitnessCut(cell)));
+      commit=valid();
+      if (commit) {
+        bridge.holdFitness(cells,true);
+        // From publication onwards the only permissible decision is COMMIT.
+        try { writeRecord(file,record); }
+        catch (error) { throw new UncertainVote("Registro Fitness non disponibile",{cause:error}); }
+      }
+    }
+  } catch (error) {
+    if (error instanceof UncertainVote) throw error;
+    uncertain=true;
+    commit=false;
+  }
+  const replies=await Promise.allSettled(prepared.map(t=>sendVote(bridge,t,commit?6:7,tx)));
+  if (uncertain || replies.some(r=>r.status!=="fulfilled" || r.value!==true) ||
+      (commit && !valid())) throw new UncertainVote("Fitness distribuita incerta, propagazione interrotta");
+  return commit;
+}
+
+export async function recoverFitness(record,loaded,execution,file) {
+  const {machine,replicaReceiver}=execution;
+  const {cells}=loaded;
+  const {tx,targets,plan,relay,peers}=record;
+  const remote=cells.filter(c=>c.runtime.machine!==machine.id);
+  if (!machine.bridge || !targets.length || peers.length!==remote.length)
+    throw Error("Sessioni Fitness incompatibili");
+  machine.bridge.holdFitness(remote,true);
+  for (const [k,c] of remote.entries())
+    await machine.bridge.recoverCut(c,peers[k],replicaReceiver(c));
+  for (const {index,pc} of targets) {
+    const cell=cells[index];
+    if (!remote.includes(cell) || !await sendVote(machine.bridge,{cell,pc},6,tx))
+      throw new UncertainVote("Commit Fitness ancora da confermare");
+  }
+  for (const [index,pc] of record.changes) adopt(cells[index],fused(cells[index],pc));
+  if (plan&1) bypass(loaded,cells[relay]);
+  for (const c of cells) c.runtime.frozen=false;
+  Object.assign(loaded.liveFitness,record.stats,{plan,coordinated:record.stats.coordinated+targets.length,recovered:tx});
+  forgetRecord(file);
+  machine.bridge.holdFitness(remote,false);
 }
 
 function shape(cells) {
@@ -211,9 +312,10 @@ function observedState(c) {
 
 export function liveFitness(loaded,machine,prepare,isQuiet,signal,trace) {
   const cells=loaded.cells;
-  const stats={windows:0,remote:0,plan:0};
+  const stats={windows:0,remote:0,plan:0,coordinated:0,aborted:0};
   loaded.liveFitness=stats;
   let previous,window,revision=0;
+  loaded.fitnessEpoch??=loaded.restart?.tx??0;
   const idle=()=>!signal.aborted && isQuiet() && quiescent(cells);
   const snapshot=()=>capture(machine,cells,true);
   function invalidate() { previous=window=undefined; revision++; }
@@ -254,7 +356,7 @@ export function liveFitness(loaded,machine,prepare,isQuiet,signal,trace) {
       if (event.type==="output") row.events.push(structuredClone(event));
     },
     awaitingPeer:()=>Boolean(window?.requests.length),
-    async finish() {
+    async finish(eventsProcessed) {
       const sample=window;
       window=undefined;
       if (!sample || !idle() || sample.initial.cells.length!==cells.length ||
@@ -276,24 +378,49 @@ export function liveFitness(loaded,machine,prepare,isQuiet,signal,trace) {
           previous={plan:report.plan,graph:structuredClone(graph),remote:sample.requests.length};
           return;
         }
-        // No await below this point. Keep live identities, timers, FIFOs,
-        // Dream and link sessions. Only install tested definitions/edges.
+        const targets=[];
+        if (report.plan&2) for (const [k,cell] of cells.entries()) {
+          if (cell.runtime.machine!==machine.id && !isDeepStrictEqual(cell.genotype,winner.cells[k].genotype))
+            targets.push({cell,pc:pairIndex(cell.genotype)});
+        }
         const index=sample.initial.cells.findIndex(transparent);
         if ((report.plan&1) && (index<0 || !transparent(cells[index]))) return;
+        let journal;
+        if (targets.length) {
+          const epochId=++loaded.fitnessEpoch;
+          if (loaded.journal) {
+            journal={file:loaded.journal.file,cells:cells.filter(c=>c.runtime.machine!==machine.id),
+              record:{identity:loaded.journal.identity,eventsProcessed,tx:epochId,snapshot:end,
+                stats:structuredClone(stats),plan:report.plan,relay:index,
+                changes:cells.flatMap((c,i)=>isDeepStrictEqual(c.genotype,winner.cells[i].genotype)?[]:[[i,pairIndex(c.genotype)]]),
+                targets:targets.map(({cell,pc})=>({index:cells.indexOf(cell),pc}))}};
+          }
+          const valid=()=>idle() && epoch===revision && isDeepStrictEqual(end,snapshot());
+          if (!machine.bridge?.fitness || !await coordinate(machine.bridge,targets,epochId,valid,journal)) {
+            stats.aborted++; invalidate(); return;
+          }
+          stats.coordinated+=targets.length;
+        }
+        // No await below this point. Keep live identities, timers, FIFOs,
+        // Dream and link sessions. Only install tested definitions/edges.
         if (report.plan&2) for (const [k,c] of cells.entries()) {
           const chosen=winner.cells[k];
           if (isDeepStrictEqual(c.genotype,chosen.genotype)) continue;
-          c.kernelAncestor=c.genotype;
-          c.genotype=chosen.genotype;
-          c.kernels=chosen.kernels;
-          c.cycleModes=chosen.cycleModes;
-          c.areas.Kernel=chosen.areas.Kernel;
+          adopt(c,chosen);
         }
         if (report.plan&1) bypass(loaded,cells[index]);
+        if (journal) {
+          try { forgetRecord(journal.file); }
+          catch { throw new UncertainVote("Errore di chiusura del registro Fitness"); }
+          machine.bridge.holdFitness(journal.cells,false);
+        }
         stats.plan=report.plan;
         previous=undefined;
         trace?.({kind:"network-fitness",stimulus:structuredClone(stats)});
-      } catch { invalidate(); }
+      } catch (error) {
+        invalidate();
+        if (error instanceof UncertainVote) throw error;
+      }
     }
   };
 }
