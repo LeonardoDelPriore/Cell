@@ -1,10 +1,32 @@
-# Cell 0.4.0-beta.4 · Native CLI
+# Cell 0.4.0-rc.1 · Native CLI
 
 [Cell on GitHub](https://github.com/LeonardoDelPriore/Cell) · [CELL 1.0](LICENSE)
 
 Extract the complete archive and open a terminal in its directory. Run only trusted programs. This beta includes a C17 compiler and a native Machine for a subset of Cell. Use the source package with Node.js 22 or 24 for Studio, interactive debugging and the mTLS gateway.
 
 Estrai l’archivio e apri il terminale nella sua cartella. Esegui solo programmi fidati. Il compilatore C17 e la Machine nativa funzionano senza Node.js. Per Studio, debug interattivo e gateway mTLS usa i sorgenti della stessa beta con Node.js 22 o 24.
+
+## First program / Primo programma
+
+Open a terminal in the extracted folder. On Windows use `.\cell04.exe` in place of `./cell04`. Try these commands before starting any services.
+
+Apri il terminale nella cartella estratta. Su Windows usa `.\cell04.exe` al posto di `./cell04`. Per questa prova basta la CLI.
+
+```sh
+./cell04 --version
+./cell04 compile examples/hello-cell.cell hello.cellg
+./cell04 events hello.cellg --keyboard xy
+```
+
+```text
+Hello
+Hellox
+Helloxy
+```
+
+The archive includes 96 programs. Copy an example into your own folder and invoke the installed CLI from there. Keep `devices/` and `library/` beside the executable. Local modules go beside your source. Use `--help` for the command list.
+
+L'archivio contiene 96 programmi. Copia un esempio nella tua cartella e richiama la CLI da lì. Lascia `devices/` e `library/` accanto all'eseguibile. I moduli locali vanno accanto al sorgente. Per i comandi usa `--help`.
 
 ## Distributed Fitness / Fitness distribuita
 
@@ -14,7 +36,7 @@ Per riprendere un commit interrotto, prima dell'avvio assegnare al worker una di
 
 ## Compatibility / Compatibilità
 
-Check that `./cell04 --version` reports `0.4.0-beta.4`. Recompile development Genomes from their .cell sources. Keep your previous snapshots and test migration on copies.
+Check that `./cell04 --version` reports `0.4.0-rc.1`. Recompile development Genomes from their .cell sources. Keep your previous snapshots and test migration on copies.
 
 Verifica la versione con `./cell04 --version`. Ricompila i Genome di sviluppo dai sorgenti .cell. Conserva gli snapshot precedenti e prova la migrazione su copie.
 

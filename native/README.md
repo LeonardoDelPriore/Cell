@@ -1,4 +1,8 @@
-# Cell 0.4.0-beta.4 · Profilo nativo C17
+# Cell 0.4.0-rc.1 · Profilo nativo C17
+
+Il [primo programma](QUICKSTART.md#first-program--primo-programma) usa la tastiera simulata dalla CLI. Il pacchetto contiene i 96 esempi delle due cartelle di sorgenti. Per provare un progetto separato, chiama la CLI installata dalla cartella del progetto. Il compilatore cerca prima i moduli accanto al sorgente. Puoi indicare una radice diversa per le librerie standard con il terzo argomento di `compile`.
+
+Scegli percorsi distinti per sorgente, Genome e snapshot. La CLI sostituisce un file esistente solo se riconosce un documento CELL/1 dello stesso tipo. Scrive prima un file temporaneo nella cartella di destinazione. Usa una cartella scrivibile e non avviare più scrittori sulla stessa destinazione.
 
 [Specifica del Genome binario](../docs/genome-0.4.md) · [Sintassi](../docs!syntax.md) · [Esempio completo](examples/condivisa.cell)
 
@@ -206,6 +210,8 @@ Dalla radice del repository, con Node.js 22 o 24 e la CLI C compilata, esegui:
 node scripts/check-conformance.mjs build/native/cell04
 node scripts/check-examples.mjs build/native/cell04
 ```
+
+Per verificare un aggiornamento, usa due CLI fidate sullo stesso computer. Da questa revisione, `node scripts/check-upgrade.mjs PERCORSO_BETA_4 PERCORSO_CANDIDATA` ricompila gli esempi con entrambe e confronta i byte dei Genome. Riprende anche tre programmi dopo 1, 4 e 8 turni della Beta.4, verificando la sequenza finale e la conservazione del file di partenza. La prova lavora su copie temporanee. Per aggiornare un'applicazione propria, conserva il sorgente e gli snapshot precedenti e prova la migrazione su copie.
 
 Su Windows indica il percorso di `cell04.exe`. La prima prova compila i sorgenti di `examples/` e `native/examples/` e verifica scenari mirati, compresi i casi che entrambi i compilatori devono rifiutare. Il confronto di esecuzione legge il checkpoint C e la fotografia delle FIFO Node.js. Controlla gli estremi dei collegamenti, gli stati dei Kernel, il Dream, i valori in coda, SIGNAL, l'ultimo OUTPUT e le cause delle anomalie aritmetiche. Per le cache, una voce assente si legge come NULL. Nelle FIFO un NULL accodato conta come elemento. La seconda prova verifica anche gli output degli esempi dotati di risultati attesi.
 

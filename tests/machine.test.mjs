@@ -619,7 +619,7 @@ test("una replica esegue il Kernel su una seconda Machine tramite bridge", { tim
     const result = await run(source, {machine:{bridge}, events:[{type:"KEYBOARD", value:"abcdef"}]});
     const outputs = result.emitted("C");
     assert.equal(outputs.length, 6);
-    assert.equal(outputs[0], "0.4.0-beta.4");
+    assert.equal(outputs[0], "0.4.0-rc.1");
     assert.ok(outputs.includes("123456"));
     const remote = result.cells.find(c=>c.runtime.machine==="M2");
     assert.deepEqual(result.machine.read(remote,"DREAM[1]"),{"1":remote.cellIndex,"2":result.machine.names.get("B").cellIndex});

@@ -41,7 +41,7 @@ jobs:
           cmake --build build/sanitized
           ctest --test-dir build/sanitized --output-on-failure
       - name: Build and verify release binaries
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/development/0.4.0-rc.')
         shell: bash
         run: |
           set -euo pipefail
@@ -57,6 +57,14 @@ jobs:
             tar czf "build/assets/cell-$version-linux-x64.tar.gz" -C build/package .
           fi
           (cd build/assets && sha256sum cell-* > SHA256SUMS)
+          (cd build/assets && sha256sum -c SHA256SUMS)
+          mkdir -p build/extracted
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z x "build/assets/cell-$version-windows-x64.zip" -obuild/extracted
+          else
+            tar xzf "build/assets/cell-$version-linux-x64.tar.gz" -C build/extracted
+          fi
+          node scripts/check-preview.mjs build/extracted
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
         with:

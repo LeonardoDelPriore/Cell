@@ -3,6 +3,8 @@
 #include <string.h>
 #include <inttypes.h>
 
+const char *cli_root(char *path, size_t capacity);
+
 static void output(const V *cell, const V *key, const V *value, void *ctx) {
     (void)key; (void)ctx;
     const char *name=device_name(cell);
@@ -107,7 +109,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc<3) {
-        fputs("cell04 worker PORT NAME\n"
+        bool help=argc==2 && !strcmp(argv[1],"--help");
+        fputs("cell04 --version\n"
+              "cell04 worker PORT NAME\n"
               "cell04 distributed FILE.cellg NAME PEER PORT [PEER PORT ...] [--keyboard TEXT]\n"
               "cell04 serve FILE.cellg PORT NAME [IN_CELL OUT_CELL IN_PORT OUT_PORT]\n"
               "cell04 forward FILE.cellg PORT [OUT_CELL OUT_PORT REPLY_CELL]\n"
@@ -116,11 +120,19 @@ int main(int argc, char **argv) {
               "cell04 events FILE.cellg [--keyboard TEXT] [--mouse EVENT] [--input N]\n"
               "cell04 trace FILE.cellg ROUNDS [UTC_MS]\n"
               "cell04 inspect FILE\ncell04 run FILE.cellg [SNAPSHOT [ROUNDS]]\n"
-              "cell04 resume SNAPSHOT [NEW_SNAPSHOT [ROUNDS]]\n",stderr);
-        return 2;
+              "cell04 resume SNAPSHOT [NEW_SNAPSHOT [ROUNDS]]\n"
+              "ROOT contains devices/ and library/. Default: installed CLI directory or source tree.\n",
+              help ? stdout : stderr);
+        return help ? 0 : 2;
     }
     if (!strcmp(argv[1],"compile") && (argc==4 || argc==5)) {
-        V *p=compile_file(argv[2],argc==5 ? argv[4] : ".");
+        char path[1280];
+        const char *root=argc==5 ? argv[4] : cli_root(path,sizeof path);
+        if (!root || strlen(root)>=sizeof path) {
+            fputs("Cannot locate libraries. Specify a valid ROOT.\n",stderr);
+            return 1;
+        }
+        V *p=compile_file(argv[2],root);
         bool ok=p && save_binary(argv[3],p);
         drop(p);
         if (!ok) fputs("Compilation failed\n",stderr);

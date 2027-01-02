@@ -1,6 +1,6 @@
 # A stimulus through Cell
 
-[Cell 0.4.0-beta.4](../CHANGELOG.md) · [Programming guide](../docs/guida.md)
+[Cell 0.4.0-rc.1](../CHANGELOG.md) · [Programming guide](../docs/guida.md)
 
 [English introduction](../README.md) · [Introduzione italiana](../README.it.md) · [Current syntax](../docs!syntax.md)
 

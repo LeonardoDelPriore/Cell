@@ -1,6 +1,6 @@
 # Device di Cell 0.4
 
-[Cell 0.4.0-beta.4](release-0.4.md) · [Sintassi](../docs!syntax.md)
+[Cell 0.4.0-rc.1](release-0.4.md) · [Sintassi](../docs!syntax.md)
 
 Una cellula specializzata contiene il Kernel che tratta gli stimoli e dichiara il nome dell'interfaccia locale nell'area `Device:`. Il programma che ospita la Cell Machine associa quel nome a un driver. La dichiarazione è provvisoria e resta fuori dalle primitive del Kernel.
 

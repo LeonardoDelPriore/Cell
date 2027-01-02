@@ -1,6 +1,9 @@
 #include "cell.h"
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+
+int replace_output(const char *from,const char *to);
 
 /* Count both keys and values. Keep graph expansion limits independent. */
 #define CELL_CODEC_NODES 1048576u
@@ -161,11 +164,40 @@ V *load_binary(const char *path) {
     return v;
 }
 bool save_binary(const char *path, const V *v) {
+    /* A typo must not turn a source file into a Genome, or a Genome into
+       a checkpoint. Only replace a readable CELL/1 file of the same kind. */
+    if (!v) return false;
+    FILE *existing=fopen(path,"rb");
+    if (existing) {
+        fclose(existing);
+        V *previous=load_binary(path);
+        bool same=previous && previous->domain==v->domain;
+        drop(previous);
+        if (!same) {
+            fprintf(stderr,"Refusing to overwrite an unrelated file: %s\n",path);
+            return false;
+        }
+    } else if (errno!=ENOENT) return false;
     Buffer b = {0};
     if (!encode(v,true,&b)) return false;
-    FILE *f = fopen(path,"wb");
-    bool ok = f && fwrite(b.data,1,b.len,f)==b.len;
-    if (f && fclose(f)) ok = false;
+    /* Keep the old image intact on write failure. Stage beside the target
+       so replacement never crosses filesystems. */
+    char *tmp=allocate(strlen(path)+32);
+    FILE *f=NULL;
+    for (unsigned i=0;i<32 && !f;i++) {
+        sprintf(tmp,"%s.tmp.%u",path,i);
+        f=fopen(tmp,"wbx");
+        if (!f && errno!=EEXIST) break;
+    }
+    bool ok=false;
+    if (f) {
+        ok=fwrite(b.data,1,b.len,f)==b.len;
+        if (fclose(f)) ok=false;
+        if (ok) ok=replace_output(tmp,path)==0;
+        if (!ok) remove(tmp);
+    }
+    if (!ok) fprintf(stderr,"Cannot save CELL/1 file: %s\n",path);
+    free(tmp);
     free(b.data);
     return ok;
 }

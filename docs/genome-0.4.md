@@ -1,6 +1,6 @@
 # Genome binario di Cell 0.4
 
-[Cell 0.4.0-beta.4](release-0.4.md) · [Sintassi](../docs!syntax.md)
+[Cell 0.4.0-rc.1](release-0.4.md) · [Sintassi](../docs!syntax.md)
 
 **Specifica sperimentale CELL/1 · profilo C17**  
 [Sintassi](../docs!syntax.md) · [Build e prove](../native/README.md) · [Identificativi binari](../native/cell.h) · [Test di conformità](../native/tests.c)

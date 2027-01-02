@@ -107,7 +107,7 @@ typedef int (*NetworkBallot)(V *image,V *candidate,void *context);
 int network_coordinate(V *image,V *sample,NetworkBallot ballot,void *context);
 bool network_image_valid(const V *s);
 bool network_vote(V *image,unsigned action,uint64_t tx,uint64_t pc);
-#define CELL_VERSION "0.4.0-beta.4"
+#define CELL_VERSION "0.4.0-rc.1"
 bool machine_identity(V *s,const char *name);
 V *machine_string(const char *text);
 V *cell_time(long long unix_ms);

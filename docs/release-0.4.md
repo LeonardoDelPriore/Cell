@@ -1,3 +1,7 @@
+# Cell 0.4.0-rc.1 · In development
+
+The native package now includes all 96 examples. The installed compiler finds its standard library outside the installation directory. The CLI protects source files and distinguishes Genome output from snapshots. Run the package checks before distributing a build. The latest published packages remain [beta.4](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.4.0-beta.4).
+
 # Cell 0.4.0-beta.4
 
 ## Changes since beta.3

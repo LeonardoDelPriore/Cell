@@ -24,6 +24,7 @@ if(NOT MSVC)
   target_link_libraries(cell_genome PRIVATE m)
 endif()
 install(FILES imath/LICENSE DESTINATION . RENAME LICENSE-imath.txt)
+target_sources(cell_genome PRIVATE location.c)
 add_executable(cell04 main.c bridge.c)
 if(WIN32)
   target_link_libraries(cell04 PRIVATE ws2_32 bcrypt)
@@ -42,18 +43,19 @@ install(FILES "${root}/library/VIDEO-TEXT.cell" "${root}/library/RasterizeText.c
               "${root}/library/system.cell" "${root}/library/Time.cell"
               "${root}/library/tzdata.json" "${root}/library/JsonDecode.cell"
               "${root}/library/JsonEncode.cell" DESTINATION library)
-install(FILES "${root}/examples/json-storage.cell" "${root}/examples/json-storage.json" DESTINATION examples)
-install(DIRECTORY examples/ DESTINATION examples FILES_MATCHING PATTERN "*.cell")
-install(FILES "${root}/examples/contatore.cell" "${root}/examples/fattoriale.cell"
-              "${root}/examples/orologio.cell" "${root}/examples/rna.cell" DESTINATION examples)
-install(FILES "${root}/examples/fitness-rete.cell" "${root}/examples/fitness-live.cell"
-              "${root}/examples/fitness-distribuita.cell" DESTINATION examples)
-install(FILES "${root}/examples/brilla.cell" "${root}/examples/bridge.cell"
-              "${root}/examples/clone-dream.cell" "${root}/examples/clone-input.cell"
-              "${root}/examples/cicli-remoti.cell" "${root}/examples/kernel-remoti.cell" DESTINATION examples)
-foreach(name IN LISTS common_examples)
-  install(FILES "${root}/examples/${name}.cell" DESTINATION examples)
+install(FILES "${root}/examples/json-storage.json" DESTINATION examples)
+# Package the same two non-recursive example sets as check-examples.mjs.
+file(GLOB bundled CONFIGURE_DEPENDS "${root}/examples/*.cell" "${CMAKE_CURRENT_SOURCE_DIR}/examples/*.cell")
+set(basenames "")
+foreach(source IN LISTS bundled)
+  get_filename_component(name "${source}" NAME)
+  string(TOLOWER "${name}" key)
+  if(key IN_LIST basenames)
+    message(FATAL_ERROR "Duplicate packaged example: ${name}")
+  endif()
+  list(APPEND basenames "${key}")
 endforeach()
+install(FILES ${bundled} DESTINATION examples)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -1,10 +1,10 @@
-# Programmare in Cell 0.4.0-beta.4
+# Programmare in Cell 0.4.0-rc.1
 
 [Manuale delle primitive](kernel.md) · [Sintassi ufficiale](../docs!syntax.md) · [Note di versione](../CHANGELOG.md)
 
 ## 1. Verifica l’ambiente
 
-Usa una copia dei sorgenti della versione `v0.4.0-beta.4`. Dalla radice del progetto, con Node.js 22 o 24, esegui questi comandi. Per il compilatore e la Machine bastano i moduli inclusi in Node.
+Usa una copia dei sorgenti della versione `v0.4.0-rc.1`. Dalla radice del progetto, con Node.js 22 o 24, esegui questi comandi. Per il compilatore e la Machine bastano i moduli inclusi in Node.
 
 ```sh
 node --version
@@ -31,7 +31,7 @@ Estrai il [pacchetto](release-0.4.md) in una cartella scrivibile. Su Windows usa
 ./cell04 events rete.cellg --input 1 --input 2 --input 3
 ```
 
-Controlla la versione `0.4.0-beta.4` e le uscite `11, 12, 13`. Il compilatore produce il Genome e la Machine lo esegue. Per confrontare due implementazioni usa lo stesso sorgente e gli stessi ingressi. Per le repliche leggi il [protocollo del Bridge](bridge-0.4.md) e il [recupero dopo un commit interrotto](../docs!syntax.md#recupero-del-commit-distribuito).
+Controlla la versione `0.4.0-rc.1` e le uscite `11, 12, 13`. Il compilatore produce il Genome e la Machine lo esegue. Per confrontare due implementazioni usa lo stesso sorgente e gli stessi ingressi. Per le repliche leggi il [protocollo del Bridge](bridge-0.4.md) e il [recupero dopo un commit interrotto](../docs!syntax.md#recupero-del-commit-distribuito).
 
 ## 2. Progetta una rete prima di scrivere il Kernel
 
@@ -116,6 +116,6 @@ Usa **Esegui** per il comportamento normale e **Debug** per seguire gli stimoli.
 
 ### Richiesta riutilizzabile per un assistente AI
 
-> Scrivi un programma Cell 0.4.0-beta.4 partendo dall’accumulatore della guida. Produci 17, 25 e 8 come tre stimoli. Mostra su VIDEO-TEXT i totali 17, 42 e 50, poi lascia i Kernel in SLEEP. Specifica i consumatori FIFO, il ramo del Dream e i domini. Usa solo forme documentate in docs!syntax.md. Fornisci il file completo, eseguilo se hai accesso alla Machine e separa risultati osservati da quelli attesi. Ripeti con il secondo valore uguale a zero.
+> Scrivi un programma Cell 0.4.0-rc.1 partendo dall’accumulatore della guida. Produci 17, 25 e 8 come tre stimoli. Mostra su VIDEO-TEXT i totali 17, 42 e 50, poi lascia i Kernel in SLEEP. Specifica i consumatori FIFO, il ramo del Dream e i domini. Usa solo forme documentate in docs!syntax.md. Fornisci il file completo, eseguilo se hai accesso alla Machine e separa risultati osservati da quelli attesi. Ripeti con il secondo valore uguale a zero.
 
 Per contribuire, leggi [CONTRIBUTING](../CONTRIBUTING.md). Il comando `node --test tests/documentation.test.mjs` esegue i programmi di questa guida e del manuale. Per il collaudo completo usa `node --test --test-concurrency=2`.
