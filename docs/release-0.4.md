@@ -1,10 +1,16 @@
-# Cell 0.4.0-beta.4 · In development
+# Cell 0.4.0-beta.4
 
-Build this revision from source. See the [conformance guide](../native/README.md#conformità-tra-le-machine) for the comparison procedure. The packages below refer to the [published beta.3](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.4.0-beta.3).
+## Changes since beta.3
 
-# Cell 0.4.0-beta.3
+The C and Node.js compilers now agree on the tested cases for local libraries, implicit labels, shared members and numeric tissue indices. An implicit cell with no Kernel retains its input. Direct passages use independent output channels. Reactive input device handlers and local replicas wait for the first event.
 
-## Changes since beta.2
+Native traces display VIDEO text and accept an optional fixed UTC timestamp in milliseconds. This lets both Machines test the same clock transitions without changing the host clock.
+
+Run `node scripts/check-examples.mjs PATH_TO_CELL04` from the source directory to check all 96 examples. The checks compare observable results, including bounded traces for continuous programs, responses across the Bridge and local addressing rules. They allow different physical addresses and scheduling decisions. The separate conformance suite checks selected internal states and compiler diagnostics.
+
+CELL/1 and CEL/3 are unchanged. Recompile programs that depend on label resolution or direct output channels and review exact VERSION checks when upgrading from beta.3.
+
+## Earlier changes in beta.3
 
 The Node.js compiler now validates operands separately, reducing the cost of the first numeric instruction on a cold start. Commas inside casts and quoted symbols stay within their operand.
 
@@ -20,19 +26,19 @@ Regression tests cover isolated spikes, persistent slowdowns and M2 replay on Wi
 
 ## Native runtime
 
-Cell includes a standalone C17 compiler and Cell Machine. The native CLI compiles trusted `.cell` source to a portable CELL/1 Genome and runs it without Node.js. The Node.js reference Machine and the C Machine both report `0.4.0-beta.3` through `VERSION`.
+Cell includes a standalone C17 compiler and Cell Machine. The native CLI compiles trusted `.cell` source to a portable CELL/1 Genome and runs it without Node.js. The Node.js reference Machine and the C Machine both report `0.4.0-beta.4` through `VERSION`.
 
 ## Choose a package
 
 | Asset | Intended use |
 | --- | --- |
-| `cell-0.4.0-beta.3-windows-x64.zip` | Windows on x86-64 |
-| `cell-0.4.0-beta.3-linux-x64.tar.gz` | Linux on x86-64 |
-| `cell-0.4.0-beta.3-linux-arm64.tar.gz` | 64-bit ARM Linux, including Raspberry Pi OS 64-bit |
-| `cell-0.4.0-beta.3-source.zip` | Source, tests, Cell Studio and optional services. Use Node.js 22 or 24. |
+| `cell-0.4.0-beta.4-windows-x64.zip` | Windows on x86-64 |
+| `cell-0.4.0-beta.4-linux-x64.tar.gz` | Linux on x86-64 |
+| `cell-0.4.0-beta.4-linux-arm64.tar.gz` | 64-bit ARM Linux, including Raspberry Pi OS 64-bit |
+| `cell-0.4.0-beta.4-source.zip` | Source, tests, Cell Studio and optional services. Use Node.js 22 or 24. |
 | `SHA256SUMS` | SHA-256 digests of the four downloads |
 
-Check the digest before extracting. On Linux run `sha256sum --ignore-missing -c SHA256SUMS` in the download directory and check that the archive you chose reports OK. On Windows compare `Get-FileHash .\cell-0.4.0-beta.3-windows-x64.zip` with its entry in SHA256SUMS. Keep the bundled directories beside the executable.
+Check the digest before extracting. On Linux run `sha256sum --ignore-missing -c SHA256SUMS` in the download directory and check that the archive you chose reports OK. On Windows compare `Get-FileHash .\cell-0.4.0-beta.4-windows-x64.zip` with its entry in SHA256SUMS. Keep the bundled directories beside the executable.
 
 ## First run
 
@@ -44,7 +50,7 @@ From the extracted native package, run the following commands. In PowerShell use
 ./cell04 run rete.cellg
 ```
 
-Expect `Cell 0.4.0-beta.3 (C17, CELL/1)` and then `42`. From the source package run `node scripts/start.mjs` to open Studio at http://127.0.0.1:4174/.
+Expect `Cell 0.4.0-beta.4 (C17, CELL/1)` and then `42`. From the source package run `node scripts/start.mjs` to open Studio at http://127.0.0.1:4174/.
 
 ## What to try
 

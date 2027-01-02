@@ -4,9 +4,9 @@ This file is the dated record of what the official line can do. The language mod
 
 Project page: [umainnovation.com/cell](https://www.umainnovation.com/cell.html).
 
-## Cell 0.4.0-beta.4 · In development
+## Cell 0.4.0-beta.4 · Prerelease
 
-The [conformance suite](scripts/check-conformance.mjs) compares the C and Node.js compilers and selected execution states. This branch aligns implicit labels, library lookup, startup stimuli and independent output channels. See the [language reference](docs!syntax.md#primo-utilizzo-di-un-nome).
+The [conformance suite](scripts/check-conformance.mjs) compares the C and Node.js compilers and selected execution states. This release aligns implicit labels, library lookup, startup stimuli and independent output channels. See the [language reference](docs!syntax.md#primo-utilizzo-di-un-nome).
 
 ## Cell 0.4.0-beta.3 · Audio and cold starts
 

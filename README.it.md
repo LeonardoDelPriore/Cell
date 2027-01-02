@@ -6,12 +6,12 @@
 
 | Versione | Per chi | Come iniziare |
 | --- | --- | --- |
-| 0.4.0-beta.3 · beta | CLI nativa Windows x64, Linux x64 e ARM64. Studio e Machine di riferimento nei sorgenti | [Pacchetti e compatibilità](docs/release-0.4.md) · [Guida C17](native/README.md) |
+| 0.4.0-beta.4 · beta | CLI nativa Windows x64, Linux x64 e ARM64. Studio e Machine di riferimento nei sorgenti | [Pacchetti e compatibilità](docs/release-0.4.md) · [Guida C17](native/README.md) |
 | [0.3.0 · pubblicata](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.3.0) | Studio, debug, device interattivi ed esempi in Node.js | [Scarica i sorgenti](https://github.com/LeonardoDelPriore/Cell/archive/refs/tags/v0.3.0.zip) ed esegui `node scripts/start.mjs` |
 
 Scarica il pacchetto della tua piattaforma dalla [pagina delle release](https://github.com/LeonardoDelPriore/Cell/releases) e verifica il digest in `SHA256SUMS`. La CLI nativa funziona senza Node.js. Per Studio e il gateway mTLS usa i sorgenti della beta con Node.js 22 o 24.
 
-**0.4.0-beta.4 · In sviluppo** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
+**0.4.0-beta.4 · Versione preliminare** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
 
 [English](README.md) · **Italiano** · [Sintassi](docs!syntax.md) · [Esempi](examples/) · [Contribuire](CONTRIBUTING.md)
 

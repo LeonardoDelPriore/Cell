@@ -1,10 +1,10 @@
 # Cell release notes
 
-## Cell 0.4.0-beta.4 · In development
+## Cell 0.4.0-beta.4 · Prerelease
 
 The [execution checks](scripts/check-examples.mjs) cover both example directories, including bounded loops, clock transitions and two-way Bridge tests. Reactive device handlers and their local replicas wait for the first event in C. Native traces now render VIDEO text and accept an optional fixed UTC timestamp in milliseconds.
 
-The [conformance suite](scripts/check-conformance.mjs) compares the C and Node.js compilers and selected execution states. This branch aligns implicit labels, library lookup, startup stimuli and independent output channels. See the [language reference](docs!syntax.md#primo-utilizzo-di-un-nome).
+The [conformance suite](scripts/check-conformance.mjs) compares the C and Node.js compilers and selected execution states. This release aligns implicit labels, library lookup, startup stimuli and independent output channels. See the [language reference](docs!syntax.md#primo-utilizzo-di-un-nome).
 
 ## 0.4.0-beta.3 · Prerelease
 
