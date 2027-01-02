@@ -1,4 +1,4 @@
-# Cell 0.4.0-beta.3 · Profilo nativo C17
+# Cell 0.4.0-beta.4 · Profilo nativo C17
 
 [Specifica del Genome binario](../docs/genome-0.4.md) · [Sintassi](../docs!syntax.md) · [Esempio completo](examples/condivisa.cell)
 
@@ -189,7 +189,7 @@ Le prime tre prove restituiscono rispettivamente `0`, `6 24 24 1` su righe separ
 - Dichiarazioni di cellule, Dream iniziali scalari e strutturati, più Kernel nella stessa cellula, costanti numeriche dichiarate prima dell'uso, riferimenti condivisi, trame singole, sequenze `1..n`, sotto-ordinatori annidati, ingressi distinti o serializzati e ritorno locale `.`.
 - Trasporto locale di cellule e trame con `OUTPUT = CELL`, `()=>`, `[]=>`, `=>+[]` e `=>+() =>+[]`. La visita segue fino a 32 livelli di appartenenza e 4096 membri distinti, entro i limiti CELL/1.
 - Innesti per nome e da stimoli, posti paralleli `+`, sequenze `+..k` e `+..k-d`, distacco relativo o per nome e ripristino delle FIFO dal checkpoint. Il profilo limita la profondità dei gruppi a 20 e il numero di archi a 4096.
-- Risoluzione delle definizioni disponibili nel programma, file locali, `system.cell`, librerie e device presenti nel repository. Un riferimento irrisolto nel profilo nativo produce una diagnostica. Il bootstrap supporta più forme di etichette e ordinatori.
+- Risoluzione nel programma, nei file locali, in `system.cell`, nei device e nelle librerie. Un nome assente crea un membro senza Kernel o una trama con un solo membro. Un file presente ma invalido o privo della definizione richiesta genera una diagnostica. Vedi [primo utilizzo](../docs!syntax.md#primo-utilizzo-di-un-nome) e [suite di conformità](../scripts/check-conformance.mjs).
 - Calcolo multiprecisione, domini interi a larghezza fissa, BOOL, CHAR, DURATION, decimali, frazioni esatte, FLOAT e DOUBLE, immaginari e complessi. Prova [numeri](examples/numeri.cell) e [precisione](examples/precisione.cell). Consulta le [regole numeriche](../docs!syntax.md) per gli operatori e i limiti.
 - `INPUT OUTPUT SIGNAL AVAILABLE`, `DREAM`, `EXISTS CLEAR DELETE SIZE SWAP MERGE`, `ANOMALY`, `CLEAR ANOMALY`, `KERNELID CELLID PARENTID`, trasferimento di codice `KERNEL[i]` e clonazione locale. `SIZE` misura qui la rappresentazione CELL/1 senza intestazione.
 - `IF`, `?`, `SLEEP`, `WAIT`, `DELAY` e `AGE` in uno scheduler cooperativo a turni logici. I turni non misurano il tempo fisico. `CLONE` distribuisce gli arrivi successivi fra le repliche dei collegamenti diretti. Evita clonazioni ricorsive non controllate.
@@ -197,6 +197,31 @@ Le prime tre prove restituiscono rispettivamente `0`, `6 24 24 1` su righe separ
 - L'interprete sa leggere una primitiva futura dal binario, segnalare l'anomalia e proseguire. Il compilatore accetta la sintassi che conosce. Non assegna un codice arbitrario a una parola sconosciuta.
 
 Restano da portare il resto del linguaggio 0.3, lo scheduler multicore, i driver, l'estensione della previsione a dati non numerici, la generazione di codice CPU tramite Fitness, le repliche autonome tra motori diversi, la persistenza distribuita e il collegamento a Studio. Non usare dati o programmi non fidati.
+
+## Conformità tra le Machine
+
+Dalla radice del repository, con Node.js 22 o 24 e la CLI C compilata, esegui:
+
+```sh
+node scripts/check-conformance.mjs build/native/cell04
+node scripts/compare-native.mjs build/native/cell04
+```
+
+Su Windows indica il percorso di `cell04.exe`. La prima prova compila i sorgenti di `examples/` e `native/examples/` e verifica scenari mirati, compresi i casi che entrambi i compilatori devono rifiutare. Il confronto di esecuzione legge il checkpoint C e la fotografia delle FIFO Node.js. Controlla gli estremi dei collegamenti, gli stati dei Kernel, il Dream, i valori in coda, SIGNAL, l'ultimo OUTPUT e le cause delle anomalie aritmetiche. Per le cache, una voce assente si legge come NULL. Nelle FIFO un NULL accodato conta come elemento. La seconda prova verifica anche gli output degli esempi dotati di risultati attesi.
+
+Per aggiungere scenari locali passa uno o più file JSON dopo il nome della CLI. Ciascun file contiene una lista come questa:
+
+```json
+[
+  {
+    "name": "consegna senza consumo",
+    "source": "[A]({Kernel: INPUT; OUTPUT = 42; SLEEP;})\n= [A] = [B]",
+    "state": ["A", "cell0"]
+  }
+]
+```
+
+Usa solo sorgenti fidati. `state` elenca i nomi Node.js nell'ordine degli ID locali C da 1. Per verificare la compilazione puoi invece indicare `cells` e `tissues` oppure `reject: true`. La proprietà `files` associa nomi di moduli locali al testo dei file. Il confronto non richiede gli stessi indirizzi fisici o tempi CPU. Non dimostra l'equivalenza per ogni possibile pianificazione concorrente.
 
 ## Mappa del codice
 

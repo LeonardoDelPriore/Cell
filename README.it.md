@@ -11,7 +11,7 @@
 
 Scarica il pacchetto della tua piattaforma dalla [pagina delle release](https://github.com/LeonardoDelPriore/Cell/releases) e verifica il digest in `SHA256SUMS`. La CLI nativa funziona senza Node.js. Per Studio e il gateway mTLS usa i sorgenti della beta con Node.js 22 o 24.
 
-**0.4.0-beta.3** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
+**0.4.0-beta.4 · In sviluppo** · [Note di versione](CHANGELOG.md) · [Manuale delle primitive del Kernel](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md)
 
 [English](README.md) · **Italiano** · [Sintassi](docs!syntax.md) · [Esempi](examples/) · [Contribuire](CONTRIBUTING.md)
 

@@ -87,6 +87,7 @@ export function createCell(record) {
   }
   return {
     name: record.name,
+    implicit: record.meta?.includes("implicit") ?? false,
     growth:record.growth ? structuredClone(record.growth) : JSON.parse(channels(record.meta,"growth")[0] ?? "null"),
     buildName: record.buildName,
     tissueIndex: record.tissueIndex ?? channels(record.meta, "index")[0],

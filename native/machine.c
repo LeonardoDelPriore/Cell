@@ -460,7 +460,10 @@ static bool wire(V *s, Wiring *w, V *a, V *b, bool serial, bool fork, V *control
         set(e,SOURCE,copy(VAL(src,i))); set(e,TARGET,copy(VAL(dst,j)));
         if (!control && b->domain==TISSUE_REF && at(at(s,TRACKS),number(b)))
             set(e,TURN,copy(b));
-        set(e,OUTPUT,index_key(text ? 1 : port(w->outputs,from,fork || j>0)));
+        /* Separate direct passages allocate separate outputs. Only device
+           inputs broadcast one event, as do explicit forks in the layout. */
+        bool broadcast=!text && device_source(at(at(s,INSTANCES),from));
+        set(e,OUTPUT,index_key(text ? 1 : port(w->outputs,from,fork || broadcast || j>0)));
         if (control) {
             if (at(control,ACTION)) set(e,ACTION,copy(at(control,ACTION)));
             else set(e,EXPORT_GRAPH,index_key(1));
@@ -517,7 +520,7 @@ static bool reconnect(V *s) {
             continue;
         }
         bool control=at(e,ACTION) || exports_to(s,target);
-        if (a->domain) ok=wire(s,&w,a,target,false,at(e,DIRECT)!=NULL,control ? e : NULL);
+        if (a->domain) ok=wire(s,&w,a,target,false,false,control ? e : NULL);
     }
     if (ok) {
         for (size_t i=0; i<w.routes->n; ++i) {
@@ -580,6 +583,9 @@ bool remote_output(V *cell,const V *port,const V *value) {
     return true;
 }
 V *birth(const V *program) {
+    return birth_with_inlet(program,0);
+}
+V *birth_with_inlet(const V *program,uint64_t external) {
     if (!validate(program)) return NULL;
     V *s=map(STATE_IMAGE), *cells=map(MAP);
     const char *setting=getenv("CELL_DREAM_TOLERANCE");
@@ -611,6 +617,28 @@ V *birth(const V *program) {
     for (size_t i=0; i<ts->n; ++i) put(at(s,TISSUE_MEMORY),copy(KEY(ts,i)),map(MAP));
     if (!prepare_sequences(s) || !reconnect(s)) { drop(s); return NULL; }
     V *tracks=at(s,TRACKS);
+    /* A direct root receives one actual NULL, even when its first instruction
+       is not READ INPUT. Tracks have their own start_position below. */
+    bool explicit_entry=false;
+    for (size_t i=0;i<links->n;++i)
+        if (!at(VAL(links,i),SOURCE)->domain) explicit_entry=true;
+    if (!explicit_entry) for (size_t i=0;i<links->n;++i) {
+        V *e=VAL(links,i), *source=at(e,SOURCE);
+        if (!at(e,DIRECT) || source->domain!=TISSUE_REF ||
+            at(tracks,number(source)) || at(e,FEEDBACK) || at(e,ACTION)) continue;
+        /* Look through nested tissues. Reconnecting has already reserved
+           the input FIFOs of every downstream endpoint. Sending the first
+           NULL reserves its FIFO too, so a shared root starts only once. */
+        V *dest=map(MAP), *key=index_key(1), *value=null_value();
+        bool ok=endpoints(s,source,false,dest,0);
+        for (size_t j=0;ok && j<dest->n;++j) {
+            V *cell=get(cells,VAL(dest,j));
+            if (number(at(cell,ID))!=external && !COUNT(at(cell,INPUTS)) && !device_source(cell))
+                ok=send_input(cell,key,value);
+        }
+        drop(dest); drop(key); drop(value);
+        if (!ok) { drop(s); return NULL; }
+    }
     for (size_t i=0; i<tracks->n; ++i) {
         if (at(VAL(tracks,i),SOURCE)) continue;
         V *initial=null_value();

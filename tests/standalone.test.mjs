@@ -119,7 +119,7 @@ test("l'indirizzo pubblico espone solo identità e versione", async t => {
   t.after(machine.close);
   const directory = await machine.address();
   assert.equal((await fetch(machine.url + "/api/machines")).status, 401);
-  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.4.0-beta.3"}]});
+  assert.deepEqual(await inventory(directory), {discovery:true, machines:[{machine:"local",version:"0.4.0-beta.4"}]});
   assert.equal((await fetch(directory + "/api/studio/run", {method:"POST"})).status, 404);
 });
 

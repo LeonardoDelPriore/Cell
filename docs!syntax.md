@@ -1,14 +1,14 @@
 # Sintassi di Cell
 
-**Versione 0.4.0-beta.3** · [Manuale delle primitive](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md) · [Note di versione](CHANGELOG.md)
+**Versione 0.4.0-beta.4** · [Manuale delle primitive](docs/kernel.md) · [Guida per programmatori e AI](docs/guida.md) · [Note di versione](CHANGELOG.md)
 
 Questa è la sintassi corrente del linguaggio. Si aggiorna qui, nello stesso punto, quando il linguaggio cresce. Le fotografie in `docs/Documentazione originale/` restano l'archivio. Non si rileggono per ricostruire questa sintassi.
 
 Ciò che non è scritto qui non è ancora sintassi.
 
-Le Machine C e Node.js dichiarano `0.4.0-beta.3` con `VERSION`. CELL/1 identifica il formato binario e CEL/3 il protocollo di rete. Una stessa versione non implica la disponibilità degli stessi driver. Consultare i [limiti della beta](docs/release-0.4.md#migration-and-limits).
+Le Machine C e Node.js dichiarano `0.4.0-beta.4` con `VERSION`. CELL/1 identifica il formato binario e CEL/3 il protocollo di rete. Una stessa versione non implica la disponibilità degli stessi driver. Consultare i [limiti della beta](docs/release-0.4.md#migration-and-limits).
 
-## Profilo nativo 0.4.0-beta.3
+## Profilo nativo 0.4.0-beta.4
 
 La [specifica CELL/1](docs/genome-0.4.md) definisce la rappresentazione comune di Genome, dati, codice RNA e checkpoint. La [guida C17](native/README.md) elenca le forme eseguibili oggi. Le regole seguenti riguardano il profilo 0.4.
 
@@ -322,6 +322,8 @@ Le uscite sono 200 e 500. La voce più recente ha codice `MERGE_REPLACEMENT`, op
 
 ### Primo utilizzo di un nome
 
+Il nome distingue maiuscole e minuscole. La ricerca di un file con nome minuscolo non cambia l'etichetta esportata. Ad esempio, `strumento.cell` può definire `[Strumento]`. Se definisce soltanto `[strumento]`, il riferimento `[Strumento]` resta privo della definizione richiesta e la compilazione fallisce.
+
 1. Se il programma ha già dichiarato o caricato la definizione, la riusa. Gli alias di una trama raggiungono la stessa definizione.
 2. Per un nome ancora sconosciuto, il compilatore cerca prima `symbol.cell` nello spazio locale. La CLI lo cerca accanto al sorgente che contiene il riferimento. In Studio si selezionano i file del progetto in **Librerie locali**. Aprendo un altro sorgente o esempio si azzera la selezione. La regola vale per cellule, trame, collegamenti e clonazioni.
 3. In assenza del file locale, il compilatore cerca il nome in [system.cell](library/system.cell) e importa solo la definizione richiesta. Per personalizzare `(+)` basta quindi fornire un file locale `+.cell` che definisca `[+]`.
@@ -329,6 +331,37 @@ Le uscite sono 200 e 500. La voce più recente ha codice `MERGE_REPLACEMENT`, op
 5. Se nessuna libreria contiene il nome richiesto, si procede all'allocazione automatica. Un primo riferimento isolato come `(Nuova)` o `[Nuova]` crea una trama con una cellula priva di Kernel specializzato. La trama usa l'indice esplicito, se presente, oppure il primo libero da 0. In `[Linea](1..n) = (Nuova)` la trama è già specificata e il nuovo membro occupa il posto previsto dall'ordinatore.
 
 Un'etichetta di cellula sconosciuta riceve un indice relativo al programma, distinto dall'indice della trama e dalla posizione nell'ordinatore. In un programma nuovo, `[R](1..n) = (Alpha),(Beta),(Alpha)` usa gli indici di etichetta `0, 1, 0` per tre posizioni distinte.
+
+Una cellula creata per un nome privo di definizione ha un Dream vuoto e nessun Kernel. Un arrivo rimane nella FIFO di ingresso. La cellula non lo consuma e non produce un'uscita automatica. Per inoltrare uno stimolo si può definire un Kernel con `OUTPUT = INPUT; SLEEP;`. Anche `NULL` occupa un posto nella FIFO. Nella cache `SIGNAL`, la lettura di un canale mai consumato e quella successiva al consumo di `NULL` restituiscono entrambe `NULL`.
+
+Le parentesi quadre delimitano una trama e le tonde un membro. Un riferimento isolato su una nuova riga non è l'ordinatore della riga precedente. Due costanti numeriche con lo stesso valore possono identificare la stessa trama. La dichiarazione ripetuta della stessa costante è un errore.
+
+Gli indici espliciti delle trame sono riservati prima dell'assegnazione automatica. Un riferimento numerico a una trama già assegnata la riutilizza. Definire due trame allo stesso indice è invece un errore, anche se hanno etichette diverse.
+
+```cell
+Zero = 0
+[Zero] = ('Z')
+[Successiva] = ('A')
+= [1]
+```
+
+Qui `[1]` stimola `[Successiva]`. Il programma contiene due trame.
+
+### Avvio e canali delle trame indipendenti
+
+In assenza di un ingresso esplicito, la Machine individua le sorgenti dopo aver collegato anche le trame annidate. Una sorgente comune a più passaggi diretti riceve un solo stimolo iniziale `NULL`. Una cellula già raggiunta attraverso una trama esterna non riceve un secondo avvio per il solo fatto che compare anche come sorgente interna.
+
+```cell
+[Origine]({Kernel: INPUT; OUTPUT = 1; OUTPUT[2] = 2; SLEEP;})
+[Prima]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Seconda]({Kernel: OUTPUT = INPUT; SLEEP;})
+[Origine] = [Prima]
+[Origine] = [Seconda]
+```
+
+Il primo passaggio usa il canale 1 e il secondo il canale 2. `Prima` riceve 1, `Seconda` riceve 2. Se si omette la seconda scrittura, il primo canale non alimenta il secondo. Una diramazione dello stesso connettore definita da un ordinatore e le destinazioni dello stesso evento di un device di ingresso ricevono invece ciascuna una copia.
+
+La [suite di conformità](scripts/check-conformance.mjs) esegue questi casi su entrambe le Machine. Dalla radice del progetto si usa `node scripts/check-conformance.mjs percorso/cell04`. Il confronto riguarda i valori osservabili, le posizioni condivise, gli estremi dei collegamenti, gli stati dei Kernel e le FIFO ordinate. Gli identificativi interni e gli orologi delle due Machine possono differire.
 
 Per esempio, `(Audio)` e `[Audio]` trovano [Audio.cell](devices/Audio.cell). Il file dichiara la cellula del dispositivo e crea la trama standard. Anche `(Audio) =>+ [Audio2]` può essere il primo utilizzo. Una libreria che contiene errori, richiama sé stessa o non esporta il nome richiesto genera un errore di compilazione.
 
@@ -1220,7 +1253,7 @@ Dopo il distacco di H entrambi i tratti dinamici percorrono I → J → G. Il ra
 
 Con `[RETE](1..(2..3,4..5,+),6)` F riceve invece da C ed E su due ingressi indipendenti. Il ramo vuoto non crea un passaggio diretto A → F. Aggiungendo G si apre il percorso A → G → F sul terzo ingresso di F.
 
-Con Cell 0.4.0-beta.3, C e Node.js accettano anche `=+>()` per trasformare uno stimolo in una cellula e inserirla in testa. Le parentesi vuote distinguono la conversione di un dato dall'innesto di una cellula già dichiarata. La conversione consuma `NULL` senza creare un membro. Un dato ordinario viene copiato in `DREAM[0]` della nuova cellula, che lo restituisce a ogni attivazione.
+Con Cell 0.4.0-beta.4, C e Node.js accettano anche `=+>()` per trasformare uno stimolo in una cellula e inserirla in testa. Le parentesi vuote distinguono la conversione di un dato dall'innesto di una cellula già dichiarata. La conversione consuma `NULL` senza creare un membro. Un dato ordinario viene copiato in `DREAM[0]` della nuova cellula, che lo restituisce a ogni attivazione.
 
 ```cell
 [Generatore]({Kernel: OUTPUT = 10; OUTPUT = NULL; OUTPUT = 20; OUTPUT = 30; SLEEP;})
@@ -1362,7 +1395,7 @@ Un'operazione successiva conserva le cause degli operandi anche quando riesce. I
 
 #### Domini numerici nella Machine C17 e in Node.js
 
-Il profilo nativo 0.4.0-beta.3 usa gli stessi nomi di dominio del compilatore Node.js. Gli esempi [numeri.cell](native/examples/numeri.cell) e [precisione.cell](native/examples/precisione.cell) verificano i due motori sullo stesso sorgente. Il tag 0.3.0 conserva il comportamento della versione pubblicata.
+Il profilo nativo 0.4.0-beta.4 usa gli stessi nomi di dominio del compilatore Node.js. Gli esempi [numeri.cell](native/examples/numeri.cell) e [precisione.cell](native/examples/precisione.cell) verificano i due motori sullo stesso sorgente. Il tag 0.3.0 conserva il comportamento della versione pubblicata.
 
 - `ADD SUB MUL DIV MOD` accettano la forma a tre operandi oppure la forma breve che legge anche la destinazione. `NEG NOT ABS REAL IMAG CONJ` possono operare sul posto. L'indice della destinazione viene risolto una sola volta prima degli operandi.
 - Senza dominio esplicito il calcolo conserva il valore esatto, anche oltre 64 bit. `DIV DREAM[1], 1, 3;` produce `1/3`. `MUL DREAM[1], 3;` torna a `1`. La conversione a un intero tronca verso zero prima del riporto.
@@ -1691,7 +1724,7 @@ Ogni Cell Machine assegna alle cellule identificativi interni validi nel proprio
 
 ### Verifica della versione della Machine
 
-Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.4.0-beta.3'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
+Il compilatore genera istruzioni per ingressi e uscite indicizzati, `SIGNAL`, `ADDRESS`, `MACHINE`, `VERSION`, gli stati e i comandi di trasformazione. Il valore di versione predefinito è `'0.4.0-beta.4'`. L'ambiente assegna i numeri degli stati. Una macchina può fornire una tabella diversa.
 
 Ogni Kernel ha un proprio ciclo di esecuzione. Uno stimolo risveglia i Kernel in `SLEEP`. Le attivazioni dello stesso Kernel si accodano, mentre Kernel diversi possono procedere insieme. Gli aggiornamenti del Dream e il prelievo dalla FIFO avvengono in sezioni sincrone senza sospensioni. Ogni uscita serializza le proprie trasmissioni. In una trama ordinata, il risultato di un Kernel che ha concluso il ciclo può raggiungere la cellula successiva mentre un altro Kernel della stessa cellula è ancora in `DELAY` o in `WAIT`. Gli ordinatori continuano a regolare l'accesso agli ingressi di destinazione.
 
@@ -2413,7 +2446,7 @@ La tabella seguente distingue i limiti attuali dalle funzionalità sperimentali 
 
 ## Stato delle regole
 
-Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine di riferimento 0.4.0-beta.3 eseguono dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
+Le sezioni precedenti descrivono anche il comportamento previsto dal linguaggio. Questa tabella distingue ciò che il compilatore e la Cell Machine di riferimento 0.4.0-beta.4 eseguono dalle regole ancora da completare. La suite si esegue dalla radice con `node --test`.
 
 | Regola | Stato nel bootstrap |
 | --- | --- |

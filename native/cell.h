@@ -106,13 +106,14 @@ typedef int (*NetworkBallot)(V *image,V *candidate,void *context);
 int network_coordinate(V *image,V *sample,NetworkBallot ballot,void *context);
 bool network_image_valid(const V *s);
 bool network_vote(V *image,unsigned action,uint64_t tx,uint64_t pc);
-#define CELL_VERSION "0.4.0-beta.3"
+#define CELL_VERSION "0.4.0-beta.4"
 bool machine_identity(V *s,const char *name);
 V *machine_string(const char *text);
 V *cell_time(long long unix_ms);
 extern const char *const cell_fields[];
 bool remote_output(V *cell,const V *port,const V *value);
 V *birth(const V *program);
+V *birth_with_inlet(const V *program,uint64_t external);
 bool dream_tolerance(V *image,double tolerance);
 V *replicate(V *image, const V *mother);
 bool send_input(V *cell, const V *key, const V *value);

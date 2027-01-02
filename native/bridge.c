@@ -677,7 +677,8 @@ int bridge_cli(int argc,char **argv,V *program,Hooks hooks) {
         args[i==3 ? 0 : i-(listen_mode ? 4 : 3)]=value;
     }
     if (args[0]>65535) return 2;
-    V *s=birth(program);
+    /* A server inlet or a forward reply is already linked to a peer. */
+    V *s=birth_with_inlet(program,listen_mode ? args[1] : args[3]);
     if (!s) return 1;
     if (listen_mode && !machine_identity(s,argv[4])) { drop(s); return 1; }
 #ifdef _WIN32

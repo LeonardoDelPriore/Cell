@@ -1,3 +1,7 @@
+# Cell 0.4.0-beta.4 · In development
+
+Build this revision from source. See the [conformance guide](../native/README.md#conformità-tra-le-machine) for the comparison procedure. The packages below refer to the [published beta.3](https://github.com/LeonardoDelPriore/Cell/releases/tag/v0.4.0-beta.3).
+
 # Cell 0.4.0-beta.3
 
 ## Changes since beta.2

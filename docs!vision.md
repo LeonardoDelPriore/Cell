@@ -1,6 +1,6 @@
 # CELL — Vision and origin
 
-Historical context. For Cell 0.4.0-beta.3 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
+Historical context. For Cell 0.4.0-beta.4 see the [current syntax](docs!syntax.md) and [release notes](CHANGELOG.md).
 
 ## Origin
 

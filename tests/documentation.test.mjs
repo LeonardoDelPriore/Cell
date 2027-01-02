@@ -41,7 +41,7 @@ test("local links in the public guides resolve with exact spelling", () => {
 });
 
 test("source release metadata agrees with the Machine", () => {
-  assert.equal(MACHINE_VERSION, "0.4.0-beta.3");
+  assert.equal(MACHINE_VERSION, "0.4.0-beta.4");
   assert.ok(read("native/cell.h").includes('#define CELL_VERSION "' + MACHINE_VERSION + '"'));
   assert.ok(read("native/QUICKSTART.md").includes(MACHINE_VERSION));
   assert.ok(read("CITATION.cff").split("\n").includes('version: "' + MACHINE_VERSION + '"'));

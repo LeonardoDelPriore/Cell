@@ -28,6 +28,7 @@ jobs:
           cli=build/preview04/cell04
           if [[ "$RUNNER_OS" == Windows ]]; then cli="$cli.exe"; fi
           node scripts/compare-native.mjs "$cli"
+          node scripts/check-conformance.mjs "$cli"
           node scripts/check-bridge.mjs "$cli"
           node scripts/check-fitness-recovery.mjs "$cli"
           node scripts/check-distributed.mjs "$cli"

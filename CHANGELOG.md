@@ -1,5 +1,9 @@
 # Cell release notes
 
+## Cell 0.4.0-beta.4 · In development
+
+The [conformance suite](scripts/check-conformance.mjs) compares the C and Node.js compilers and selected execution states. This branch aligns implicit labels, library lookup, startup stimuli and independent output channels. See the [language reference](docs!syntax.md#primo-utilizzo-di-un-nome).
+
 ## 0.4.0-beta.3 · Prerelease
 
 [Downloads and upgrade notes](docs/release-0.4.md)

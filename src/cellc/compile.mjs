@@ -808,7 +808,7 @@ export function compileSource(source, { sourcePath, localFiles, modules = new Ma
     if (!module) {
       // An explicit member already has a containing tissue. At a free
       // boundary, allocate a one-place tissue just as for a device template.
-      const empty = {name, cellIndex:String(space.nextCellIndex++), meta:[], opcode:[], dream:null, fitness:null};
+      const empty = {name, cellIndex:String(space.nextCellIndex++), meta:["implicit"], opcode:[], dream:null, fitness:null};
       if (kind === "member") {
         cells.push(empty);
       } else {

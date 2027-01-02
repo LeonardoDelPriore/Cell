@@ -6,7 +6,7 @@
 
 #define MAX_NAMES 512
 #define WORD 96
-typedef struct { char name[WORD]; uint64_t id; bool used, defined, observed; } Symbol;
+typedef struct { char name[WORD]; uint64_t id; bool used, defined, observed, standalone; } Symbol;
 typedef struct { Symbol s[MAX_NAMES]; size_t n; } Table;
 typedef struct {
     Table cells, tissues, labels, constants;
@@ -76,9 +76,24 @@ static Symbol *find(Table *table, const char *s) {
         if (!strcmp(table->s[i].name,s)) return &table->s[i];
     return NULL;
 }
+/* A numeric label and constants of the same value designate the same
+   tissue. Keep the first spelling for module lookup, never as a wire ID. */
+static bool tissue_index(Unit *u,const char *name,uint64_t *value) {
+    Symbol *c=find(&u->constants,name);
+    if (c) { *value=c->id; return true; }
+    if (!*name || strspn(name,"0123456789")!=strlen(name)) return false;
+    errno=0;
+    *value=strtoull(name,NULL,10);
+    return errno==0;
+}
 static Symbol *intern(Parser *p, Table *t, const char *s) {
     Symbol *x=find(t,s);
     if (x) return x;
+    uint64_t index,other;
+    if (t==&p->u->tissues && tissue_index(p->u,s,&index)) {
+        for (size_t i=0;i<t->n;++i)
+            if (tissue_index(p->u,t->s[i].name,&other) && index==other) return &t->s[i];
+    }
     if (strlen(s)>=WORD || t->n==MAX_NAMES || !s[0] || (!isalnum((unsigned char)s[0]) && *s!='_' && strcmp(s,"+"))) {
         error(p,"etichetta non valida o limite simboli"); return t->s;
     }
@@ -613,6 +628,9 @@ static V *member(Parser *p) {
 }
 static void tissue_def(Parser *p, uint64_t id, V *members, int order) {
     if (!id || id>p->u->tissues.n) { drop(members); error(p,"trama invalida"); return; }
+    if (order && p->u->tissues.s[id-1].defined) {
+        drop(members); error(p,"indice di trama già assegnato"); return;
+    }
     V *t=map(OBJECT);
     set(t,MEMBERS,members); set(t,ORDER,index_key(order));
     set(at(p->u->program,TISSUES),id,t);
@@ -901,6 +919,7 @@ static void collect_prefix(Parser *p,uint64_t id) {
     if (p->line==p->previous) take(p,"=");
     if (p->u->error || m->n<2 || m->n>4096) { drop(m); error(p,"sorgenti della raccolta"); return; }
     tissue_def(p,id,m,1);
+    if (p->u->error) return;
     V *t=at(at(p->u->program,TISSUES),id), *schema=map(OBJECT), *steps=map(MAP);
     V *group=map(OBJECT), *branches=map(MAP), *last=map(OBJECT);
     for (size_t i=1;i<m->n;++i) {
@@ -1016,6 +1035,7 @@ static void declaration(Parser *p) {
         char name[WORD]; strcpy(name,p->word); next(p); need(p,"=");
         if (take(p,"(")) define_cell(p,intern(p,&p->u->cells,name));
         else {
+            if (find(&p->u->constants,name)) { error(p,"costante duplicata"); return; }
             Symbol *s=intern(p,&p->u->constants,name);
             s->id=literal(p);
         }
@@ -1053,7 +1073,10 @@ static void declaration(Parser *p) {
             if (!p->u->error && strcmp(p->u->cells.s[number(a)-1].name,p->u->tissues.s[number(b)-1].name))
                 set(at(at(p->u->program,TISSUES),number(b)),TEMPLATE_ID,copy(a));
             drop(b);
-        } else drop(a);
+        } else {
+            p->u->cells.s[number(a)-1].standalone=true;
+            drop(a);
+        }
         return;
     }
     uint64_t id=number(a);
@@ -1098,8 +1121,8 @@ static void declaration(Parser *p) {
             drop(a); return;
         }
     }
-    take(p,"\\");
-    if (take(p,"(")) {
+    if (p->line==p->previous) take(p,"\\");
+    if (p->line==p->previous && take(p,"(")) {
         if (is(p,"{")) {
             const char *name=p->u->tissues.s[id-1].name;
             Symbol *s=intern(p,&p->u->cells,name);
@@ -1148,10 +1171,10 @@ static void declaration(Parser *p) {
 }
 static bool parse(Unit *u, const char *path) {
     FILE *f=fopen(path,"rb");
-    if (!f) return false;
-    if (fseek(f,0,SEEK_END)) { fclose(f); return false; }
+    if (!f) { if (errno!=ENOENT) u->error=true; return false; }
+    if (fseek(f,0,SEEK_END)) { u->error=true; fclose(f); return false; }
     long n=ftell(f);
-    if (n<0 || n>(long)CELL_LIMIT) { fclose(f); return false; }
+    if (n<0 || n>(long)CELL_LIMIT) { u->error=true; fclose(f); return false; }
     rewind(f);
     char *text=allocate((size_t)n+1);
     bool ok=fread(text,1,(size_t)n,f)==(size_t)n && !memchr(text,0,(size_t)n);
@@ -1164,10 +1187,24 @@ static bool parse(Unit *u, const char *path) {
     free(text);
     return true;
 }
+static bool module_in(Unit *u,const char *directory,const char *name) {
+    char path[1400];
+    if (snprintf(path,sizeof path,"%s%s.cell",directory,name)>=(int)sizeof path) {
+        u->error=true; return false;
+    }
+    if (parse(u,path) || u->error) return true;
+    char *stem=path+strlen(directory);
+    bool changed=false;
+    for (size_t i=0;name[i];++i) {
+        stem[i]=(char)tolower((unsigned char)name[i]);
+        if (stem[i]!=name[i]) changed=true;
+    }
+    return changed && parse(u,path);
+}
 static bool library(Unit *u, const char *name, bool *system) {
     char path[1400];
-    snprintf(path,sizeof path,"%s%s.cell",u->directory,name);
-    if (parse(u,path)) return true;
+    if (strspn(name,"0123456789")==strlen(name)) return false;
+    if (module_in(u,u->directory,name)) return true;
     if (!*system) {
         *system=true;
         snprintf(path,sizeof path,"%s/library/system.cell",u->root);
@@ -1182,11 +1219,67 @@ static bool library(Unit *u, const char *name, bool *system) {
             *system=false;
         }
     }
-    snprintf(path,sizeof path,"%s/library/%s.cell",u->root,name);
-    if (parse(u,path)) return true;
-    if (!strcmp(name,"KEYBOARD")) name="Keyboard";
-    snprintf(path,sizeof path,"%s/devices/%s.cell",u->root,name);
-    return parse(u,path);
+    snprintf(path,sizeof path,"%s/devices/",u->root);
+    if (module_in(u,path,!strcmp(name,"KEYBOARD") ? "Keyboard" : name)) return true;
+    snprintf(path,sizeof path,"%s/library/",u->root);
+    return module_in(u,path,name);
+}
+/* Logical indices start at zero. Physical IDs also include the wrappers
+   of direct cells, so they cannot be used to resolve numeric references. */
+static Symbol *automatic_alias(Unit *u,Symbol *missing) {
+    uint64_t wanted,index,next=0;
+    if (!tissue_index(u,missing->name,&wanted) || wanted>=MAX_NAMES) return NULL;
+    bool reserved[MAX_NAMES]={0};
+    V *groups=at(u->program,TISSUES);
+    for (size_t i=0;i<u->tissues.n;++i) {
+        Symbol *s=&u->tissues.s[i];
+        V *t=at(groups,s->id);
+        if (t && number(at(t,ORDER)) && tissue_index(u,s->name,&index) && index<MAX_NAMES)
+            reserved[index]=true;
+    }
+    for (Symbol *s=u->tissues.s;s<missing;++s) {
+        V *t=at(groups,s->id);
+        if (!t || !number(at(t,ORDER)) || tissue_index(u,s->name,&index)) continue;
+        while (next<MAX_NAMES && reserved[next]) ++next;
+        if (next>wanted) break;
+        if (next++==wanted) return s;
+    }
+    return NULL;
+}
+static void resolve_refs(V *v,uint64_t old_id,uint64_t id) {
+    for (size_t i=0;i<COUNT(v);++i) {
+        V *child=VAL(v,i);
+        if (child->domain==TISSUE_REF && number(child)==old_id) {
+            VAL(v,i)=num(TISSUE_REF,id);
+            drop(child);
+        } else resolve_refs(child,old_id,id);
+    }
+}
+static void implicit_label(Unit *u,Symbol *missing,bool tissue) {
+    Parser p={.u=u,.path="implicit label",.line=1};
+    Symbol *cell=missing;
+    if (tissue) {
+        cell=find(&u->cells,missing->name);
+        if (!cell || !cell->standalone) {
+            char key[WORD];
+            snprintf(key,sizeof key,"_#implicit%llu",(unsigned long long)missing->id);
+            cell=intern(&p,&u->cells,key);
+        }
+    }
+    if (u->error) return;
+    if (!cell->defined) {
+        V *g=map(GENOME);
+        set(g,KERNELS,map(MAP)); set(g,DREAM,map(MAP));
+        set(at(u->program,CELLS),cell->id,g);
+        cell->defined=true;
+    }
+    if (tissue || cell->standalone) {
+        Symbol *t=tissue ? missing : intern(&p,&u->tissues,cell->name);
+        if (u->error || t->defined) return;
+        V *members=map(MAP);
+        append(members,num(CELL_REF,cell->id));
+        tissue_def(&p,t->id,members,1);
+    }
 }
 V *compile_file(const char *path, const char *root) {
     Unit *u=allocate(sizeof *u);
@@ -1218,6 +1311,14 @@ V *compile_file(const char *path, const char *root) {
                 if (s->used && !s->defined) { missing=s; break; }
             }
         if (!missing) break;
+        if (find(&u->tissues,missing->name)==missing) {
+            Symbol *alias=automatic_alias(u,missing);
+            if (alias) {
+                resolve_refs(program,missing->id,alias->id);
+                missing->defined=true;
+                continue;
+            }
+        }
         if (missing->observed) {
             Symbol *cell=find(&u->cells,missing->name);
             if (cell && cell->defined) {
@@ -1229,8 +1330,11 @@ V *compile_file(const char *path, const char *root) {
                 continue;
             }
         }
-        bool before=system;
-        if (!library(u,missing->name,&system) || (!missing->defined && before==system)) {
+        bool found=library(u,missing->name,&system);
+        if (u->error) break;
+        if (!found) {
+            implicit_label(u,missing,find(&u->tissues,missing->name)==missing);
+        } else if (!missing->defined) {
             fprintf(stderr,"Riferimento non risolto: %s\n",missing->name); u->error=true;
         }
     }

@@ -921,6 +921,9 @@ export function prepareExecution(loaded, execute, { events = [], instruction, ou
       await emit("OUTPUT",read(inlet));
       return SUPPRESS_OUTPUT;
     }
+    // A name alone provides storage. Only an explicit conversion above
+    // or an installed Kernel can consume and forward its input.
+    if (!kernel.length && cell.implicit) return SUPPRESS_OUTPUT;
     if (!incoming && kernel[0]?.function==="CARATTERE" && cell.areas.Dream.some(row=>row.input==="0")) {
       await emit("OUTPUT",read("DREAM[0]"));
       return emissions[0] ?? SUPPRESS_OUTPUT;

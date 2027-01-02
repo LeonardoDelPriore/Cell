@@ -11,7 +11,7 @@
 
 Choose an archive from [GitHub Releases](https://github.com/LeonardoDelPriore/Cell/releases) and verify its digest against `SHA256SUMS`. The native CLI runs without Node.js. For Studio and the mTLS gateway use the beta sources with Node.js 22 or 24.
 
-**0.4.0-beta.3** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
+**0.4.0-beta.4 · In development** · [Release notes](CHANGELOG.md) · [Kernel manual (IT)](docs/kernel.md) · [Programming and AI guide (IT)](docs/guida.md)
 
 **English** · [Italiano](README.it.md) · [Language reference](docs!syntax.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 
