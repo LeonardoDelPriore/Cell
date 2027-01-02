@@ -93,6 +93,7 @@ try {
   const times=c.filter(([voice])=>!voice).map(e=>e[2]);
   assert(times[1]-times[0]>=450);
   console.log("OK Brilla: two cycles, 46 melody and 12 accompaniment events");
+  for(const path of [pulse,independent,positions,file]) console.log("CHECKED",path);
 } finally {
   rmSync(temp,{recursive:true,force:true});
 }

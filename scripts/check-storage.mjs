@@ -51,4 +51,5 @@ try {
     assert.deepEqual(JSON.parse(readFileSync(changed,"utf8")),{items:[42,2]});
     console.log(engine,"UTF-8, nested Dream, edit, invalid input and exclusive output OK");
   }
+  console.log("CHECKED","examples/json-storage.cell");
 } finally { rmSync(dir,{recursive:true,force:true}); }

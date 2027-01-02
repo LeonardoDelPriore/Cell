@@ -85,4 +85,5 @@ try {
   }
   await test(cli,["worker","0","M2"],"C");
   await test(process.execPath,["src/cellc/native-bridge.mjs","worker","0","M2"],"Node");
+  for(const [name] of cases) console.log("CHECKED","examples/"+name+".cell");
 } finally {rmSync(temp,{recursive:true,force:true});}

@@ -86,6 +86,7 @@ try {
       await check(kind,after);
       if (!process.argv[3]) await check(kind,after,"Node");
     }
+  if (!process.argv[3]) console.log("CHECKED","examples/fitness-distribuita.cell");
 } finally {
   for (const child of children) child.kill();
   rmSync(dir,{recursive:true,force:true});

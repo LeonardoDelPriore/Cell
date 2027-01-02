@@ -30,7 +30,7 @@ try {
     const values = output ? output.replace(/\r?\n$/, "").split(/\r?\n/) : [];
     assert.deepEqual(frames, extra[name] ?? expected[name], name + " / Node");
     assert.deepEqual(values, frames, name + " / C vs Node");
-    console.log("OK", name);
+    console.log("CHECKED", path.relative(".",source));
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

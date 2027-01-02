@@ -1284,7 +1284,8 @@ static V *eval(Context *ctx, const V *x) {
         return packet ? packet : null_value();
     }
     if (id==TIME_NOW) {
-        V *t=clock_now(), *path=keys(ctx,a);
+        V *fixed=at(ctx->s,TRACE_TIME);
+        V *t=fixed ? copy(fixed) : clock_now(), *path=keys(ctx,a);
         v=copy(lookup(t,path)); drop(path); drop(t); return v;
     }
     if (id==RNA_VALUE) {
@@ -1875,6 +1876,18 @@ static void execute(Context *ctx, const V *ins) {
             fault(ctx,UNKNOWN_OP,id); return;
     }
 }
+/* A replica shares the owner's incoming routes, not its queued events. */
+static bool has_input_device(V *s,V *cell) {
+    V *id=at(cell,REPLICA_OF), *routes=at(s,ROUTES);
+    if (!id) id=at(cell,ID);
+    for (size_t i=0;i<COUNT(routes);++i) {
+        V *e=VAL(routes,i);
+        if (!at(e,INPUT) || !equal(at(e,TARGET),id,false)) continue;
+        V *source=sender(s,e);
+        if (source && device_source(source)) return true;
+    }
+    return false;
+}
 static bool pending(V *c) {
     V *ports=at(c,INPUTS);
     for (size_t i=0; i<ports->n; ++i) if (COUNT(VAL(ports,i))) return true;
@@ -2164,15 +2177,18 @@ int run_policy(V *s,uint64_t budget,Hooks hooks,const CellPolicy *policy) {
                 }
                 continue;
             }
-            /* A connected READ INPUT handler ending in SLEEP starts with its
-               first delivery. An actual NULL occupies a queue entry too.
-               This rule never delays unconditional cyclic readers. */
+            /* A reactive device handler waits for a real event, including
+               on a new local replica. A queued NULL is a real event. */
             if (startup && at(c,INPUTS)->n && !pending(c) &&
                 COUNT(frames)==1) {
                 V *code=get(at(c,KERNELS),KEY(frames,0));
-                if (opcode(VAL(code,0))==READ_REG &&
-                    opcode(at(arguments(VAL(code,0)),1))==INPUT &&
-                    opcode(VAL(code,code->n-1))==SLEEP) continue;
+                if (COUNT(code)) {
+                    V *last=VAL(code,code->n-1);
+                    bool read=opcode(VAL(code,0))==READ_REG &&
+                              opcode(at(arguments(VAL(code,0)),1))==INPUT;
+                    if (opcode(last)==SLEEP && !COUNT(arguments(last)) &&
+                        (read || has_input_device(s,c))) continue;
+                }
             }
             /* Prefer a queued stimulus at startup. When producers go idle, even a
                connected Kernel with no incoming stimulus must get its first turn. */

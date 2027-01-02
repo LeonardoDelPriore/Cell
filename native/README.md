@@ -204,7 +204,7 @@ Dalla radice del repository, con Node.js 22 o 24 e la CLI C compilata, esegui:
 
 ```sh
 node scripts/check-conformance.mjs build/native/cell04
-node scripts/compare-native.mjs build/native/cell04
+node scripts/check-examples.mjs build/native/cell04
 ```
 
 Su Windows indica il percorso di `cell04.exe`. La prima prova compila i sorgenti di `examples/` e `native/examples/` e verifica scenari mirati, compresi i casi che entrambi i compilatori devono rifiutare. Il confronto di esecuzione legge il checkpoint C e la fotografia delle FIFO Node.js. Controlla gli estremi dei collegamenti, gli stati dei Kernel, il Dream, i valori in coda, SIGNAL, l'ultimo OUTPUT e le cause delle anomalie aritmetiche. Per le cache, una voce assente si legge come NULL. Nelle FIFO un NULL accodato conta come elemento. La seconda prova verifica anche gli output degli esempi dotati di risultati attesi.

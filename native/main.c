@@ -25,9 +25,13 @@ static void output(const V *cell, const V *key, const V *value, void *ctx) {
 }
 /* Deterministic scheduler clock, independent of host playback speed. */
 static void trace_device(const V *cell,const V *port,const V *value,void *context) {
-    (void)port;
     const char *name=device_name(cell);
     if (!name) return;
+    if (!strcmp(name,"VIDEO")) {
+        printf("%" PRIu64 "\t%s\t%" PRIu64 "\t",number(at(context,CLOCK)),name,number(at(cell,ID)));
+        output(cell,port,value,NULL);
+        return;
+    }
     char *text=device_text(value);
     printf("%" PRIu64 "\t%s\t%" PRIu64 "\t%s\n",
            number(at(context,CLOCK)),name,number(at(cell,ID)),text);
@@ -110,7 +114,7 @@ int main(int argc, char **argv) {
               "cell04 compile FILE.cell FILE.cellg [ROOT]\n"
               "cell04 storage FILE.cellg INPUT.txt OUTPUT.txt\n"
               "cell04 events FILE.cellg [--keyboard TEXT] [--mouse EVENT] [--input N]\n"
-              "cell04 trace FILE.cellg ROUNDS\n"
+              "cell04 trace FILE.cellg ROUNDS [UTC_MS]\n"
               "cell04 inspect FILE\ncell04 run FILE.cellg [SNAPSHOT [ROUNDS]]\n"
               "cell04 resume SNAPSHOT [NEW_SNAPSHOT [ROUNDS]]\n",stderr);
         return 2;
@@ -132,8 +136,15 @@ int main(int argc, char **argv) {
         result=bridge_cli(argc,argv,v,(Hooks){output,alarm_event,NULL});
     } else if (!strcmp(argv[1],"storage") && argc==5) {
         result=storage_run(v,argv[3],argv[4]);
-    } else if (!strcmp(argv[1],"trace") && argc==4) {
+    } else if (!strcmp(argv[1],"trace") && (argc==4 || argc==5)) {
         V *image=birth(v);
+        /* Freeze TIME for replay. DELAY still uses scheduler ticks. */
+        if (image && argc==5) {
+            if (!*argv[4] || strlen(argv[4])>14 || strspn(argv[4],"0123456789")!=strlen(argv[4])) {
+                drop(image); drop(v); return 2;
+            }
+            set(image,TRACE_TIME,cell_time(strtoll(argv[4],NULL,10)));
+        }
         char *end=NULL;
         uint64_t rounds=strtoull(argv[3],&end,10);
         if (!image || !rounds || *end || *argv[3]=='-' ||

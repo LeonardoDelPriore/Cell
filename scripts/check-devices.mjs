@@ -37,7 +37,7 @@ try {
     const events=inputs.map(([type,value])=>({type,value}));
     await runProgram(readFileSync(source,"utf8"),join(temp,name),undefined,{events,output});
     assert.deepEqual(outputs,expected,name);
-    console.log("OK "+(inputs.length?"device-":"")+name);
+    console.log("CHECKED",source);
   }
   // Exercise the same rules without depending on the example labels, the
   // chosen receiver, or a built-in meaning for the collector's name.
@@ -83,7 +83,7 @@ try {
   });
   assert.deepEqual(streams(values),[["A","B","10,20"],["PRINTER A","PRINTER B"]]);
   assert.deepEqual(streams(native.trimEnd().split(/\r?\n/)),streams(values));
-  console.log("OK dispositivi");
+  console.log("CHECKED",path);
 } finally {
   rmSync(temp,{recursive:true,force:true});
 }

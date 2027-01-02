@@ -154,6 +154,43 @@ try {
   assert.equal(localWrite.stdout.trim(),"17");
   assert.equal(log.join("").trim(),"LED 17");
   console.log("Device rebound on C and Node");
+  // Reverse the sender and receiver languages, including the actual export
+  // instruction and the return inlet. Keep the inlet dormant until a reply.
+  async function reverse(name,entry,outlet,destination,target,expected,reply) {
+    const records=compileSource(readFileSync(source(name),"utf8"));
+    const cells=openThreads(linkCells(records.map(createCell),records.entry,records.routes));
+    const frames=[];
+    const {machine,deliver,drain}=prepareExecution({cells},undefined,{
+      output:(cell,scope,value)=>frames.push(value.text)
+    });
+    const address="Reverse"+name;
+    const port=await start(cli,["serve",compile(destination),"0",address,...target]);
+    await bridge.connectNative(address,{port});
+    await runStimulatedCell(machine.names.get(entry),null,deliver);
+    await drain();
+    const fifo=machine.port(machine.names.get(outlet),"OUTPUT").channel;
+    while(fifo.fifo.length) {
+      const values=await bridge.exchange(address,machine.dequeue(fifo));
+      if(reply) for(const value of values)
+        await runStimulatedCell(machine.names.get(reply),value,deliver);
+      else frames.push(...values);
+      await drain();
+    }
+    assert.deepEqual(frames,expected,name+" -> "+destination);
+    console.log("OK reverse",name,destination);
+    console.log("CHECKED",source(name));
+    console.log("CHECKED",source(destination));
+  }
+  await reverse("sorgente","Sorgente","Sorgente","somma",[],["10","22","42"],"Ritorno");
+  await reverse("rete","Sistema","Invio","canale",[],["42"],"Ritorno");
+  await reverse("invia","Sistema","Invio","ricevi",["1","2"],["73"]);
+  await reverse("device","Sistema","Invio","ricevi",["1","2"],["17"]);
+  await reverse("kernel","Origine","Origine","rna",[],["87"]);
+  const nodeEcho=await start(process.execPath,["src/cellc/native-bridge.mjs","serve",source("eco"),"0","Eco","Eco","EchoNode"]);
+  await bridge.connectNative("EchoNode",{port:nodeEcho});
+  for (const x of [stream("è🌍"),null,"-123456789123456789",{nested:{"0":"42","BYTE(0)":"8",value:null}}])
+    assert.deepEqual(await bridge.exchange("EchoNode",x),[x]);
+  console.log("CHECKED",source("eco"));
   assert(lost);
   lost=false; targetPort=port;
   const other=new Bridge();

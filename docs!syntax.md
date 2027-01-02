@@ -363,6 +363,14 @@ Il primo passaggio usa il canale 1 e il secondo il canale 2. `Prima` riceve 1, `
 
 La [suite di conformità](scripts/check-conformance.mjs) esegue questi casi su entrambe le Machine. Dalla radice del progetto si usa `node scripts/check-conformance.mjs percorso/cell04`. Il confronto riguarda i valori osservabili, le posizioni condivise, gli estremi dei collegamenti, gli stati dei Kernel e le FIFO ordinate. Gli identificativi interni e gli orologi delle due Machine possono differire.
 
+### Esecuzione degli esempi sui due motori
+
+Il comando `node scripts/check-examples.mjs percorso/cell04` verifica i sorgenti di `examples/` e `native/examples/`. Un esempio privo di prova di esecuzione fa fallire la verifica. Per le esecuzioni finite si confrontano le sequenze di risultati attese. Per i cicli continui la prova confronta un numero prefissato di emissioni. Per i device indipendenti conta l'ordine su ciascun canale. Per i Bridge si verificano anche le risposte dopo il trasporto.
+
+Un singolo Kernel reattivo collegato direttamente a un device di ingresso attende il primo evento. La creazione della cellula o di una sua replica locale non equivale alla consegna di un evento. Uno stimolo `NULL` accodato conta invece come un arrivo. In [repliche.cell](examples/repliche.cell) la sequenza `a+bcde` produce sei indirizzi. La madre gestisce i primi due tasti, incluso `+`. La replica parte con le FIFO vuote. I tasti successivi possono essere distribuiti tra i due indirizzi secondo il carico locale.
+
+Per riprodurre lo stesso istante, `cell04 trace programma.cellg turni UTC_MS` fissa la sorgente di `TIME` ai millisecondi Unix indicati. In Node.js si può fornire `machine.now` a `runProgram`. La conversione in ora locale resta in Cell. Il parametro facoltativo di collaudo lascia invariati il dominio di `TIME` e l'avanzamento di `DELAY`. La prova di [orologio.cell](examples/orologio.cell) osserva il secondo prima e quello subito dopo entrambi i cambi d'ora italiani del 2026.
+
 Per esempio, `(Audio)` e `[Audio]` trovano [Audio.cell](devices/Audio.cell). Il file dichiara la cellula del dispositivo e crea la trama standard. Anche `(Audio) =>+ [Audio2]` può essere il primo utilizzo. Una libreria che contiene errori, richiama sé stessa o non esporta il nome richiesto genera un errore di compilazione.
 
 ```text

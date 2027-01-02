@@ -27,15 +27,9 @@ jobs:
         run: |
           cli=build/preview04/cell04
           if [[ "$RUNNER_OS" == Windows ]]; then cli="$cli.exe"; fi
-          node scripts/compare-native.mjs "$cli"
+          node scripts/check-examples.mjs "$cli"
           node scripts/check-conformance.mjs "$cli"
-          node scripts/check-bridge.mjs "$cli"
-          node scripts/check-fitness-recovery.mjs "$cli"
-          node scripts/check-distributed.mjs "$cli"
           node scripts/check-dictionary.mjs
-          node scripts/check-devices.mjs "$cli"
-          node scripts/check-storage.mjs "$cli"
-          node scripts/check-sync.mjs "$cli"
           node scripts/check-preview.mjs build/preview04
           cd build/preview04
           ./cell04 compile examples/condivisa.cell ../rete.cellg
